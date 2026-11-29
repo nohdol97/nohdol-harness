@@ -113,9 +113,9 @@ Claude Design 목업(홈·에픽 상세 4상태·승인 대기함·체인 시각
   1. OS가 macOS·Linux가 아니면 아무것도 실행하지 않고 「미확인 — 지원 안 되는 OS」로 보고한다.
   2. `paseo --version`이 실패하면(없음) Paseo 공식 배포 경로로 최신 버전을 설치한다. 공식 설치 방법은 지금 미확인(U10)이다. 구현 시 Paseo 공식 문서에서 확인한 방법만 쓰고, 확인되지 않았으면 설치하지 않고 「미확인 — 설치 방법 미확인」으로 보고한다. 임의로 추정한 패키지 관리자 명령을 쓰지 않는다.
   3. Paseo 공식 절차로 `pluginsEnabled`를 켠다(`~/.paseo/config.json`의 다른 키는 그대로).
-  4. 플러그인이 없으면 로컬 디렉터리에서 설치한다. 이미 있으면 설치된 버전과 저장소의 버전을 비교해 다르면 다시 설치한다. 다른 플러그인과 그 설정은 건드리지 않는다.
-  5. R3 설정 쓰기: 공식 설정 쓰기 경로가 확인되지 않았다(U12 — `paseo plugin`에 설정 하위 명령이 없다). 확인 전에는 설정을 쓰지 않고, 문서화되지 않은 데몬 파일도 고치지 않는다. 대신 화면에 입력할 값(`harnessRoot`·`repositories`)을 출력해 보고하며, 그동안 화면은 R3 기본값 또는 「설정 필요」로 동작한다.
-  6. 호환성 판정: `paseo plugin ls --json`으로 이 플러그인이 켜져 있고 적재 오류가 없음을 확인한다. 이것이 버전 호환성의 실제 관문이다(D22). 확인하지 못하면 0이 아닌 코드로 끝나고 오류 내용과 함께 사용자에게 보이게 보고한다(조용히 건너뛰지 않는다).
+  4. 플러그인이 없으면 로컬 디렉터리에서 설치한다. 이미 있으면 설치 출처(`installation.identity`)를 이 디렉터리와 비교해, 같으면 건너뛰고 다르면 바꾸지 않은 채 6단계에서 실패로 보고한다(D46 — `plugin ls`에 버전 필드가 없고, 같은 id 재설치는 거부되며, `plugin remove`는 플러그인 설정까지 지운다). 다른 플러그인과 그 설정은 건드리지 않는다.
+  5. R3 설정 쓰기: 공식 설정 쓰기 경로가 확인되지 않았다(U12 — `paseo plugin`에 설정 하위 명령이 없다). 확인 전에는 설정을 쓰지 않고, 문서화되지 않은 데몬 파일도 고치지 않는다. 대신 화면에 입력할 값(`harnessRoot`·`repositories`·`paseoCli` 절대 경로 — 플러그인 서버의 `PATH`에는 `paseo`가 없다, U3)을 출력해 보고하며(D48), 그동안 화면은 R3 기본값 또는 「설정 필요」로 동작한다.
+  6. 호환성 판정: `paseo plugin ls --json`으로 이 플러그인이 이 디렉터리에서 설치돼 켜져 있고 실행 중이며 적재 오류가 없음을 확인한다(D47). 이것이 버전 호환성의 실제 관문이다(D22). 확인하지 못하면 0이 아닌 코드로 끝나고 오류 내용과 함께 사용자에게 보이게 보고한다(조용히 건너뛰지 않는다).
 
 ## 인터페이스 / 설계 개요
 
@@ -364,17 +364,17 @@ RPC 이름은 SDK `defineRpc`가 소문자만 받으므로(`^[a-z][a-z0-9._-]*$`
 - `main(argv: list[str] | None = None, *, platform: str = sys.platform, environ: Mapping[str, str] = os.environ) -> int`
   - 인자: `--paseo <경로>`(기본 `paseo`), `--harness-root <경로>`(기본 이 파일의 세 단계 위).
   - 설정 파일: `<environ PASEO_HOME 또는 <HOME>/.paseo>/config.json`.
-- 순서와 argv(`P` = `--paseo` 값): ① `platform`이 `darwin`이나 `linux*`가 아니면 실행 없음 ② `[P, "--version"]` ③ `pluginsEnabled`가 참이 아니면 `config.json`을 읽어 그 키만 `true`로 바꿔 쓰고 `[P, "reload", "--json"]` ④ `[P, "plugin", "ls", "--json"]` → 없으면 `[P, "plugin", "install", <플러그인 디렉터리 절대 경로>]`, 항목의 `version`이 `package.json` `version`과 다르거나 없으면 `[P, "plugin", "update", PLUGIN_ID]`, 같으면 실행 없음 ⑤ 설정값 출력 ⑥ `[P, "plugin", "ls", "--json"]`로 등록 확인. 이 밖의 argv는 실행하지 않는다.
+- 순서와 argv(`P` = `--paseo` 값): ① `platform`이 `darwin`이나 `linux*`가 아니면 실행 없음 ② `[P, "--version"]` ③ `pluginsEnabled`가 참이 아니면 `config.json`을 읽어 그 키만 `true`로 바꿔 쓰고 `[P, "reload", "--json"]` ④ `[P, "plugin", "ls", "--json"]` → 없으면 `[P, "plugin", "install", <플러그인 디렉터리 절대 경로>]`, 항목의 `installation.identity`가 `{kind: "directory", path: <플러그인 디렉터리 절대 경로>}`이면 실행 없음, 다르거나 없으면 실행 없이 ⑥이 실패로 보고(D46) ⑤ 설정값 출력 ⑥ `[P, "plugin", "ls", "--json"]`로 등록 확인. 이 밖의 argv는 실행하지 않는다.
 - 종료 코드: `0` 등록 확인 성공, `1` 등록 확인 실패·단계 명령 실패·`plugin ls` 형식을 모름, `3` 미확인(지원 안 되는 OS, Paseo 없음 + 설치 방법 미확인), `64` 사용법 오류.
 - 표준 출력 줄(정확한 문자열):
   - `미확인 — 지원 안 되는 OS`
   - `미확인 — 설치 방법 미확인`
   - `pluginsEnabled 켬` / `pluginsEnabled 이미 켜짐`
-  - `플러그인 설치` / `플러그인 재설치 <이전> → <새>` / `플러그인 같은 버전 — 건너뜀`
-  - `설정 입력 필요 — harnessRoot: <절대 경로>` / `설정 입력 필요 — repositories: owner/name 목록을 화면 설정에 입력`
+  - `플러그인 설치` / `플러그인 같은 출처 — 건너뜀` / `플러그인 다른 출처 — 바꾸지 않음 (plugin remove는 플러그인 설정도 지움)`
+  - `설정 입력 필요 — harnessRoot: <절대 경로>` / `설정 입력 필요 — repositories: owner/name 목록을 화면 설정에 입력` / `설정 입력 필요 — paseoCli: <절대 경로>`(`P`에 경로 구분자가 있으면 그 절대 경로, 없으면 `environ`의 `PATH`에서 찾은 절대 경로, 못 찾으면 `설정 입력 필요 — paseoCli: paseo 실행 파일의 절대 경로를 화면 설정에 입력`)
   - `등록 확인 — nohdol-relay-dashboard 켜짐, 오류 없음`
-  - `등록 확인 실패 — <사유>` (사유: 플러그인 항목의 `error` 원문, `꺼져 있음`, `목록에 없음`, `plugin ls 형식을 알 수 없음`)
-- 등록 확인은 `id === PLUGIN_ID`인 항목이 `enabled === true`이고 `error`가 `null`·빈 문자열일 때만 성공이다. 필드가 없거나 형식이 다르면 실패로 본다.
+  - `등록 확인 실패 — <사유>` (사유를 이 순서로 하나: 플러그인 항목의 `error` 원문, `꺼져 있음`, `상태 <status>`, `다른 출처에 설치됨: <출처>`, `목록에 없음`, `plugin ls 형식을 알 수 없음`. `<출처>`는 `directory:<path>`·`git:<remote>`·`npm:<packageName>`, `installation`이 없으면 `알 수 없음`. 항목 자체가 형식에 맞지 않으면 `error`가 있어도 `plugin ls 형식을 알 수 없음`이 먼저다)
+- 등록 확인은 `id === PLUGIN_ID`인 항목이 `enabled === true`, `status === "running"`, `error`가 없거나 `null`·빈 문자열, `installation.identity`가 ④의 디렉터리 출처와 같을 때만 성공이다(D47). 목록이 배열이 아니거나 항목의 `enabled`·`status`가 정해진 형식이 아니면 `plugin ls 형식을 알 수 없음`이다.
 
 #### 문구 계약 (T9·T8b)
 
@@ -447,10 +447,10 @@ RPC 이름은 SDK `defineRpc`가 소문자만 받으므로(`^[a-z][a-z0-9._-]*$`
 
 **T9 설치 연동**
 
-- [ ] C39 (R27): 가짜 `paseo` CLI로 `setup.py`를 돌릴 때, OS를 macOS·Linux 밖으로 두면 아무 명령도 실행되지 않고 「미확인 — 지원 안 되는 OS」가 나오며 3으로 끝난다. `paseo`가 없고 공식 설치 방법이 확인되지 않은 상태면 설치 명령이 실행되지 않고 「미확인 — 설치 방법 미확인」이 나오며 3으로 끝난다.
-- [ ] C40 (R27): 실행 후 `config.json`에서 `pluginsEnabled`와 이 플러그인 자기 항목(`plugins.nohdol-relay-dashboard`)만 바뀌고 다른 키는 같으며, 다른 플러그인 항목은 `plugin ls --json` 전후가 같다. 설정 쓰기 명령은 실행되지 않고 입력할 설정값이 출력된다.
-- [ ] C41 (R27): 플러그인이 없으면 설치 1회, 같은 버전이 있으면 설치 0회, 다른 버전이 있으면 재설치 1회가 실행된다. 마지막 `plugin ls --json`에 이 플러그인이 켜져 있고 오류가 없으면 0, 꺼져 있거나 적재 오류가 있으면(Paseo 버전 비호환 포함) `1`로 끝나고 `등록 확인 실패 — <사유>` 줄에 오류 원문이 있다.
-- [ ] C42 (R27): `harness-install` 스킬 본문에 이 단계가 묻지 않고 실행되며(사용자 결정 2026-11-29), `사내` 프로필에서도 같게 동작하고, 결과(설치·건너뜀·미확인)를 설치 보고에 적는다는 문구가 있음을 문구 계약 시험이 확인한다.
+- [x] C39 (R27): 가짜 `paseo` CLI로 `setup.py`를 돌릴 때, OS를 macOS·Linux 밖으로 두면 아무 명령도 실행되지 않고 「미확인 — 지원 안 되는 OS」가 나오며 3으로 끝난다. `paseo`가 없고 공식 설치 방법이 확인되지 않은 상태면 설치 명령이 실행되지 않고 「미확인 — 설치 방법 미확인」이 나오며 3으로 끝난다.
+- [x] C40 (R27): 실행 후 `config.json`에서 `pluginsEnabled`와 이 플러그인 자기 항목(`plugins.nohdol-relay-dashboard`)만 바뀌고 다른 키는 같으며, 다른 플러그인 항목은 `plugin ls --json` 전후가 같다. 설정 쓰기 명령은 실행되지 않고 입력할 설정값이 출력된다.
+- [x] C41 (R27): 플러그인이 없으면 설치 1회, 같은 출처(이 디렉터리)에 있으면 설치 0회, 다른 출처에 있으면 설치·제거 0회에 `1`로 끝나고 `등록 확인 실패 — 다른 출처에 설치됨: <출처>`가 나온다(D46). 마지막 `plugin ls --json`에 이 플러그인이 켜져 있고 `status`가 `running`이며 오류가 없으면 0, 꺼져 있거나 `failed`이거나 적재 오류가 있으면(Paseo 버전 비호환 포함) `1`로 끝나고 `등록 확인 실패 — <사유>` 줄에 오류 원문이 있다. 가짜 CLI의 목록 항목은 Paseo 0.18.1 `PluginListItemSchema` 모양(`version` 없음, `error`는 있을 때만)이다.
+- [x] C42 (R27): `harness-install` 스킬 본문에 이 단계가 묻지 않고 실행되며(사용자 결정 2026-11-29), `사내` 프로필에서도 같게 동작하고, 결과(설치·건너뜀·미확인)를 설치 보고에 적는다는 문구가 있음을 문구 계약 시험이 확인한다.
 
 ## 결정 사항
 
@@ -496,8 +496,8 @@ RPC 이름은 SDK `defineRpc`가 소문자만 받으므로(`^[a-z][a-z0-9._-]*$`
 | D28 | `pauseAfterTask`는 표지가 하나라도 있으면 `marker-exists`로 거절한다 | `stop`이 조용히 `after-task`로 낮아지는 것을 막는다 | R17에서 덮어쓰기를 허용한다 |
 | D29 | 제어의 진행 중 판정 키는 `agentId`(한 에이전트의 제어는 모두 차례로) | 기록은 에이전트에 속한다. 「같은 대상」의 가장 단순한 올바른 뜻이다 | 기록 동작은 기록 id를 키로 삼는다 |
 | D30 | `setup.py` 종료 코드는 0/1/3/64, 미확인 = 3 | 「건너뜀·미확인」과 「등록 실패」를 가른다. `context`의 3 = 값 없음과 같은 뜻 | 종료 코드 표를 바꾼다 |
-| D31 | 재설치 = `paseo plugin update <id>`, 설치된 버전은 `plugin ls` 항목의 `version`에서 읽고 없으면 다른 버전으로 본다 | 관측된 CLI 동사는 install·update뿐이고, 필드 이름은 미확인이다(U10) | T9가 Paseo 문서를 읽은 뒤 동사·필드를 바꾼다(fixture 데이터만 바뀌고 단언은 그대로) |
-| D32 | 켜기 = `config.json`의 `pluginsEnabled`만 고친 뒤 `paseo reload --json` | explorer F2가 Paseo SKILL.md의 이 절차를 인용했다 | T9가 동봉 SKILL.md와 대조해 확정한다 |
+| D31 | **D46이 대체(T9)** — 재설치 = `paseo plugin update <id>`, 설치된 버전은 `plugin ls` 항목의 `version`에서 읽고 없으면 다른 버전으로 본다 | 관측된 CLI 동사는 install·update뿐이고, 필드 이름은 미확인이다(U10) | T9가 Paseo 문서를 읽은 뒤 동사·필드를 바꾼다(fixture 데이터만 바뀌고 단언은 그대로) |
+| D32 | 켜기 = `config.json`의 `pluginsEnabled`만 고친 뒤 `paseo reload --json` | explorer F2가 Paseo SKILL.md의 이 절차를 인용했다 | T9 확정 — T8a 실측(`appliedPaths: ["pluginsEnabled"]`, 재시작 불필요)으로 이 절차를 유지한다(U10) |
 | D33 | 재개 프롬프트는 첫 줄과 봉투 줄을 `\n`으로 잇는다 | 「한 줄을 붙인다」만으로는 구분자가 열려 있다 | R14에서 구분자를 바꾼다 |
 | D34 | 클라이언트 의존성은 `react` 19.2.3·`react-native` 0.86.3·`@types/react` 19.2.18·`@tanstack/react-query` 5.90.11을 정확한 버전으로 `devDependencies`에 둔다(peer 아님) | 앱이 런타임을 제공하고 플러그인은 형식 검사에만 쓴다. React·RN은 `@getpaseo/plugin` 0.18.1이 스스로 빌드한 버전(그 패키지의 devDependencies)이고 peer 범위(`react >=19.1.0 <20`, `react-native >=0.81.5`) 안이다. react-query는 0.18.1 `plugin init` 스캐폴드의 하한이다. 비공개 패키지라 peer로 선언할 소비자가 없다 | 앱이 묶은 실제 버전을 T8a에서 확인해 맞춘다 |
 | D35 | 플러그인이 자기 `QueryClient` 하나를 두고 화면·사이드바를 각각 `QueryClientProvider`로 감싼다. 조회·변경 모두 자동 재시도 없음 | 앱이 provider를 주는지 0.18.1 문서로 확인하지 못했다. 자기 provider는 앱 provider가 있어도 안쪽에서 이기므로 어느 쪽이든 같은 캐시를 쓴다. R21은 변경의 자동 재시도를 금한다 | 앱 provider가 확인되면 감싸기를 지운다 |
@@ -511,6 +511,9 @@ RPC 이름은 SDK `defineRpc`가 소문자만 받으므로(`^[a-z][a-z0-9._-]*$`
 | D43 | 중복 전송 장부는 승인·거절·답변이 함께 쓴다(같은 (기록 id, 지문)으로 승인한 뒤 거절도 `already-sent`). `send`가 0일 때만 넣고, 지우지 않는다(메모리, 보낸 기록 판본 1건당 1항목). 재확인 요청은 장부에 넣지 않는다. 기록에 없는 선택지 id와 `freeText`가 거짓인 기록에 대한 자유 답변은 `invalid-input`, 기록 종류가 맞지 않으면 `record-missing`이다 | R21 — 같은 기록 판본에 두 가지 답이 가면 에이전트는 어느 쪽인지 모른다 | 장부를 종류별로 나눈다 |
 | D44 | 전달 상태에서 즉시 중지는 그 에이전트의 체인 노드가 끝났거나, 그 에이전트가 체인의 마지막 세션이고 표지에 `honoredAt`이 있을 때 「반영됨」이다. 승인·거절·답변은 읽힌 대기함에 같은 (에이전트 id, 기록 id)가 없을 때다 | `epic.pause`는 체인 마지막 세션의 표지라 다른 세션의 중지를 증명하지 않는다 | 에이전트별 표지를 에픽 출력에 싣는다 |
 | D45 | 서버 입구는 `import.meta.url`이 문자열일 때만 플러그인 위치를 구하고, 없으면 `harnessRoot` 기본값 없이 「설정 필요」로 둔다 | Paseo 0.18.1이 서버 코드를 esbuild `cjs` 번들로 `eval`해 `import.meta.url`이 `undefined`이고, `new URL`이 던져 플러그인 적재가 실패했다(T8a 실측 `Invalid URL`) | Paseo가 플러그인 위치를 서버 맥락에 주면 그 값으로 바꾼다 |
+| D46 | 설치 여부는 버전이 아니라 설치 출처로 판정한다: 이 플러그인 항목의 `installation.identity`가 `{kind: "directory", path: <이 디렉터리>}`이면 건너뛰고, 다른 출처면 아무것도 바꾸지 않고 등록 확인 실패(1)로 보고한다. `plugin update`는 쓰지 않는다 | Paseo 0.18.1 `plugin ls --json` 항목(`PluginListItemSchema`)에 버전 필드가 없다. 디렉터리 설치는 제자리라 같은 출처면 늘 저장소의 코드다. 같은 id로 다시 `install`하면 데몬이 `already configured`로 거절하고, `remove`는 `plugin-settings/<id>`까지 지워 사용자 설정이 사라진다(데몬 `removePlugin` 실측) — 데이터 손실이라 묻지 않고 하지 않는다 | Paseo가 설정을 보존하는 재설치·출처 변경 명령을 주면 그 argv로 다른 출처를 바꾼다 |
+| D47 | 등록 확인 성공은 `enabled === true`, `status === "running"`, `error` 없음(`null`·빈 문자열 포함), 출처가 이 디렉터리일 때다 | 실물 항목은 오류가 없으면 `error` 키 자체를 뺀다(`error: z.string().optional()`) — 「필드 없음 ⇒ 실패」였던 이전 문구로는 정상 설치도 실패한다. `status`는 `running`·`disabled`·`failed` 세 값이다 | 상태 값이 늘면 성공 집합을 다시 정한다 |
+| D48 | 설정은 쓰지 않고 입력값만 출력한다(`harnessRoot`·`repositories`·`paseoCli`). `paseoCli`는 실행한 `paseo`의 절대 경로다 | 공식 쓰기 경로 `settings.<id>.write` RPC는 데몬 클라이언트(웹소켓 연결·인증)가 있어야 하고 CLI가 없다 — 표준 라이브러리만 쓰는 설치 도우미에 클라이언트를 들이는 값보다 한 번 입력하는 값이 싸다. 플러그인 서버 `PATH`에 `paseo`가 없다(U3) | Paseo CLI에 설정 쓰기 명령이 생기면 그 argv로 바로 쓴다 |
 
 알려진 한계: 승인 문구는 Paseo를 거친 사람 발신 메시지다. 데몬에 `paseo send`를 할 수 있는 로컬 프로세스는 같은 문구를 만들 수 있다. 이는 지금 채팅 입력과 같은 신뢰 수준이며, 기록 id·지문 대조는 오래된 승인과 다른 건 승인을 막을 뿐 위조를 막지 않는다.
 
@@ -543,8 +546,8 @@ RPC 이름은 SDK `defineRpc`가 소문자만 받으므로(`^[a-z][a-z0-9._-]*$`
 - U7: 로컬 디렉터리 플러그인 설치가 원본을 제자리에서 쓰는지 복사하는지 미확인. 복사라면 `harnessRoot`를 자기 위치에서 구할 수 없으므로 설정값으로 둔 것(R3)이다. **T8a 관측**: 제자리 설치다(`plugin ls`의 `path` = 원본 디렉터리). 그러나 Paseo 0.18.1은 서버 코드를 esbuild `cjs` 번들로 `eval`해 `import.meta.url`이 없으므로 자기 위치에서 기본값을 구할 수 없다 — Paseo 안에서는 `harnessRoot`를 설정해야 한다(D45).
 - U8: `pluginsEnabled`가 꺼진 상태에서 플러그인 적재 동작, 원격 문서(paseo.sh/docs/plugins) 계약 미확인.
 - U9: 폐기 패널 0.11.2 코드가 0.18.1에서 그대로 컴파일되는지 미확인. 재사용은 보안 자세·시험 방식이고 코드 복사를 전제하지 않는다.
-- U10: Paseo 공식 설치 방법(배포 경로·명령)과 `pluginsEnabled`를 켜는 공식 절차, `plugin ls --json`의 버전 필드 이름이 미확인. T9 구현 시 Paseo 공식 문서에서 확인하고, 확인 전에는 R27이 「미확인」으로 건너뛴다.
-- U12: 플러그인 설정(R3)을 쓰는 공식 경로 미확인(`paseo plugin`에 설정 하위 명령이 없다 — 리뷰 실측). 확인 전에는 R27 5단계가 입력값만 출력한다(D24). **T8a 관측**: SDK가 등록하는 `settings.<id>.write` RPC(`{revision, values}`)가 공식 쓰기 경로다(저장 위치 `~/.paseo/plugin-settings/<plugin id>/<settings id>.json`). CLI 명령은 없어 데몬 클라이언트가 필요하다 — T9가 채택 여부를 정한다. 또 `plugin ls --json` 항목에 `version` 필드가 없다(아래 ④ 비교가 매번 「없음」이 된다 — T9가 정한다).
+- U10: Paseo 공식 설치 방법(배포 경로·명령)과 `pluginsEnabled`를 켜는 공식 절차, `plugin ls --json`의 버전 필드 이름이 미확인. T9 구현 시 Paseo 공식 문서에서 확인하고, 확인 전에는 R27이 「미확인」으로 건너뛴다. **T9 관측**: 버전 필드는 없다(D46). `pluginsEnabled`는 `config.json` 그 키만 고친 뒤 `paseo reload --json`이 `appliedPaths: ["pluginsEnabled"]`로 재시작 없이 반영한다(T8a). Paseo 자체는 GitHub `getpaseo/paseo` 릴리스로 배포되는 데스크톱 앱이고(앱 `app-update.yml`), 묻지 않고 돌릴 공식 설치 명령은 확인하지 못했다 — `INSTALL_COMMAND`는 `None`으로 두고 「미확인 — 설치 방법 미확인」을 보고한다.
+- U12: 플러그인 설정(R3)을 쓰는 공식 경로 미확인(`paseo plugin`에 설정 하위 명령이 없다 — 리뷰 실측). 확인 전에는 R27 5단계가 입력값만 출력한다(D24). **T8a 관측**: SDK가 등록하는 `settings.<id>.write` RPC(`{revision, values}`)가 공식 쓰기 경로다(저장 위치 `~/.paseo/plugin-settings/<plugin id>/<settings id>.json`). CLI 명령은 없어 데몬 클라이언트가 필요하다 — T9가 채택 여부를 정한다. 또 `plugin ls --json` 항목에 `version` 필드가 없다(아래 ④ 비교가 매번 「없음」이 된다 — T9가 정한다). **T9 결정**: 채택하지 않고 입력값만 출력한다(D48). 다른 버전 비교는 출처 비교로 바꿨다(D46).
 - U13: Paseo가 없는 상태·`pluginsEnabled`가 꺼진 상태에서의 첫 설치 경로는 가짜 CLI 시험으로만 검증하며 실환경에서는 검증하지 않는다(이 기기는 이미 설치됨).
 - U11: 세션이 Paseo에서 언제 `closed`가 되는지, 서브에이전트를 기다리는 동안 `running`이 관측되는지 미확인. 그래서 생사 판정을 `status`에 기대지 않았다(R8). T8에서 관측해 기록한다. **T8a 관측**: 즉시 중지 뒤와 후속을 띄운 이전 세션 모두 `idle`이었고 `closed`가 아니었다. 서브에이전트 대기 중 상태는 관측하지 못했다. R8 판단 유지.
 
@@ -567,3 +570,4 @@ RPC 이름은 SDK `defineRpc`가 소문자만 받으므로(`^[a-z][a-z0-9._-]*$`
 | 2026-11-29 | T7 제어 구현이 정한 세부 계약 추가 — 대상 잠금 키·종류 무관 `busy`(D38), 실행 전 읽기 실패는 `failed`·신뢰 밖은 `settings`·주인 세션 생사 조건(D39), 미리 보기 뒤 체인 변경은 `has-successor`·읽지 못한 표지는 끝남 증거 아님·미리 보기 닫힘 형태(D40), 프롬프트·메시지 바이트 검사와 `run`·`detach` 결과 처리(D41), 즉시 중지·예약·취소의 상태와 경고 문구(D42), 장부 공유·`invalid-input` 경계(D43), 전달 상태의 마지막 세션 귀속(D44), 읽기 argv `paseo-successors`, 서버 입구가 RPC 14개를 등록(기존 「읽기 3개만」 시험을 갱신) · C23~C27·C38·C43 완료 표시. 남은 범위: 화면은 서버가 준 「접수됨」을 그대로 보이고, 다시 읽은 뒤 `delivery()`로 「반영됨」으로 바꾸는 연결은 아직 없다 | 이 스펙 잠정 결정·완료 기준·변경 이력 | 에픽 #43 T7 — 스펙에 없던 제어 쪽 값 형태를 T8a 실환경 검증이 그대로 쓰도록 고정 |
 | 2026-11-29 | T7 리뷰 반영 — 멈춤 표지 쓰기가 심볼릭 링크를 따라가지 않음(`O_NOFOLLOW`, 실패하면 경고와 함께 `stop`·`send` 계속 — D42), 화면이 이후 조회로 「접수됨」을 「반영됨」으로 다시 계산함(승인 대기함은 보낸 결과를 카드 밖에 두어, 기록이 사라진 뒤에도 「보낸 뒤 사라진 기록」에서 「반영됨」을 보임 — C43, T7 행에 C43 추가), D38 잠금 시간을 실제 범위(승인 약 30초, 재개 수 분)로 고침, R22에 고정 전송 문구가 기록의 `confirmWord`·선택지 이름을 그 주인 에이전트에게 되돌려 보낸다는 예외를 적음, 재개를 막는 네 가드(이슈 작성자 신뢰·살아 있는 세션의 읽지 못한 표지·저장소 허용 목록·`provider ls` 실패)와 RPC→메서드 연결, D41·D42 분기에 빨개지는 시험 추가 | 이 스펙 R22·잠정 결정 D38·D42·태스크 분해 | T7 팀 리뷰 BLOCK(보안 F1·F3, 정확성 F1~F4) |
 | 2026-11-29 | T8a 실환경 검증 반영 — 서버 입구의 `import.meta.url` 적재 실패 수정(D45), U2·U3·U7·U11·U12 관측 기록, R3 기본값이 Paseo 안에서는 없음을 명시, C28·C40의 `config.json` 비교에서 `plugin install`이 쓰는 자기 항목 제외, C28 완료 표시 | 이 스펙 미확인·잠정 결정·완료 기준 | 에픽 #43 T8a — 실제 Paseo 0.18.1에서 설치가 `Invalid URL`로 실패, 검증 기록 `_workspace/relay-dashboard/t8a/verification-record.md` |
+| 2026-11-29 | T9 설치 연동이 정한 세부 계약 — 설치 판정을 버전 대신 설치 출처로(D46, `plugin update` 제거, 다른 출처는 바꾸지 않고 실패), 등록 확인 성공 조건에 `status === "running"`·출처 일치, `error`는 없어도 됨(D47), 설정은 쓰지 않고 `paseoCli` 절대 경로까지 출력(D48), C41·R27 4·5·6단계·출력 줄 개정, U10·U12 관측, D31에 대체 표시·D32 확정·형식 오류 사유 우선 |  이 스펙 R27·T9 인터페이스·C41·미확인·잠정 결정 | 에픽 #43 T9 — Paseo 0.18.1 실물 `plugin ls` 항목에 `version`이 없고 정상이면 `error` 키도 없어, 이전 문구대로면 매번 재설치·정상 설치도 실패였다. 같은 id 재설치 거절, `remove`가 설정까지 지움(데몬 코드 실측) |
