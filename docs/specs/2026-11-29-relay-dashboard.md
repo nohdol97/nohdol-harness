@@ -230,18 +230,18 @@ stateDiagram-v2
 | `id` | 16진 12자 | 도우미가 만든다 |
 | `kind` | `confirm` \| `question` | |
 | `agentId` | Paseo 에이전트 id | `PASEO_AGENT_ID`에서 도우미가 채운다 |
-| `epic` | `{"repo":"owner/name","issue":정수}` 또는 `null` | |
-| `task` | 태스크 ID 또는 `null` | |
+| `epic` | `{"repo":"owner/name","issue":정수}` 또는 `null` | `issue`는 양의 정수 |
+| `task` | 태스크 ID(`[A-Z]+[0-9]+`) 또는 `null` | |
 | `createdAt` | ISO 8601 | |
-| `what` / `why` | 300자 / 1,000자 이하 | |
-| `impact` | 문자열 20개 이하, 각 200자 이하 | `confirm`만 |
-| `impactCheckedAt` | ISO 8601 | `confirm`만 |
-| `undo` / `irreversible` | 500자 이하 / 참·거짓 | `confirm`만 |
+| `what` / `why` | 300자 / 1,000자 이하 | `what`은 비면 안 됨 |
+| `impact` | 문자열 1~20개, 각 200자 이하 | `confirm`만 |
+| `impactCheckedAt` | ISO 8601, UTC 오프셋 포함 | `confirm`만(10분 판정에 오프셋이 필요) |
+| `undo` / `irreversible` | 비지 않은 500자 이하 / 참·거짓 | `confirm`만 |
 | `confirmWord` | 공백 없는 80자 이하 | `confirm`만, 사용자가 그대로 입력할 대상 이름 |
-| `options` | `{"id","label","suggested"}` 6개 이하 | `question`만 |
+| `options` | `{"id","label","suggested"}` 6개 이하, `id`는 `[A-Za-z0-9_-]{1,40}`·중복 없음, `label`은 비면 안 됨 | `question`만, `freeText`가 거짓이면 1개 이상 |
 | `freeText` | 참·거짓 | `question`만 |
 
-파일 전체는 16 KiB 이하다. **지문은 파일 바이트 sha256의 앞 16자(16진)이며, 도우미 출력·`check` 인자·화면·전송 문구가 모두 이 16자 하나를 쓴다.**
+표에 없는 필드와 도우미가 채우는 필드(`version`·`id`·`agentId`·`createdAt`)를 호출자가 넣으면 거부한다. `update`는 원래 `createdAt`을 유지한다. 파일 전체(최종 UTF-8 바이트)는 16 KiB 이하다. **지문은 파일 바이트 sha256의 앞 16자(16진)이며, 도우미 출력·`check` 인자·화면·전송 문구가 모두 이 16자 하나를 쓴다.**
 
 ### 고정 전송 문구
 
@@ -266,11 +266,11 @@ stateDiagram-v2
 
 **T2 대기 기록**
 
-- [ ] C1 (R11): `add`에 스키마에 맞는 기록을 주면 `_workspace/relay/pending/<agentId>/<id>.json`이 생기고 id와 16자 지문이 출력된다. `resolve <id>`를 하면 그 파일이 없어진다. `update <id>`를 하면 같은 id에 새 지문이 나온다.
-- [ ] C2 (R11): 크기 상한 초과, 필드 누락, `kind`와 맞지 않는 필드, secret-gate `PATTERNS` 일치, `<private>` 태그 중 하나라도 담은 기록을 `add`하면 파일이 생기지 않고 0이 아닌 코드로 끝난다(사례마다 1건).
-- [ ] C3 (R10·R11): `PASEO_AGENT_ID`가 없거나 `../x`처럼 형식이 틀리면 `add`는 69로 끝나고 `_workspace/relay/` 밖에도 안에도 파일을 만들지 않는다.
-- [ ] C4 (R11): `check`는 자기 디렉터리에 기록이 있고 16자 지문이 같을 때만 0이다. 기록이 없을 때, 한 바이트라도 바뀌었을 때, 같은 id·지문의 기록이 다른 에이전트 디렉터리에만 있을 때는 0이 아니다(사례마다 1건).
-- [ ] C5 (R11): orchestrate 스킬 본문에 기록을 묻기 전에 쓴다는 규칙, `add` 실패 시 채팅으로 묻는다는 규칙, `check` → `resolve` → 행동 순서, `check` 0이 아니면 다시 묻는다는 규칙이 있음을 문구 계약 시험이 확인한다.
+- [x] C1 (R11): `add`에 스키마에 맞는 기록을 주면 `_workspace/relay/pending/<agentId>/<id>.json`이 생기고 id와 16자 지문이 출력된다. `resolve <id>`를 하면 그 파일이 없어진다. `update <id>`를 하면 같은 id에 새 지문이 나온다.
+- [x] C2 (R11): 크기 상한 초과, 필드 누락, `kind`와 맞지 않는 필드, secret-gate `PATTERNS` 일치, `<private>` 태그 중 하나라도 담은 기록을 `add`하면 파일이 생기지 않고 0이 아닌 코드로 끝난다(사례마다 1건).
+- [x] C3 (R10·R11): `PASEO_AGENT_ID`가 없거나 `../x`처럼 형식이 틀리면 `add`는 69로 끝나고 `_workspace/relay/` 밖에도 안에도 파일을 만들지 않는다.
+- [x] C4 (R11): `check`는 자기 디렉터리에 기록이 있고 16자 지문이 같을 때만 0이다. 기록이 없을 때, 한 바이트라도 바뀌었을 때, 같은 id·지문의 기록이 다른 에이전트 디렉터리에만 있을 때는 0이 아니다(사례마다 1건).
+- [x] C5 (R11): orchestrate 스킬 본문에 기록을 묻기 전에 쓴다는 규칙, `add` 실패 시 채팅으로 묻는다는 규칙, `check` → `resolve` → 행동 순서, `check` 0이 아니면 다시 묻는다는 규칙이 있음을 문구 계약 시험이 확인한다.
 
 **T3 멈춤 신호와 에픽 귀속**
 
@@ -411,5 +411,6 @@ stateDiagram-v2
 | 날짜 | 변경 내용 | 대상 | 사유 |
 |---|---|---|---|
 | 2026-11-29 | 초안 작성 | 이 스펙 | 에픽 #43 T1 |
+| 2026-11-29 | T2 구현 반영 — 대기 기록 스키마에 도우미가 강제하는 세부 제한(비지 않은 값, `impact` 1개 이상, 선택지 id 형식·중복 금지, 태스크 ID 형식, 오프셋 포함 시각, 모르는 필드·도우미 필드 거부, `update`의 `createdAt` 유지) 명시, C1~C5 완료 표시 | 이 스펙 | T2 독립 리뷰 should-fix S1 — 표만 보고 쓴 기록이 65로 거부되면 대기함에 안 보인다 |
 | 2026-11-29 | 2차 리뷰 반영 — 이슈·PR 신뢰는 `author.login`+`trustedLogins`, 모든 `send`에 `--no-wait`와 전달 확인(R20a), 매니페스트 상한 제거(D22), 설정 쓰기 격리(U12·D24), id 형식 실패 방향, 진행 로그 뒤 `--honor`, T8a/T8b 분리, 기록 닫기 거절 사례, `사내` 동작(D23), D0 사용자 원문 | 이 스펙 | 2차 리뷰 BLOCK(필수 4건·권고 7건) |
 | 2026-11-29 | 독립 리뷰 반영 — 생사 판정을 끝남 증거로, 진행 로그 작성자 신뢰 필터·봉투, `run` 위치 인자, 지문 16자·`check` 범위, 멈춤 판정 실패 방향 전부 정의, R5·R18 기준 추가, 사용자 결정 D0, 승인·중지 시퀀스 다이어그램, T9 설치 연동(R27, C39~C42) | 이 스펙 | 리뷰 BLOCK(필수 7건·권고 12건), 사용자 결정 2026-11-29 |
