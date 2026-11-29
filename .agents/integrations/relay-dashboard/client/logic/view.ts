@@ -1,9 +1,9 @@
 import { STALE_AFTER_MS, type ApprovalsOutput, type chainStates, type EpicOutput, type OverviewOutput, type ParallelReason, type unknownReasons } from "../../shared/contracts";
-import type { ControlResult, RejectReason, StepOutcome } from "../../shared/control-contracts";
+import { parallelInput, type ControlResult, type ParallelInput, type ParallelPreviewOutput, type RejectReason, type StepOutcome } from "../../shared/control-contracts";
 import { delivery } from "../../shared/delivery";
 import { FUTURE_SKEW_MS } from "../../shared/impact";
-import { NotImplementedError } from "../../shared/not-implemented";
-import type { Tone } from "./icons";
+import { PARALLEL_ICON, type IconEntry, type Tone } from "./icons";
+import { sendableText } from "./message";
 
 // Display decisions shared by the screen components (spec R4, R7, R8, R14–R18, R20a, R21; D25):
 // components render what these return and decide nothing themselves.
@@ -170,7 +170,7 @@ export function pauseView(epic: EpicOutput): string | null {
 
 export type ControlAction =
   | "resume" | "message" | "stop-now" | "pause-after-task" | "cancel-pause"
-  | "approve" | "reject" | "answer" | "recheck" | "close-record";
+  | "approve" | "reject" | "answer" | "recheck" | "close-record" | "parallel";
 
 const REJECTED: Record<RejectReason, string> = {
   "invalid-input": "입력이 형식에 맞지 않음",
@@ -397,7 +397,44 @@ export function isBlocked(blocked: string | null): blocked is string {
   return blocked !== null && blocked.trim() !== "" && !blocked.trim().startsWith("없음");
 }
 
-/** #46 T0 stub (spec R48): a task's parallel verdict as icon, tone and short phrase; T5 implements it. */
-export function parallelView(verdict: { id: string; candidate: boolean; reason: ParallelReason | null }): { icon: string; tone: Tone; label: string } | null {
-  throw new NotImplementedError("C84");
+/** What a non-candidate open task shows (R48): its verdict reason's icon and short phrase; null for a candidate. */
+export function parallelView(verdict: { id: string; candidate: boolean; reason: ParallelReason | null }): IconEntry | null {
+  return verdict.candidate || verdict.reason === null ? null : PARALLEL_ICON[verdict.reason];
+}
+
+/** Why the parallel preview is closed (R47), or null when it is open. */
+export function parallelBlockedText(preview: ParallelPreviewOutput): string | null {
+  if (preview.open) return null;
+  const b = preview.blocked;
+  if (b === "settings") return "설정 필요 — 저장소·신뢰 작성자 확인";
+  if (b === "github-unknown") return "GitHub 확인 안 됨 — 다시 읽은 뒤 여세요";
+  if (b === "paseo-unknown") return "Paseo 확인 안 됨 — 다시 읽은 뒤 여세요";
+  if (b === null || b === "not-candidate") return "병렬 후보가 아님 — 완료됐거나 목록에 없음";
+  return `병렬 후보가 아님 — ${PARALLEL_ICON[b].label}`;
+}
+
+/** Why the prompt text is out of date: it was built from a task line the latest preview no longer has (R47). */
+export function parallelDrift(preview: ParallelPreviewOutput, basedOnTask: string | null): string | null {
+  return preview.expectedTask === null || basedOnTask === preview.expectedTask ? null : "태스크 줄이 바뀌었음 — 「기본 프롬프트로」로 다시 채운 뒤 여세요";
+}
+
+/**
+ * The parallel run for what the user chose, without repo and issue (the panel's `onRun`), or null while it cannot
+ * be sent. `basedOnTask` is the task line of the preview the prompt text came from; it is sent as `expectedTask` and
+ * must still match the latest preview, so the server's task-changed check covers the text the user sends (R47, as
+ * resume's `basedOnNext`). Mode and thinking are the defaults' and travel only while the provider stays the default's.
+ */
+export function parallelRequest(
+  preview: ParallelPreviewOutput, form: { provider: string | null; model: string; prompt: string; basedOnTask: string | null },
+): Omit<ParallelInput, "repo" | "issue"> | null {
+  if (!preview.open || preview.expectedTask === null || form.basedOnTask === null || form.provider === null || !sendableText(form.prompt)) return null;
+  if (parallelDrift(preview, form.basedOnTask) !== null) return null;
+  if (!preview.providers.some((p) => p.provider === form.provider)) return null;
+  const same = preview.defaults?.provider === form.provider;
+  const model = form.model.trim();
+  const parsed = parallelInput.omit({ repo: true, issue: true }).safeParse({
+    task: preview.task, expectedTask: form.basedOnTask, prompt: form.prompt, provider: form.provider, model: model === "" ? null : model,
+    mode: same ? (preview.defaults?.mode ?? null) : null, thinking: same ? (preview.defaults?.thinking ?? null) : null,
+  });
+  return parsed.success ? parsed.data : null;
 }

@@ -1,7 +1,7 @@
 import { Pressable, Text, View } from "react-native";
 import type { OverviewOutput } from "../shared/contracts";
 import { useApprovals, useOverview } from "./query";
-import { ACTION_ICON, RECORD_ICON, STATE_ICON } from "./logic/icons";
+import { ACTION_ICON, type IconEntry, PARALLEL_ICON, RECORD_ICON, STATE_ICON } from "./logic/icons";
 import { ago, overviewGroups, pendingFor, requestErrorText, type Sourced, staleAt, unknownLabel } from "./logic/view";
 import { CountPill, Data, Freshness, Gauge, Muted, PendingCallout, ProgressBar, StateBadge, ToneIcon, Warn, type Colors } from "./ui";
 
@@ -117,6 +117,8 @@ function EpicCard({ card, pending, colors, compact, now, onOpen, onOpenApprovals
           <ToneIcon entry={ACTION_ICON.activity} colors={colors} />
           <Data colors={colors} testID="value" color={colors.foregroundMuted} size={12}>{activity}</Data>
         </View>
+        {card.parallel ? <Count entry={PARALLEL_ICON.parallel} name="병렬 후보" n={card.parallel} dim={github} colors={colors} /> : null}
+        {card.lanesAlive ? <Count entry={PARALLEL_ICON.parallel} name="살아 있는 병렬 레인" n={card.lanesAlive} dim={dim(staleAt(session, now))} colors={colors} /> : null}
         <Freshness values={values} now={now} colors={colors} />
         {ended ? (
           <Pressable
@@ -147,5 +149,15 @@ function EpicCard({ card, pending, colors, compact, now, onOpen, onOpenApprovals
     >
       {body}
     </Pressable>
+  );
+}
+
+/** A count on the card (R44·R48): the icon and the number only, named for assistive tech. */
+function Count({ entry, name, n, dim, colors }: { entry: IconEntry; name: string; n: number; dim: { opacity: number }; colors: Colors }) {
+  return (
+    <View accessibilityLabel={`${name} ${n}`} style={{ flexDirection: "row", alignItems: "center", gap: 4, ...dim }}>
+      <ToneIcon entry={entry} colors={colors} />
+      <Data colors={colors} testID="value" color={colors.foregroundMuted} size={12}>{String(n)}</Data>
+    </View>
   );
 }

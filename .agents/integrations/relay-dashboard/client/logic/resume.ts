@@ -28,8 +28,8 @@ const BLOCKED: Record<NonNullable<ResumePreviewOutput["blocked"]>, string> = {
   "paseo-unknown": "Paseo 확인 안 됨 — 다시 읽은 뒤 재개하세요",
 };
 
-/** The model field after choosing `provider`: the last session's model for its own provider, else empty (models are per-provider, D36). */
-export function resumeModelFor(preview: ResumePreviewOutput, provider: string): string {
+/** The model field after choosing `provider`: the last session's model for its own provider, else empty (models are per-provider, D36). The parallel panel shares it (R47). */
+export function resumeModelFor(preview: Pick<ResumePreviewOutput, "defaults">, provider: string): string {
   return preview.defaults?.provider === provider ? (preview.defaults.model ?? "") : "";
 }
 

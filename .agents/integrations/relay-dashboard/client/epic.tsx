@@ -6,9 +6,9 @@ import type { ApprovalsOutput, EpicOutput } from "../shared/contracts";
 import { AgentLink } from "./agent-link";
 import { Controls, Message } from "./controls";
 import { useApprovals, useEpic } from "./query";
-import { ACTION_ICON, type IconEntry, NODE_ICON, PR_ICON, REASON_ICON, TASK_ICON, toneColor } from "./logic/icons";
+import { ACTION_ICON, type IconEntry, NODE_ICON, PARALLEL_ICON, PR_ICON, REASON_ICON, TASK_ICON, toneColor } from "./logic/icons";
 import {
-  doneStats, epicWidePrs, githubUrl, heroView, isBlocked, pendingFor, plannedNode, prsByTask, requestErrorText, shown, taskStatus,
+  doneStats, epicWidePrs, githubUrl, heroView, isBlocked, parallelView, pendingFor, plannedNode, prsByTask, requestErrorText, shown, taskStatus,
   timeRange, unlinkedView, type Sourced as SourcedValue,
 } from "./logic/view";
 import { Button, Data, Freshness, Gauge, Muted, PendingCallout, ProgressBar, Row, StateBadge, Tag, ToneIcon, Warn, type Colors } from "./ui";
@@ -20,6 +20,10 @@ interface Props {
   navigation: PluginScreenProps["navigation"];
   /** Opens the 승인 대기함 tab (the callout's 「승인 검토」). */
   onOpenApprovals(): void;
+  /** A candidate task's 「병렬」 (R48): the screen opens the parallel panel for it. */
+  onParallel(task: string): void;
+  /** The open parallel panel, drawn above the message panel (beside the tasks; under them when compact). */
+  children?: ReactNode;
 }
 
 type Pass = { epic: EpicOutput; colors: Colors; now: number };
@@ -41,8 +45,9 @@ export function EpicDetail(props: Props) {
       </Row>
       <Chain {...pass} compact={compact} navigation={props.navigation} />
       <Row compact={compact}>
-        <Tasks {...pass} wide={!compact} approvals={approvals} />
+        <Tasks {...pass} wide={!compact} approvals={approvals} onParallel={props.onParallel} />
         <View style={{ gap: 12, ...(compact ? {} : { flex: 1, minWidth: 320 }) }}>
+          {props.children}
           <Message epic={query.data} colors={colors} compact={compact} />
           <Logs {...pass} />
         </View>
@@ -172,39 +177,54 @@ function Arrow({ colors }: { colors: Colors }) {
   );
 }
 
-/** 세션 체인 안 A (R34, F-N1–F-N10): nodes joined by arrows, then the dashed planned node when the chain can go on. */
+type ChainNode = Extract<EpicOutput["chain"], { state: "fresh" | "stale" }>["value"]["nodes"][number];
+
+/** One session node (F-N1–F-N10): S-number, state badge, model, time range, end reason and the only button 「탭 열기」. */
+function Node({ n, s, badge, dim, colors, navigation }: {
+  n: ChainNode; s: number; badge: IconEntry; dim: boolean; colors: Colors; navigation: PluginScreenProps["navigation"];
+}) {
+  const reason = n.reason ? REASON_ICON[n.reason] : null;
+  return (
+    <View testID="node" style={{
+      gap: 4, padding: 10, minWidth: 200, borderRadius: 8, borderWidth: n.alive ? 2 : 1,
+      borderColor: n.alive ? toneColor(colors, badge.tone) : colors.border, backgroundColor: colors.surface2, opacity: dim ? 0.5 : 1,
+    }}>
+      <View style={ROW}>
+        <Data colors={colors} testID="value" bold>{`S${s}`}</Data>
+        <Tag entry={badge} colors={colors} />
+      </View>
+      <Data colors={colors} size={12} lines={1}>{n.model ? `${n.provider} · ${n.model}` : n.provider}</Data>
+      <Data colors={colors} testID="value" color={colors.foregroundMuted} size={12}>{timeRange(n.createdAt, n.endedAt)}</Data>
+      {reason ? <Tag entry={reason} colors={colors} /> : null}
+      <AgentLink navigation={navigation} agentId={n.agentId} colors={colors} />
+    </View>
+  );
+}
+
+/**
+ * 세션 체인 안 A (R34, F-N1–F-N10): nodes joined by arrows, then the dashed planned node when the chain can go on.
+ * Each parallel lane (R44) follows as its own row under its task id; its nodes carry only 「탭 열기」 (R47).
+ */
 function Chain({ epic, colors, now, compact, navigation }: Pass & { compact: boolean; navigation: PluginScreenProps["navigation"] }) {
   const chain = shown(epic.chain, now);
+  const lanes = shown(epic.lanes, now);
   const state = epic.state.state === "unknown" ? null : epic.state.value;
   const planned = plannedNode(state);
   const nodes = chain.known ? chain.value.nodes : [];
   return (
-    <Pane title="세션 체인" values={[epic.chain, epic.state]} colors={colors} now={now} wide={false}>
+    <Pane title="세션 체인" values={[epic.chain, epic.state, epic.lanes]} colors={colors} now={now} wide={false}>
       {!chain.known ? <Data colors={colors} testID="warn" color={colors.foregroundMuted}>{chain.text}</Data> : null}
       {chain.known && nodes.length === 0 ? <Muted colors={colors}>세션 없음</Muted> : null}
       <Row compact={compact}>
-        {nodes.map((n, i) => {
-          const badge = NODE_ICON[!n.alive ? "종료" : state === "응답 대기" ? "응답 대기" : "진행 중"];
-          const reason = n.reason ? REASON_ICON[n.reason] : null;
-          return (
-            <Fragment key={n.agentId}>
-              {i > 0 ? <Arrow colors={colors} /> : null}
-              <View testID="node" style={{
-                gap: 4, padding: 10, minWidth: 200, borderRadius: 8, borderWidth: n.alive ? 2 : 1,
-                borderColor: n.alive ? toneColor(colors, badge.tone) : colors.border, backgroundColor: colors.surface2, opacity: chain.known && chain.dim ? 0.5 : 1,
-              }}>
-                <View style={ROW}>
-                  <Data colors={colors} testID="value" bold>{`S${i + 1}`}</Data>
-                  <Tag entry={badge} colors={colors} />
-                </View>
-                <Data colors={colors} size={12} lines={1}>{n.model ? `${n.provider} · ${n.model}` : n.provider}</Data>
-                <Data colors={colors} testID="value" color={colors.foregroundMuted} size={12}>{timeRange(n.createdAt, n.endedAt)}</Data>
-                {reason ? <Tag entry={reason} colors={colors} /> : null}
-                <AgentLink navigation={navigation} agentId={n.agentId} colors={colors} />
-              </View>
-            </Fragment>
-          );
-        })}
+        {nodes.map((n, i) => (
+          <Fragment key={n.agentId}>
+            {i > 0 ? <Arrow colors={colors} /> : null}
+            <Node
+              n={n} s={i + 1} badge={NODE_ICON[!n.alive ? "종료" : state === "응답 대기" ? "응답 대기" : "진행 중"]}
+              dim={chain.known && chain.dim} colors={colors} navigation={navigation}
+            />
+          </Fragment>
+        ))}
         {chain.known && planned ? (
           <>
             {nodes.length > 0 ? <Arrow colors={colors} /> : null}
@@ -215,6 +235,22 @@ function Chain({ epic, colors, now, compact, navigation }: Pass & { compact: boo
           </>
         ) : null}
       </Row>
+      {lanes.known ? lanes.value.map((lane) => (
+        <View key={lane.task} style={{ gap: 8 }}>
+          <View accessibilityLabel={`병렬 레인 ${lane.task}`} style={ROW}>
+            <ToneIcon entry={PARALLEL_ICON.parallel} colors={colors} />
+            <Data colors={colors} testID="value" bold>{lane.task}</Data>
+          </View>
+          <Row compact={compact}>
+            {lane.nodes.map((n, i) => (
+              <Fragment key={n.agentId}>
+                {i > 0 ? <Arrow colors={colors} /> : null}
+                <Node n={n} s={i + 1} badge={NODE_ICON[n.alive ? "진행 중" : "종료"]} dim={lanes.dim} colors={colors} navigation={navigation} />
+              </Fragment>
+            ))}
+          </Row>
+        </View>
+      )) : null}
     </Pane>
   );
 }
@@ -231,10 +267,14 @@ function PrChip({ pr, colors }: { pr: PrLink; colors: Colors }) {
   );
 }
 
-/** 태스크 (F-D13–F-D15, D53): a status icon per row, the blocked row's 「확인 대기 · N분째」, PR chips by state. */
-function Tasks({ epic, colors, now, wide, approvals }: Pass & { wide: boolean; approvals: ApprovalsOutput | undefined }) {
+/**
+ * 태스크 (F-D13–F-D15, D53): a status icon per row, the blocked row's 「확인 대기 · N분째」, PR chips by state;
+ * per open task its parallel verdict (R48) — 「병렬」 for a candidate, else the reason's icon and short phrase.
+ */
+function Tasks({ epic, colors, now, wide, approvals, onParallel }: Pass & { wide: boolean; approvals: ApprovalsOutput | undefined; onParallel(task: string): void }) {
   const e = shown(epic.epic, now);
   const prs = shown(epic.prs, now);
+  const verdicts = shown(epic.parallel, now);
   const statuses = taskStatus(epic, approvals, now);
   const unlinked = prs.known ? unlinkedView(prs.value.unlinked) : null;
   const wideLinks = prs.known ? epicWidePrs(prs.value.links) : [];
@@ -248,6 +288,8 @@ function Tasks({ epic, colors, now, wide, approvals }: Pass & { wide: boolean; a
             const s = statuses[i];
             const entry = TASK_ICON[s.status];
             const links = prs.known ? prsByTask(prs.value.links, t.id) : [];
+            const verdict = t.done || !verdicts.known ? undefined : verdicts.value.find((v) => v.id === t.id);
+            const reason = verdict ? parallelView(verdict) : null;
             return (
               <View key={t.ordinal} testID="task" style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
                 <View accessibilityLabel={entry.label}><ToneIcon entry={entry} colors={colors} /></View>
@@ -258,6 +300,8 @@ function Tasks({ epic, colors, now, wide, approvals }: Pass & { wide: boolean; a
                   </View>
                   {s.note ? <Data colors={colors} testID="warn" color={colors.statusWarning} size={12}>{s.note}</Data> : null}
                 </View>
+                {verdict?.candidate ? <Button label={PARALLEL_ICON.parallel.label} icon={PARALLEL_ICON.parallel} onPress={() => onParallel(verdict.id)} colors={colors} /> : null}
+                {reason ? <Tag entry={reason} colors={colors} /> : null}
                 {links.map((l) => <PrChip key={l.number} pr={l} colors={colors} />)}
                 {links.length === 0 && unlinked?.unknown ? <Data colors={colors} testID="warn" color={colors.foregroundMuted} size={12}>{unlinked.text}</Data> : null}
               </View>

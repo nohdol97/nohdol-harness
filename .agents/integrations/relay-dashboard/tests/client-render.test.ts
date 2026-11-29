@@ -8,7 +8,7 @@ import { confirmView, nextStage } from "../client/logic/approval";
 import { contextView, type Sourced } from "../client/logic/view";
 import { approvalsRpc, chainStates, epicRpc, overviewRpc, type ApprovalsOutput, type EpicOutput, type OverviewOutput } from "../shared/contracts";
 import { resumePreviewOutput, type ResumePreviewOutput } from "../shared/control-contracts";
-import { expectedFailure, fixture, HERE, MIN, PLUGIN_DIR } from "./helpers";
+import { fixture, HERE, MIN, PLUGIN_DIR } from "./helpers";
 import { toCss, useRpc } from "./render/host";
 import { renderScreen, type RenderInput, type RNode, type Rendered } from "./render/render";
 import { THEME } from "./render/theme";
@@ -356,6 +356,8 @@ const LUCIDE = new Set([
   "CircleDot", "CirclePause", "TriangleAlert", "Square", "CircleDashed", "Check", "CircleHelp", "Repeat", "OctagonX", "SquareCheck", "SquareDot",
   "GitMerge", "GitPullRequest", "GitPullRequestClosed", "ShieldAlert", "MessageCircleQuestion", "ShieldX", "Layers", "Clock", "RefreshCw",
   "ExternalLink", "MessageSquare", "Play", "X", "Send", "LayoutGrid", "FileText", "Inbox", "ArrowRight", "Route",
+  // #46 D77: confirmed in the same bundle (「아이콘 집합」 note under the table).
+  "GitFork", "Hourglass", "FlaskConical", "Lock", "Flag",
 ]);
 
 function clientTsx(): string[] {
@@ -371,8 +373,8 @@ function clientTsx(): string[] {
   return out;
 }
 
-test("C51 (R30): no color literals in client tsx, Lucide names only from the icons table, ICON_NAMES inside the 30 checked names", async () => {
-  assert.equal(LUCIDE.size, 30);
+test("C51 (R30): no color literals in client tsx, Lucide names only from the icons table, ICON_NAMES inside the 35 checked names", async () => {
+  assert.equal(LUCIDE.size, 35);
   for (const file of clientTsx()) {
     const source = readFileSync(file, "utf8");
     const where = file.slice(PLUGIN_DIR.length + 1);
@@ -862,7 +864,7 @@ test("#45 T7 rework (SF4): buttons in a column size to their label and centre it
 });
 
 // ---- #46 T0 scaffold (ADR 067): C72 (cache-first screens, R41), C84·C85 (parallel buttons, R48), C88 (recomputed staleness, R41) ----
-// Expected failures until #46 T5 (C84·C85) lands; #46 T2 removed the C72·C88 markers. Imports stay inside the tests so this block only appends.
+// #46 T2 removed the C72·C88 markers and #46 T5 the C84·C85 ones. Imports stay inside the tests so this block only appends.
 
 const L1_ID = "00000000-0000-4000-8000-000000004111";
 const L2_ID = "00000000-0000-4000-8000-000000004112";
@@ -937,14 +939,14 @@ test("C72 (R41): with overview and epic in the cache there is no loading, fetchi
   assert.equal(blank.byTestID("loading").length, 1, "epic without a cached value: one loading");
 });
 
-expectedFailure("C84 (R48): parallelView gives each verdict reason the table's icon, idle tone and short phrase", async () => {
+test("C84 (R48): parallelView gives each verdict reason the table's icon, idle tone and short phrase", async () => {
   const { parallelView } = await import("../client/logic/view");
   for (const [reason, [icon, label]] of Object.entries(REASON_TABLE)) {
     assert.deepEqual(parallelView({ id: "T2", candidate: false, reason: reason as any }), { icon, tone: "idle", label }, reason);
   }
 });
 
-expectedFailure("C84 (R48): a card with two candidates shows GitFork and 「2」; cards with 0 or null show neither", async () => {
+test("C84 (R48): a card with two candidates shows GitFork and 「2」; cards with 0 or null show neither", async () => {
   const r = await render({ screen: "overview", data: { overview: parallelOverview({ 41: { parallel: 2, lanesAlive: 0 }, 12: { parallel: 0, lanesAlive: 0 }, 18: { parallel: null, lanesAlive: 0 } }) } });
   const c41 = cardOf(r, 41);
   assert.ok(c41, "card #41");
@@ -958,7 +960,7 @@ expectedFailure("C84 (R48): a card with two candidates shows GitFork and 「2」
   }
 });
 
-expectedFailure("C84 (R48): epic rows — one 「병렬」 per candidate, the reason icon and phrase per other open task, neither on done rows; 「병렬」 calls onParallel", async () => {
+test("C84 (R48): epic rows — one 「병렬」 per candidate, the reason icon and phrase per other open task, neither on done rows; 「병렬」 calls onParallel", async () => {
   const epic = parallelEpic41();
   epicRpc.output.parse(epic);
   const r = await render({ screen: "epic", data: { epic } });
@@ -988,7 +990,7 @@ expectedFailure("C84 (R48): epic rows — one 「병렬」 per candidate, the re
   assert.deepEqual(r.calls.parallel, [{ repo: epic.repo, issue: 41, task: "T6" }]);
 });
 
-expectedFailure("C84 (R48): ParallelPanel — 「열기」 runs once with the preview's task, line and prompt, is closed while busy; 「탭 열기」 opens the new id", async () => {
+test("C84 (R48): ParallelPanel — 「열기」 runs once with the preview's task, line and prompt, is closed while busy; 「탭 열기」 opens the new id", async () => {
   const { parallelPreviewOutput, controlResult } = await import("../shared/control-contracts");
   parallelPreviewOutput.parse(PREVIEW_T6);
   controlResult.parse(ACCEPTED);
@@ -1010,7 +1012,7 @@ expectedFailure("C84 (R48): ParallelPanel — 「열기」 runs once with the pr
   assert.deepEqual(tabs, [L2_ID]);
 });
 
-expectedFailure("C84 (R44·R48): lane nodes carry only 「탭 열기」, no control buttons", async () => {
+test("C84 (R44·R48): lane nodes carry only 「탭 열기」, no control buttons", async () => {
   const r = await render({ screen: "epic", data: { epic: parallelEpic41() } });
   const lane: RNode[] = [];
   for (const node of r.byTestID("node")) {
@@ -1024,7 +1026,7 @@ expectedFailure("C84 (R44·R48): lane nodes carry only 「탭 열기」, no cont
   for (const node of lane) assert.deepEqual(buttons(node).map((b) => b.text.includes("탭 열기")), [true], "a lane node's only button is 「탭 열기」");
 });
 
-expectedFailure("C85 (R29·R48): parallel icons come from the icons table, the new chunks keep to 12 chars, and the live-lane count is a number and an icon only", async () => {
+test("C85 (R29·R48): parallel icons come from the icons table, the new chunks keep to 12 chars, and the live-lane count is a number and an icon only", async () => {
   const { ICON_NAMES, PARALLEL_ICON } = await import("../client/logic/icons");
   for (const name of PARALLEL_ONLY_ICONS) assert.ok(ICON_NAMES.includes(name), `ICON_NAMES has ${name}`);
   for (const e of Object.values(PARALLEL_ICON)) assert.ok(ICON_NAMES.includes(e.icon), `PARALLEL_ICON ${e.icon} is in ICON_NAMES`);

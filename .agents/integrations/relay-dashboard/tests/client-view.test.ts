@@ -3,9 +3,9 @@ import { test } from "node:test";
 import { answerChoice, confirmView, ownerText, questionView, type ConfirmRecord, type QuestionRecord } from "../client/logic/approval";
 import { canSendMessage } from "../client/logic/message";
 import { resumeBlockedText, resumeDrift, resumeModelFor, resumeRequest } from "../client/logic/resume";
-import { PAUSE_RECORDED, ago, chainControls, contextView, controlResultView, githubUrl, pauseView, prsByTask, shown, stopTargetOpen, unlinkedView } from "../client/logic/view";
+import { PAUSE_RECORDED, ago, chainControls, contextView, controlResultView, githubUrl, parallelBlockedText, parallelDrift, parallelRequest, pauseView, prsByTask, shown, stopTargetOpen, unlinkedView } from "../client/logic/view";
 import { epicRpc, type EpicOutput } from "../shared/contracts";
-import { resumePreviewRpc } from "../shared/control-contracts";
+import { parallelPreviewRpc, resumePreviewRpc } from "../shared/control-contracts";
 import { fixture } from "./helpers";
 import { overviewGroups } from "../client/logic/view";
 import { overviewRpc } from "../shared/contracts";
@@ -253,6 +253,45 @@ test("T6 view: resume request — validated input, mode/thinking only for the sa
   assert.equal(resumeRequest(blocked, target, { provider: "claude", model: "", prompt: "x", basedOnNext: "T4 화면" }), null);
   assert.equal(resumeBlockedText(blocked), "세션이 진행 로그를 남기기 전");
   assert.equal(resumeBlockedText(preview), null);
+});
+
+const PARALLEL_PREVIEW = parallelPreviewRpc.output.parse({
+  open: true, blocked: null, task: "T6", expectedTask: "T6 환불 API 어댑터 이전", prompt: "병렬로 진행하자 — 맡을 태스크: T6 환불 API 어댑터 이전.",
+  defaults: { provider: "claude", model: "opus", mode: "plan", thinking: "high" },
+  providers: [{ provider: "claude", hasModes: true }, { provider: "pi", hasModes: false }],
+});
+
+test("C84 (R47): a parallel prompt built from an older task line is not sent with the refetched preview's line", () => {
+  // The draft came from a preview whose T6 line was A; a re-read (after any control) now says B.
+  const refetched = { ...PARALLEL_PREVIEW, expectedTask: "T6 환불 API 어댑터 이전 (B)" };
+  const draft = { provider: "claude", model: "opus", prompt: PARALLEL_PREVIEW.prompt, basedOnTask: PARALLEL_PREVIEW.expectedTask };
+  assert.equal(parallelRequest(refetched, draft), null, "a prompt from an older task line is not sent");
+  assert.equal(parallelRequest(PARALLEL_PREVIEW, draft)?.expectedTask, PARALLEL_PREVIEW.expectedTask, "the draft's own line is the expectedTask");
+});
+
+test("C84 (R47): parallel request — validated input, mode/thinking only with the default provider, closed when it cannot be sent", () => {
+  const line = PARALLEL_PREVIEW.expectedTask;
+  const form = (f: Partial<Parameters<typeof parallelRequest>[1]>) => ({ provider: "claude", model: "opus", prompt: "병렬로 진행하자", basedOnTask: line, ...f });
+  assert.deepEqual(parallelRequest(PARALLEL_PREVIEW, form({})), {
+    task: "T6", expectedTask: line, prompt: "병렬로 진행하자", provider: "claude", model: "opus", mode: "plan", thinking: "high",
+  });
+  const other = parallelRequest(PARALLEL_PREVIEW, form({ provider: "pi", model: " " }));
+  assert.deepEqual([other?.provider, other?.model, other?.mode, other?.thinking], ["pi", null, null, null], "another provider: no model, mode or thinking");
+  const closed = { ...PARALLEL_PREVIEW, open: false, blocked: "declared" as const };
+  assert.equal(parallelRequest(closed, form({})), null, "closed preview");
+  assert.equal(parallelRequest({ ...PARALLEL_PREVIEW, expectedTask: null }, form({ basedOnTask: null })), null, "no task line");
+  assert.equal(parallelRequest(PARALLEL_PREVIEW, form({ provider: null })), null, "no provider");
+  assert.equal(parallelRequest(PARALLEL_PREVIEW, form({ provider: "codex" })), null, "provider not listed");
+  assert.equal(parallelRequest(PARALLEL_PREVIEW, form({ prompt: " \n\t" })), null, "whitespace only");
+  assert.equal(parallelRequest(PARALLEL_PREVIEW, form({ prompt: "-x" })), null, "flag-like prompt");
+  assert.equal(parallelRequest(PARALLEL_PREVIEW, form({ model: "a b" })), null, "model outside the contract");
+  assert.equal(parallelRequest(PARALLEL_PREVIEW, form({ basedOnTask: "T6 옛 줄" })), null, "drifted task line");
+  assert.equal(parallelRequest({ ...PARALLEL_PREVIEW, expectedTask: null }, form({})), null, "an open preview without a task line is not sent");
+  assert.ok(parallelDrift(PARALLEL_PREVIEW, "T6 옛 줄")?.includes("바뀌었음"));
+  assert.equal(parallelDrift(PARALLEL_PREVIEW, line), null);
+  assert.equal(parallelDrift({ ...PARALLEL_PREVIEW, open: false, blocked: "github-unknown", expectedTask: null }, line), null, "a closed preview without a task line is not drift");
+  assert.equal(parallelBlockedText(closed), "병렬 후보가 아님 — 선언됨");
+  assert.equal(parallelBlockedText(PARALLEL_PREVIEW), null);
 });
 
 test("T8b view: switching the resume provider drops the model, switching back restores the last session's", () => {

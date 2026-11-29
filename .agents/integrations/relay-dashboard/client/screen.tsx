@@ -9,6 +9,7 @@ import { ACTION_ICON, type IconEntry } from "./logic/icons";
 import { pendingBadge, TITLE } from "./logic/register";
 import type { Sourced } from "./logic/view";
 import { Overview } from "./overview";
+import { ParallelSession } from "./parallel";
 import { queryClient, useApprovals, useOverview, useRefresh } from "./query";
 import { CountPill, Freshness, ToneIcon, type Colors } from "./ui";
 
@@ -28,6 +29,8 @@ function RelayScreen({ theme, layout, navigation }: PluginScreenProps) {
   const colors = theme.colors;
   const [tab, setTab] = useState<Tab>("overview");
   const [selected, setSelected] = useState<{ repo: string; issue: number } | null>(null);
+  // The parallel panel (R48) belongs to the epic it was opened on; another epic's detail does not show it.
+  const [parallel, setParallel] = useState<{ repo: string; issue: number; task: string } | null>(null);
   const refresh = useRefresh(selected);
   const badge = pendingBadge(useApprovals().data);
   const overview = useOverview().data;
@@ -58,7 +61,13 @@ function RelayScreen({ theme, layout, navigation }: PluginScreenProps) {
         </Pressable>
       </View>
       {tab === "overview" ? <Overview {...common} onOpen={(repo, issue) => { setSelected({ repo, issue }); setTab("epic"); }} onOpenApprovals={() => setTab("approvals")} /> : null}
-      {tab === "epic" && selected ? <EpicDetail {...common} repo={selected.repo} issue={selected.issue} onOpenApprovals={() => setTab("approvals")} /> : null}
+      {tab === "epic" && selected ? (
+        <EpicDetail {...common} repo={selected.repo} issue={selected.issue} onOpenApprovals={() => setTab("approvals")} onParallel={(task) => setParallel({ ...selected, task })}>
+          {parallel && parallel.repo === selected.repo && parallel.issue === selected.issue ? (
+            <ParallelSession key={parallel.task} {...common} {...parallel} onClose={() => setParallel(null)} />
+          ) : null}
+        </EpicDetail>
+      ) : null}
       {tab === "approvals" ? <Approvals {...common} onOpenEpic={(repo, issue) => { setSelected({ repo, issue }); setTab("epic"); }} /> : null}
     </ScrollView>
   );

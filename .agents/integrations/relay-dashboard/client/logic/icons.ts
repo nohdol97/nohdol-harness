@@ -85,10 +85,7 @@ export const ACTION_ICON = {
   activity: entry("Clock", "idle", "마지막 활동"),
 } satisfies Record<string, IconEntry>;
 
-/**
- * #46 (D77, 「아이콘 집합」 병렬 rows): the parallel button and the verdict reasons with their short phrases.
- * T0 lands the table values only; T5 adds it to ENTRIES (C85), with the five new names in C51's checked list.
- */
+/** #46 (D77, 「아이콘 집합」 병렬 rows): the parallel button, candidate and lane counts, and the verdict reasons with their short phrases. */
 export const PARALLEL_ICON = {
   parallel: entry("GitFork", "run", "병렬"),
   "deps-unparsed": entry("CircleHelp", "idle", "해석 불가"),
@@ -103,6 +100,7 @@ export const PARALLEL_ICON = {
 const ENTRIES = [
   ...Object.values(STATE_ICON), ...Object.values(NODE_ICON), ...Object.values(REASON_ICON), ...Object.values(TASK_ICON),
   PR_ICON("MERGED"), PR_ICON("OPEN"), PR_ICON("CLOSED"), ...Object.values(RECORD_ICON), ...Object.values(ACTION_ICON),
+  ...Object.values(PARALLEL_ICON),
 ];
 
 /** Every Lucide name the tables use: the list C51 checks against the names confirmed in the Paseo bundle. */
