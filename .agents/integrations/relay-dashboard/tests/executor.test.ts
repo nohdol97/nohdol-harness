@@ -103,6 +103,28 @@ test("C33: every execCommand call states shell:false; env drops PASEO_AGENT_ID; 
   assert.equal(MAX_OUTPUT_BYTES, 2 * 1024 * 1024);
 });
 
+test("C145 (R75): an inherited GH_HOST is removed from every gh child environment; paseo and python3 children keep it", async () => {
+  const before = process.env.GH_HOST;
+  process.env.GH_HOST = "ghe.invalid";
+  try {
+    const { run, calls } = fakeRunner(() => "[]");
+    const exec = createExecutor(run);
+    for (const cmd of ALL) assert.equal((await exec(cmd, TOOLS)).ok, true);
+    await exec({ kind: "gh-add-epic-label", repo: "o/r", issue: 5 }, TOOLS);
+    await exec({ kind: "gh-create-epic-label", repo: "o/r" }, TOOLS);
+    const gh = calls.filter((c) => c.command === "gh");
+    const others = calls.filter((c) => c.command !== "gh");
+    assert.equal(gh.length, 6);
+    assert.equal(others.length, 4);
+    for (const call of gh) assert.equal("GH_HOST" in (call.options.env as NodeJS.ProcessEnv), false, call.args.join(" "));
+    for (const call of others) assert.equal((call.options.env as NodeJS.ProcessEnv).GH_HOST, "ghe.invalid", call.command);
+    assert.equal(process.env.GH_HOST, "ghe.invalid", "the server's own environment is left alone");
+  } finally {
+    if (before === undefined) delete process.env.GH_HOST;
+    else process.env.GH_HOST = before;
+  }
+});
+
 test("R20: failures are classified, keeping exit code and stdout of a non-zero exit", async () => {
   const replies = {
     timeout: { fail: "timeout" as const },

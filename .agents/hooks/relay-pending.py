@@ -47,7 +47,16 @@ MAX_BYTES = 16 * 1024
 AGENT_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 RECORD_ID = re.compile(r"[0-9a-f]{12}")
 FINGERPRINT = re.compile(r"[0-9a-f]{16}")
-REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+# owner/name or host/owner/name (GitHub Enterprise) — the dashboard's shared/patterns.ts REPO, held to the same
+# fixture (tests/fixtures/repo-forms.json, spec R75); a leading "-" would read as an option.
+_HOST_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?"
+REPO = re.compile(rf"(?:{_HOST_LABEL}(?:\.{_HOST_LABEL})+/)?(?!-)[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+
+
+def canonical_repo(repo):
+    """github.com/owner/name (any case) as owner/name — one name per repository (spec D111, R78)."""
+    parts = repo.split("/")
+    return "/".join(parts[1:]) if len(parts) == 3 and parts[0].lower() == "github.com" else repo
 TASK = re.compile(r"[A-Z]+[0-9]+[a-z]?")  # T4, C5, T8a — same form as the dashboard (shared/patterns.ts)
 OPTION_ID = re.compile(r"[A-Za-z0-9_-]{1,40}")
 CONFIRM_WORD = re.compile(r"\S{1,80}")
@@ -100,7 +109,9 @@ def validate(rec):
     if epic is not None and not (isinstance(epic, dict) and set(epic) == {"repo", "issue"}
                                  and isinstance(epic["repo"], str) and REPO.fullmatch(epic["repo"])
                                  and type(epic["issue"]) is int and epic["issue"] > 0):
-        raise Rejected('epic must be null or {"repo": "owner/name", "issue": positive integer}')
+        raise Rejected('epic must be null or {"repo": "owner/name" or "host/owner/name", "issue": positive integer}')
+    if epic is not None:
+        epic["repo"] = canonical_repo(epic["repo"])
     if rec["task"] is not None and not (isinstance(rec["task"], str) and TASK.fullmatch(rec["task"])):
         raise Rejected("task must be null or a task ID like T2")
     text(rec["what"], "what", 300)

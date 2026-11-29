@@ -1,0 +1,93 @@
+{
+  "_source": "Hand-written contract fixture for reading a git origin URL as a repository (spec 2026-11-29-relay-dashboard R76·R79, C136), written 2026-11-30. Shared by server/config.ts originRepo and setup.py origin_repo; no host filter here (the dashboard's host filter is separate, R76).",
+  "cases": [
+    {
+      "url": "https://github.com/o/r.git",
+      "repo": "o/r"
+    },
+    {
+      "url": "https://github.com/o/r",
+      "repo": "o/r"
+    },
+    {
+      "url": "git@github.com:o/r.git",
+      "repo": "o/r"
+    },
+    {
+      "url": "git@github.com:o/r",
+      "repo": "o/r"
+    },
+    {
+      "url": "https://ghe.example.com/team/app.git",
+      "repo": "ghe.example.com/team/app"
+    },
+    {
+      "url": "https://ghe.example.com/team/app",
+      "repo": "ghe.example.com/team/app"
+    },
+    {
+      "url": "git@ghe.example.com:team/app.git",
+      "repo": "ghe.example.com/team/app"
+    },
+    {
+      "url": "git@ghe.example.com:team/app",
+      "repo": "ghe.example.com/team/app"
+    },
+    {
+      "url": "https://gitlab.com/o/gitlab.git",
+      "repo": "gitlab.com/o/gitlab"
+    },
+    {
+      "url": "https://GitHub.com/o/r.git",
+      "repo": "o/r"
+    },
+    {
+      "url": "git@GITHUB.COM:o/r.git",
+      "repo": "o/r"
+    },
+    {
+      "url": "https://github.com/o/r/x.git",
+      "repo": null
+    },
+    {
+      "url": "https://ghe.example.com/team/sub/app.git",
+      "repo": null
+    },
+    {
+      "url": "https://someone@github.com/o/r.git",
+      "repo": null
+    },
+    {
+      "url": "https://someone@ghe.example.com/team/app.git",
+      "repo": null
+    },
+    {
+      "url": "",
+      "repo": null
+    },
+    {
+      "url": "http://github.com/o/r.git",
+      "repo": null
+    },
+    {
+      "url": "ssh://git@github.com/o/r.git",
+      "repo": null
+    },
+    {
+      "url": "https://github.com/-o/r.git",
+      "repo": null
+    },
+    {
+      "url": "https://ghe.example.com:8443/team/app.git",
+      "repo": null
+    },
+    {
+      "url": "git@localhost:o/r.git",
+      "repo": null
+    },
+    {
+      "url": "/srv/git/o/r.git",
+      "repo": null
+    }
+  ]
+}

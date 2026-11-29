@@ -1,5 +1,5 @@
 {
-  "_source": "Hand-written contract fixture for the relay-epic label encoding (spec 2026-11-29-relay-dashboard R13, C9); hex = lowercase hex of the UTF-8 bytes, computed 2026-11-29. Shared by .agents/hooks/session-handoff.py epic_label() and the dashboard's TypeScript encoder (T5).",
+  "_source": "Hand-written contract fixture for the relay-epic label encoding (spec 2026-11-29-relay-dashboard R13, C9); hex = lowercase hex of the UTF-8 bytes, computed 2026-11-29. Shared by .agents/hooks/session-handoff.py epic_label() and the dashboard's TypeScript encoder (T5). The host/owner/name case was added 2026-11-30 (R78, C137).",
   "cases": [
     {
       "epic": "o/r#43",
@@ -20,6 +20,10 @@
     {
       "epic": "한글/저장소#7",
       "hex": "ed959ceab8802feca080ec9ea5ec868c2337"
+    },
+    {
+      "epic": "ghe.example.com/o/r#5",
+      "hex": "6768652e6578616d706c652e636f6d2f6f2f722335"
     }
   ]
 }

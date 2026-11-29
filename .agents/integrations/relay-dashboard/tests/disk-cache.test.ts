@@ -10,7 +10,7 @@ import { overviewRpc, STALE_AFTER_MS, type OverviewOutput } from "../shared/cont
 import { CACHE_DIR, ENDED_FILE, MAX_CACHE_BYTES, MAX_ENDED_ENTRIES, OVERVIEW_FILE, diskCache, type EndedEntry } from "../server/cache";
 import { validateConfig } from "../server/config";
 import { restamp, trustFingerprint } from "../server/service";
-import { MIN, harnessRoot, writeJson, PLUGIN_DIR } from "./helpers";
+import { MIN, harnessRoot, viaRegistry, writeJson, PLUGIN_DIR } from "./helpers";
 import { NOW, REPO, ServiceWorld, epicIssue, flush, progressLog, settledNow, setupService, sid } from "./service-world";
 
 // R67~R73 (C119~C128): the disk cache under `<harnessRoot>/_workspace/relay/cache/` — ended sessions' inspect results
@@ -61,7 +61,9 @@ test("C119 (R67): without a valid harnessRoot nothing is read from or written to
     const t = setupService(world(), settings);
     const out = await t.service.overview();
     assert.equal(out.cached, undefined);
-    assert.equal(out.cards.length, 1);
+    // R59 (2026-11-30 GHE revision): without a valid root there is no REGISTRY.md, so the list needs setting — no card.
+    assert.ok(out.repos.state === "unknown" && out.repos.reason === "설정 필요", JSON.stringify(out.repos));
+    assert.equal(out.cards.length, 0);
     await t.service.epic({ repo: REPO, issue: 1 });
   }
   assert.deepEqual(readdirSync(invalid), [], "an invalid root gets no cache directory");
@@ -238,7 +240,7 @@ test("C123 (R68): the warm-up at load does not use up the cached first answer", 
   }
 });
 
-test("C123 (R6·R68): a saved overview built under another trustedLogins setting, or under an invalid one, is not served", async () => {
+test("C123 (R6·R68·R74): a saved overview built under other trusted logins, or under an invalid login cell, is not served", async () => {
   const root = harnessRoot();
   const trusted = (list: string[]) => ({ trustedLogins: { [REPO]: list } });
   const w = world();
@@ -248,23 +250,23 @@ test("C123 (R6·R68): a saved overview built under another trustedLogins setting
 
   const same = boot(root, w, trusted(["MALLORY", "nohdol97"]));
   assert.equal((await same.service.overview()).cached, true, "same logins in another order and case: served");
-  for (const [name, setting] of [["a login removed", trusted(["nohdol97"])], ["the setting removed", {}], ["an invalid setting", { trustedLogins: { [REPO]: "nohdol97" } }]] as const) {
+  for (const [name, setting] of [["a login removed", trusted(["nohdol97"])], ["the setting removed", {}], ["an invalid cell", { trustedLogins: { [REPO]: ["not a login!"] } }]] as const) {
     const t = boot(root, w, setting);
     assert.equal((await t.service.overview()).cached, undefined, name);
   }
   // An invalid setting has no fingerprint (an instant all-unknown rebuild can outrun the cache read, so pin it directly).
-  const fingerprint = (settings: Record<string, unknown>) => trustFingerprint(validateConfig({ harnessRoot: root, repositories: [REPO], paseoCli: "paseo", ...settings }), [REPO]);
-  assert.equal(fingerprint({ trustedLogins: { [REPO]: "nohdol97" } }), null);
+  const fingerprint = (settings: Record<string, unknown>) => trustFingerprint(validateConfig(viaRegistry({ harnessRoot: root, repositories: [REPO], paseoCli: "paseo", ...settings })), [REPO]);
+  assert.equal(fingerprint({ trustedLogins: { [REPO]: ["nohdol97", "not a login!"] } }), null);
   assert.equal(fingerprint({ trustedLogins: { [REPO]: ["not a login!"] } }), null);
   assert.equal(fingerprint({}), "[[]]");
   assert.equal(fingerprint({ trustedLogins: { [REPO]: ["B", "a"] } }), '[["a","b"]]');
   // Saved under an invalid setting: nothing is saved at all.
   const bad = harnessRoot();
-  await boot(bad, w, { trustedLogins: { [REPO]: "nohdol97" } }).service.overview({ wait: true });
+  await boot(bad, w, { trustedLogins: { [REPO]: ["not a login!"] } }).service.overview({ wait: true });
   assert.equal(existsSync(join(cacheDir(bad), OVERVIEW_FILE)), false);
 });
 
-test("C123 (R68): a saved overview of other repositories than the settings list is not served", async () => {
+test("C123 (R68): a saved overview of other repositories than the current list is not served", async () => {
   const root = harnessRoot();
   await warmedUp(root);
   const t = boot(root, world(), { repositories: [REPO, "o/added"] });

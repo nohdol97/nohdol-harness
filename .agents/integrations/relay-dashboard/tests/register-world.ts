@@ -2,7 +2,7 @@ import { createControl } from "../server/control";
 import { createExecutor, type Runner } from "../server/executor";
 import { createService } from "../server/service";
 import { ControlWorld, ISSUE, NOW, OWNER, PROVIDERS, REPO, TITLE } from "./control-world";
-import { MIN, fakeRunner, harnessRoot, type Reply } from "./helpers";
+import { MIN, fakeRunner, harnessRoot, viaRegistry, type Reply } from "./helpers";
 
 // A fake GitHub + Paseo for the #47 register tests (spec 「기존 이슈 등록 (#47)」): the issue's state, labels and
 // `gh` failures are fields the tests set; the label edit is applied to the world, so a later list read shows the card.
@@ -90,7 +90,7 @@ export function setupRegister(world = new RegisterWorld(), root = harnessRoot())
   };
   const deps = {
     exec: createExecutor(run),
-    readSettings: async () => ({ harnessRoot: root, repositories: [REPO], paseoCli: "paseo", ...world.settings }),
+    readSettings: async () => viaRegistry({ harnessRoot: root, repositories: [REPO], paseoCli: "paseo", ...world.settings }),
     now: () => world.clock,
   };
   const gh = (verb: string) => fake.calls.filter((c) => c.command === "gh" && `${c.args[0]} ${c.args[1]}` === verb);

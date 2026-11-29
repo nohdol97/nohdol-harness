@@ -11,7 +11,7 @@ import { createExecutor } from "../server/executor";
 import { present } from "../server/model";
 import { createService } from "../server/service";
 import { readPause, readPending } from "../server/sources";
-import { DAY, MIN, ago, fakeRunner, fixture, harnessRoot, writeJson, type Reply } from "./helpers";
+import { DAY, MIN, ago, fakeRunner, fixture, harnessRoot, viaRegistry, writeJson, type Reply } from "./helpers";
 
 const NOW = Date.parse("2026-11-29T05:00:00Z");
 const REPO = "o/r";
@@ -76,7 +76,7 @@ function setup(settings: Record<string, unknown> | (() => Record<string, unknown
   const { run, calls } = fakeRunner(world.route);
   const service = createService({
     exec: createExecutor(run),
-    readSettings: async () => (typeof settings === "function" ? settings() : settings),
+    readSettings: async () => viaRegistry(typeof settings === "function" ? settings() : settings),
     now: () => clock,
   });
   return { service, calls, world, tick: (ms: number) => (clock += ms) };
@@ -232,10 +232,11 @@ test("C17: each failing source makes only its own area unknown", async () => {
     assert.equal(card!.done, 1);
   }
   {
+    // R59 (2026-11-30 GHE revision): without a valid harnessRoot there is no REGISTRY.md, so the list itself needs setting.
     const { world } = build();
-    const { card } = await cardOf({ harnessRoot: "/tmp", repositories: [REPO] }, world);
-    assert.equal(reasonOf(card!.state), "harness:설정 필요", "markers cannot be read without a valid harnessRoot");
-    assert.equal(card!.session.state, "fresh");
+    const { out } = await cardOf({ harnessRoot: "/tmp", repositories: [REPO] }, world);
+    assert.equal(reasonOf(out.repos), "github:설정 필요");
+    assert.deepEqual(out.cards, []);
   }
   {
     const { root, world } = build();

@@ -5,7 +5,7 @@ Usage:
   session-handoff.py context
   session-handoff.py context --agent ID --json
   session-handoff.py paused [--honor]
-  session-handoff.py spawn --prompt-file PATH [--title TEXT] [--epic OWNER/REPO#N]
+  session-handoff.py spawn --prompt-file PATH [--title TEXT] [--epic [HOST/]OWNER/REPO#N]
 
 context  prints the token count of this session's latest main-thread request
          (input + cache read + cache creation). A Pi session is read from
@@ -37,7 +37,7 @@ spawn    opens a successor agent with this agent's provider, model, thinking and
          in the same working directory, labelled handoff-from=<this agent>,
          then detaches it so it outlives this agent. Prints the new agent id.
          The successor also carries relay-epic=<hex>: from --epic (lowercase hex of
-         the UTF-8 bytes of OWNER/REPO#N), else inherited from this agent's entry in
+         the UTF-8 bytes of [HOST/]OWNER/REPO#N, a github.com/ prefix dropped), else inherited from this agent's entry in
          `paseo ls -a -g --json`; an unreadable list opens it unlabelled with a warning.
 
 Exit codes for spawn: 0 opened. Refusals, checked in this order: 64 usage or
@@ -65,8 +65,10 @@ UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 EX_USAGE, EX_UNAVAILABLE, EX_SOFTWARE, EX_OSERR, EX_CANTCREAT, EX_IOERR, EX_NOPERM = 64, 69, 70, 71, 73, 74, 77
 PAUSE_DIR = Path(__file__).resolve().parents[2] / "_workspace" / "relay" / "pause"
 PAUSE_REASONS = ("after-task", "stop")
-# relay-pending.py REPO plus the issue number; a leading "-" would read as an option.
-EPIC = re.compile(r"(?!-)[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[1-9][0-9]*")
+# relay-pending.py REPO (owner/name or host/owner/name, spec R75·R78) plus the issue number; a leading "-" would
+# read as an option. Held to the dashboard's tests/fixtures/repo-forms.json.
+_HOST_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?"
+EPIC = re.compile(rf"(?:{_HOST_LABEL}(?:\.{_HOST_LABEL})+/)?(?!-)[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[1-9][0-9]*")
 HEX = re.compile(r"[0-9a-f]+")
 FAILURES = (RuntimeError, ValueError, KeyError, TypeError, AttributeError, OSError, subprocess.TimeoutExpired)
 
@@ -219,6 +221,12 @@ def paused(argv):
     return 0
 
 
+def canonical_epic(epic):
+    """GitHub.com/owner/name#N (any case) as owner/name#N — the dashboard's one name per repository (D111, R78)."""
+    parts = epic.split("/")
+    return "/".join(parts[1:]) if len(parts) == 3 and parts[0].lower() == "github.com" else epic
+
+
 def epic_label(epic):
     """relay-epic label value: lowercase hex of the UTF-8 bytes (R13; the TS twin tests the same fixture)."""
     return epic.encode("utf-8").hex()
@@ -292,7 +300,7 @@ def spawn(argv):
             args += ["--thinking", info["Thinking"]]
         if opts["--title"]:
             args += ["--title", opts["--title"]]
-        epic = epic_label(opts["--epic"]) if opts["--epic"] else inherited_epic(cli, me)
+        epic = epic_label(canonical_epic(opts["--epic"])) if opts["--epic"] else inherited_epic(cli, me)
         if epic:
             args += ["--label", f"relay-epic={epic}"]
     except FAILURES as e:

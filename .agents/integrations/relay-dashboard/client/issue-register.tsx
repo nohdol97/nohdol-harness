@@ -62,8 +62,8 @@ export function RegisterPanel({ colors, compact = false, repos, preview, result,
       {repos.fixed ? (
         <Data colors={colors}>{repos.fixed}</Data>
       ) : (
-        // R60: settings repositories by owner/name, then project repositories by directory name; an empty group is not drawn.
-        [{ name: "설정 저장소", group: repos.choices.filter((c) => c.project === null) }, { name: "프로젝트", group: repos.choices.filter((c) => c.project !== null) }]
+        // R60·R80: section repositories by owner/name, then project repositories by directory name; an empty group is not drawn.
+        [{ name: "관제 저장소", group: repos.choices.filter((c) => c.project === null) }, { name: "프로젝트", group: repos.choices.filter((c) => c.project !== null) }]
           .filter(({ group }) => group.length > 0)
           .map(({ name, group }) => (
             <View key={name} style={{ gap: 4 }}>

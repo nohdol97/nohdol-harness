@@ -26,6 +26,7 @@ ME = "3f6c1a2e-9b4d-4e7a-8c15-2d0b7e9f4a61"
 NEW = "c2d4e6f8-1a3b-4c5d-8e7f-90a1b2c3d4e5"
 OLD = "7e8f9a0b-1c2d-4e3f-a4b5-c6d7e8f9a0b1"
 EPIC_FIXTURE = ROOT / ".agents/integrations/relay-dashboard/tests/fixtures/epic-label-encoding.json"
+REPO_FORMS = ROOT / ".agents/integrations/relay-dashboard/tests/fixtures/repo-forms.json"
 
 # Fake Paseo CLI. Like the real parser it rejects unknown options and options
 # missing their value, so a call the real CLI would refuse fails here too.
@@ -634,6 +635,29 @@ class EpicLabel(unittest.TestCase):
         self.assertEqual(self.labels(), [f"handoff-from={ME}", "relay-epic=6f2f72233433"])
         # An explicit epic needs no inherited one: only the successor check lists agents.
         self.assertEqual(self.calls("ls"), [["ls", "-a", "-g", "--label", f"handoff-from={ME}", "--json"]])
+
+    def test_c137_ghe_epic_argument_adds_its_hex_label(self):
+        r = self.spawn("--epic", "ghe.example.com/o/r#5")
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, NEW), r.stderr)
+        self.assertEqual(self.labels(), [f"handoff-from={ME}", "relay-epic=6768652e6578616d706c652e636f6d2f6f2f722335"])
+
+    def test_c147_github_com_epic_is_labelled_as_owner_name(self):
+        # R78·D111: GitHub.com/o/r#5 is the epic o/r#5, so the label joins the dashboard's chain.
+        r = self.spawn("--epic", "GitHub.com/o/r#5")
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, NEW), r.stderr)
+        self.assertEqual(self.labels(), [f"handoff-from={ME}", "relay-epic=" + "o/r#5".encode().hex()])
+
+    def test_c135_epic_matches_the_shared_form_fixture(self):
+        spec = importlib.util.spec_from_file_location("session_handoff", SCRIPT)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        forms = json.loads(REPO_FORMS.read_text(encoding="utf-8"))
+        for name in forms["accept"]:
+            with self.subTest(accept=name):
+                self.assertIsNotNone(mod.EPIC.fullmatch(name + "#1"))
+        for name in forms["reject"]:
+            with self.subTest(reject=name):
+                self.assertIsNone(mod.EPIC.fullmatch(name + "#1"))
 
     def test_label_is_inherited_from_this_sessions_ls_entry(self):
         (Path(self.dir) / "ls.json").write_text(json.dumps([

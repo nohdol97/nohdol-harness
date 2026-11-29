@@ -93,8 +93,8 @@ export function restamp<T>(value: T, at: number): T {
 }
 
 /**
- * The trustedLogins setting as it applies to `repos` (R68): each repository's logins, lower-cased and sorted; null when
- * any repository's entry is invalid, so a cached overview built under another trust setting is never shown.
+ * The trusted logins as they apply to `repos` (R68, R74): each repository's logins, lower-cased and sorted; null when
+ * any repository's cell is invalid, so a cached overview built under other trusted logins is never shown.
  */
 export function trustFingerprint(config: Config, repos: string[]): string | null {
   const lists: string[][] = [];
@@ -391,12 +391,12 @@ export function createService({ exec, readSettings, now = Date.now }: ServiceDep
         lanes,
       };
     };
-    if (!reads) return blank(needsSetting("github", at, { ok: false, detail: "repositories에 없는 저장소" }));
+    if (!reads) return blank(needsSetting("github", at, { ok: false, detail: "관제 저장소에 없는 저장소" }));
     const { trusted, read, prs, list } = reads;
     if (!trusted.ok) return blank(trusted);
     if (!read.ok) return blank(read);
     if (!trusted.value.some((login) => sameLogin(login, read.value.author.login))) {
-      return blank({ ok: false, source: "github", checkedAt: read.checkedAt, reason: "신뢰 안 됨", detail: "trustedLogins 밖의 작성자" });
+      return blank({ ok: false, source: "github", checkedAt: read.checkedAt, reason: "신뢰 안 됨", detail: "신뢰 로그인 밖의 작성자" });
     }
     const value = read.value;
     const checklist = parseChecklist(value.body);
@@ -453,9 +453,10 @@ export function createService({ exec, readSettings, now = Date.now }: ServiceDep
     const file = await diskCache(config.harnessRoot.value).loadOverview();
     const saved = file?.overview;
     if (!file || !saved || saved.repos.state === "unknown") return null;
-    // Repositories the settings no longer list are not shown, even for a moment.
-    if (JSON.stringify(saved.repos.value.map((r) => r.repo)) !== JSON.stringify(config.repositories.value)) return null;
-    // Nor cards built under another trustedLogins setting, nor under an invalid one (R6).
+    // Repositories no longer listed, or listed under another project directory (R76), are not shown, even for a moment.
+    const listed = (repos: { repo: string; project: string | null }[]) => JSON.stringify(repos.map((r) => [r.repo, r.project]));
+    if (listed(saved.repos.value) !== listed(config.repositories.value.map((repo) => ({ repo, project: config.projects.get(repo) ?? null })))) return null;
+    // Nor cards built under other trusted logins, nor under an invalid cell (R6, R74).
     if (trustFingerprint(config, config.repositories.value) !== file.trusted) return null;
     return { ...restamp(saved, now()), cached: true };
   }

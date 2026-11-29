@@ -30,7 +30,7 @@ const endedFile = z.object({
   version: z.literal(CACHE_VERSION),
   entries: z.record(z.string().regex(AGENT_ID), z.object({ lsStatus: z.string(), checkedAt: z.number().finite(), value: inspectInfo })),
 });
-// `trusted`: the trustedLogins setting the overview was built under (R68); a file without it is not acceptable.
+// `trusted`: the trusted-login fingerprint the overview was built under (R68, R74); a file without it is not acceptable.
 const overviewFile = z.object({ version: z.literal(CACHE_VERSION), trusted: z.string(), overview: overviewRpc.output });
 
 export interface DiskCache {

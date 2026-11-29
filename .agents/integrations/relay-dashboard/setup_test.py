@@ -23,6 +23,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 SETUP = HERE / "setup.py"
 PLUGIN_ID = "nohdol-relay-dashboard"
+FIXTURES = HERE / "tests" / "fixtures"
 
 FAKE_PASEO = """#!{python}
 import json, os, sys
@@ -179,7 +180,7 @@ class SetupTest(unittest.TestCase):
             self.assertIn("pluginsEnabled 켬", lines)
             self.assertIn([str(fake.paseo), "reload", "--json"], argv)
             self.assertIn(f"설정 입력 필요 — harnessRoot: {ROOT}", lines)
-            self.assertIn("설정 입력 필요 — repositories: owner/name 목록을 화면 설정에 입력", lines)
+            self.assertFalse(any(line.startswith("설정 입력 필요 — repositories") for line in lines), lines)
             self.assertIn(f"설정 입력 필요 — paseoCli: {fake.paseo}", lines)
             for call in argv:
                 self.assertIn(call, self.allowed(fake))
@@ -310,6 +311,79 @@ class SetupTest(unittest.TestCase):
             self.assertEqual(code, 1, (reason, lines))
             self.assertEqual(installs(argv), [], reason)
             self.assertIn(f"등록 확인 실패 — {reason}", lines)
+
+    def test_C136_origin_repo_matches_the_shared_fixture(self):
+        mod = load_setup()
+        cases = json.loads((FIXTURES / "origin-urls.json").read_text(encoding="utf-8"))["cases"]
+        self.assertGreaterEqual(len(cases), 10)
+        for case in cases:
+            with self.subTest(url=case["url"]):
+                self.assertEqual(mod.origin_repo(case["url"]), case["repo"])
+
+    def test_C135_setup_repo_matches_the_shared_form_fixture(self):
+        mod = load_setup()
+        forms = json.loads((FIXTURES / "repo-forms.json").read_text(encoding="utf-8"))
+        for name in forms["accept"]:
+            with self.subTest(accept=name):
+                self.assertIsNotNone(mod.REPO.fullmatch(name))
+        for name in forms["reject"]:
+            with self.subTest(reject=name):
+                self.assertIsNone(mod.REPO.fullmatch(name))
+
+    def candidate_root(self):
+        root = Path(tempfile.mkdtemp(prefix="relay-setup-root-"))
+
+        def repo(path, url=None, git_file=False):
+            path.mkdir(parents=True, exist_ok=True)
+            if git_file:
+                (path / ".git").write_text("gitdir: /elsewhere\n", encoding="utf-8")
+                return
+            (path / ".git").mkdir()
+            body = "[core]\n\tbare = false\n"
+            if url is not None:
+                body += f'[remote "origin"]\n\turl = {url}\n'
+            (path / ".git" / "config").write_text(body, encoding="utf-8")
+
+        repo(root, "https://github.com/n/harness.git")
+        repo(root / "project" / "zeta", "git@ghe.example.com:team/zeta.git")
+        repo(root / "project" / "alpha", "https://github.com/o/alpha")
+        repo(root / "project" / "gitlab", "https://gitlab.com/o/lab.git")
+        repo(root / "project" / "dup", "git@github.com:N/Harness.git")
+        repo(root / "project" / ".hidden", "https://github.com/o/hidden.git")
+        repo(root / "project" / "worktree", git_file=True)
+        repo(root / "project" / "no-origin")
+        repo(root / "project" / "deep", "https://github.com/o/deep/extra.git")
+        return root
+
+    def test_C139_candidates_in_order_once_without_a_repositories_line(self):
+        root = self.candidate_root()
+        fake = FakePaseo(plugins=[entry()])
+        code, lines, _ = fake.main("--harness-root", str(root))
+        self.assertEqual(code, 0, lines)
+        self.assertEqual([line for line in lines if line.startswith("관제 저장소 후보")], [
+            "관제 저장소 후보 — n/harness (하네스 루트)",
+            "관제 저장소 후보 — o/alpha (project/alpha)",
+            "관제 저장소 후보 — gitlab.com/o/lab (project/gitlab)",
+            "관제 저장소 후보 — ghe.example.com/team/zeta (project/zeta)",
+        ])
+        self.assertFalse(any("repositories" in line for line in lines), lines)
+        at = lines.index("관제 저장소 후보 — n/harness (하네스 루트)")
+        self.assertTrue(lines[at - 1].startswith("설정 입력 필요 — harnessRoot: "), lines)
+        self.assertTrue(lines[at + 4].startswith("설정 입력 필요 — paseoCli: "), lines)
+        self.assertFalse((root / "REGISTRY.md").exists(), "setup.py never writes REGISTRY.md")
+
+    def test_C139_no_candidate_and_an_existing_registry_is_left_alone(self):
+        root = Path(tempfile.mkdtemp(prefix="relay-setup-root-"))
+        (root / "project" / "plain").mkdir(parents=True)
+        registry = root / "REGISTRY.md"
+        registry.write_bytes("## 관제 저장소\n\n| 저장소 | 신뢰 로그인 |\n|---|---|\n| `o/r` | |\n".encode("utf-8"))
+        before = (registry.read_bytes(), registry.stat().st_mtime_ns)
+        fake = FakePaseo(plugins=[entry()])
+        code, lines, _ = fake.main("--harness-root", str(root))
+        self.assertEqual(code, 0, lines)
+        self.assertIn("관제 저장소 후보 없음", lines)
+        self.assertFalse(any(line.startswith("관제 저장소 후보 — ") for line in lines), lines)
+        self.assertEqual((registry.read_bytes(), registry.stat().st_mtime_ns), before)
 
     def test_C42_harness_install_step_text(self):
         text = (ROOT / ".agents/skills/harness-install/SKILL.md").read_text(encoding="utf-8")

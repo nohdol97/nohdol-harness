@@ -6,6 +6,7 @@ different directory, so writes must land under <temp root>/_workspace/relay/ onl
 """
 import datetime
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -20,6 +21,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 ME = "0b7c7c1e-4d2a-4f39-9a51-1f0e8d6c2b3a"
 PEER = "5e2f9a10-8c3b-4d7e-b6a4-93c1d0e7f2ab"
+REPO_FORMS = ROOT / ".agents/integrations/relay-dashboard/tests/fixtures/repo-forms.json"
 # Built at runtime so this file itself never carries a well-formed credential (secret-gate).
 FAKE_TOKEN = "ghp_" + "A1b2C3d4" * 5
 
@@ -102,6 +104,37 @@ class RelayPending(unittest.TestCase):
         # #43 lists T8a/T8b; the dashboard's checklist parser and this schema use the same task-ID form.
         rid, _ = self.add(confirm_record(task="T8a"))
         self.assertEqual(json.loads((self.pending / ME / f"{rid}.json").read_bytes())["task"], "T8a")
+
+    def test_c137_add_accepts_a_host_owner_name_epic_repo(self):
+        # R78: a GitHub Enterprise epic (host/owner/name, R75) is a valid pending-record epic.
+        rid, _ = self.add(confirm_record(epic={"repo": "ghe.example.com/team/app", "issue": 5}))
+        rec = json.loads((self.pending / ME / f"{rid}.json").read_bytes())
+        self.assertEqual(rec["epic"], {"repo": "ghe.example.com/team/app", "issue": 5})
+
+    def test_c147_add_records_a_github_com_epic_repo_as_owner_name(self):
+        # R78·D111: one name per repository, so the record joins the dashboard's o/r epic.
+        for repo in ("github.com/o/r", "GitHub.com/o/r"):
+            with self.subTest(repo=repo):
+                rid, _ = self.add(confirm_record(epic={"repo": repo, "issue": 5}))
+                rec = json.loads((self.pending / ME / f"{rid}.json").read_bytes())
+                self.assertEqual(rec["epic"], {"repo": "o/r", "issue": 5})
+
+    def test_c135_repo_matches_the_shared_form_fixture(self):
+        spec = importlib.util.spec_from_file_location("relay_pending", self.script)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        forms = json.loads(REPO_FORMS.read_text(encoding="utf-8"))
+        for name in forms["accept"]:
+            with self.subTest(accept=name):
+                self.assertIsNotNone(mod.REPO.fullmatch(name))
+        for name in forms["reject"]:
+            with self.subTest(reject=name):
+                self.assertIsNone(mod.REPO.fullmatch(name))
+
+    def test_c135_add_rejects_an_epic_repo_outside_the_form(self):
+        for repo in ("-o/r", "a/b/c", "h.x/-o/r"):
+            with self.subTest(repo=repo):
+                self.assert_rejected(confirm_record(epic={"repo": repo, "issue": 5}))
 
     def test_add_reads_record_from_file_argument(self):
         src = self.cwd / "rec.json"

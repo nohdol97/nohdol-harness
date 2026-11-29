@@ -2,7 +2,7 @@ import type { ApprovalsOutput, EpicOutput, OverviewOutput } from "../shared/cont
 import { epicLabel } from "../server/epic-label";
 import { createExecutor, type Runner } from "../server/executor";
 import { createService } from "../server/service";
-import { MIN, ago, fakeRunner, fixture, harnessRoot, type Reply } from "./helpers";
+import { MIN, ago, fakeRunner, fixture, harnessRoot, viaRegistry, type Reply } from "./helpers";
 
 // A fake GitHub + Paseo for the #46 service tests (snapshot, read cost, parallel verdict): one repository whose
 // epics, PRs and sessions the tests set, a runner that can be held or slowed, and per-verb call counts.
@@ -165,7 +165,7 @@ export function setupService(world = new ServiceWorld(), settings: Record<string
   };
   const service = createService({
     exec: createExecutor(run),
-    readSettings: async () => ({ harnessRoot: harnessRoot(), repositories: [REPO], paseoCli: "paseo", ...settings }),
+    readSettings: async () => viaRegistry({ harnessRoot: harnessRoot(), repositories: [REPO], paseoCli: "paseo", ...settings }),
     now: () => clock,
   }) as unknown as NextService;
   /** Started commands whose argv starts with `verb` ("issue view", "ls", "inspect"). */

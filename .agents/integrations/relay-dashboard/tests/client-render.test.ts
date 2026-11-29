@@ -1266,18 +1266,18 @@ test("C102 (R51·R58): an open preview shows the no-tasks warning and the label 
   assert.ok(texts(labeled.root).some((t) => t.text === "라벨 있음") && iconNames(labeled.root).includes("Tag"), "labeled: 「라벨 있음」");
 });
 
-test("C111 (R60): one settings repository and two project repositories draw 「설정 저장소」 then 「프로젝트」, project buttons by directory name with owner/name as their accessible name", async () => {
+test("C111 (R60·R80): one section repository and two project repositories draw 「관제 저장소」 then 「프로젝트」, project buttons by directory name with owner/name as their accessible name", async () => {
   const repos = { choices: [{ repo: "o/web", project: null }, { repo: "o/app", project: "app" }, { repo: "o/api", project: "api" }], fixed: null };
   const r = await regPanel({ repos });
   const order = all(r.root);
   const header = (text: string) => order.filter((n) => n.type === "Text" && n.text === text);
-  assert.equal(header("설정 저장소").length, 1);
+  assert.equal(header("관제 저장소").length, 1);
   assert.equal(header("프로젝트").length, 1);
   const chips = within(r.root, "register-repo");
   assert.deepEqual(chips.map((c) => c.text), ["o/web", "app", "api"]);
   assert.deepEqual(chips.map((c) => c.label), ["o/web", "o/app", "o/api"]);
   const at = (n: RNode) => order.indexOf(n);
-  assert.ok(at(header("설정 저장소")[0]) < at(chips[0]) && at(chips[0]) < at(header("프로젝트")[0]) && at(header("프로젝트")[0]) < at(chips[1]), "each group under its name");
+  assert.ok(at(header("관제 저장소")[0]) < at(chips[0]) && at(chips[0]) < at(header("프로젝트")[0]) && at(header("프로젝트")[0]) < at(chips[1]), "each group under its name");
   assert.equal(within(r.root, "register-preview")[0].disabled, true, "nothing is chosen for the user (D82)");
   const picked: unknown[] = [];
   const p = await regPanel({ repos, initial: { repo: "o/app", issue: "5" }, onPreview: (t: unknown) => picked.push(t) });
@@ -1285,16 +1285,24 @@ test("C111 (R60): one settings repository and two project repositories draw 「�
   assert.deepEqual(picked, [{ repo: "o/app", issue: 5 }], "a project repository previews by owner/name");
 });
 
-test("C111 (R60): one repository stays fixed text with no group names; without project repositories there is no 「프로젝트」 group", async () => {
+test("C111 (R60·R80): one repository stays fixed text with no group names; without project repositories there is no 「프로젝트」 group", async () => {
   const one = await regPanel({ repos: { choices: [{ repo: "o/app", project: "app" }], fixed: "o/app" } });
   assert.equal(within(one.root, "register-repo").length, 0);
   assert.ok(texts(one.root).some((t) => t.text === "o/app"));
-  assert.ok(!texts(one.root).some((t) => t.text === "설정 저장소" || t.text === "프로젝트"), "no group names");
+  assert.ok(!texts(one.root).some((t) => t.text === "관제 저장소" || t.text === "프로젝트"), "no group names");
   const settingsOnly = await regPanel({ repos: REG_REPOS });
-  assert.ok(texts(settingsOnly.root).some((t) => t.text === "설정 저장소"));
+  assert.ok(texts(settingsOnly.root).some((t) => t.text === "관제 저장소"));
   assert.ok(!texts(settingsOnly.root).some((t) => t.text === "프로젝트"), "no empty 「프로젝트」 group");
   const projectsOnly = await regPanel({ repos: { choices: [{ repo: "o/app", project: "app" }, { repo: "o/api", project: "api" }], fixed: null } });
-  assert.ok(!texts(projectsOnly.root).some((t) => t.text === "설정 저장소"), "no empty 「설정 저장소」 group");
+  assert.ok(!texts(projectsOnly.root).some((t) => t.text === "관제 저장소"), "no empty 「관제 저장소」 group");
+});
+
+test("C140 (R80): the two groups are named 「관제 저장소」 and 「프로젝트」, and 「설정 저장소」 is drawn nowhere", async () => {
+  const r = await regPanel({ repos: { choices: [{ repo: "ghe.example.com/team/web", project: null }, { repo: "o/app", project: "app" }], fixed: null } });
+  const names = texts(r.root).map((t) => t.text);
+  assert.ok(names.includes("관제 저장소") && names.includes("프로젝트"), JSON.stringify(names));
+  assert.ok(!names.some((t) => t.includes("설정 저장소")), "no 「설정 저장소」");
+  assert.deepEqual(within(r.root, "register-repo").map((c) => c.text), ["ghe.example.com/team/web", "app"]);
 });
 
 test("C112 (R61): labelReady false shows the 「라벨 만듦」 Tag in the label place instead of 「라벨 추가」", async () => {

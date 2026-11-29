@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -47,6 +47,34 @@ export function harnessRoot(): string {
   writeFileSync(join(root, "AGENTS.md"), "# root\n");
   writeFileSync(join(root, ".agents/hooks/session-handoff.py"), "# stub\n");
   return root;
+}
+
+/** A `REGISTRY.md` 「관제 저장소」 section (R74): one row per repository, the logins cell as given ("" when absent). */
+export function registryText(rows: { repo: string; logins?: string }[], heading = "## 관제 저장소 (이어달리기 관제 플러그인이 읽는다)"): string {
+  return [heading, "", "| 저장소 | 신뢰 로그인 |", "|---|---|", ...rows.map((r) => `| \`${r.repo}\` | ${r.logins ?? ""} |`), ""].join("\n");
+}
+
+/** Writes `<root>/REGISTRY.md`; an unchanged file is left alone, so a world that primes it at setup writes nothing later. */
+export function writeRegistry(root: string, text: string): void {
+  const path = join(root, "REGISTRY.md");
+  const body = `# REGISTRY\n\n${text}`;
+  if (existsSync(path) && readFileSync(path, "utf8") === body) return;
+  writeFileSync(path, body);
+}
+
+/**
+ * Test bridge from the settings shape before the 2026-11-30 GHE revision: `repositories` and `trustedLogins` become the
+ * 「관제 저장소」 section of the settings' harness root (R74) and leave the settings (R77), so the worlds keep their
+ * intent and read through the real REGISTRY.md path. A root without AGENTS.md (an invalid one) gets no file.
+ */
+export function viaRegistry(settings: Record<string, unknown>): Record<string, unknown> {
+  const { repositories, trustedLogins, ...rest } = settings;
+  const root = rest.harnessRoot;
+  if ((repositories === undefined && trustedLogins === undefined) || typeof root !== "string" || !existsSync(join(root, "AGENTS.md"))) return rest;
+  const table = (trustedLogins ?? {}) as Record<string, string[]>;
+  const rows = ((repositories ?? []) as string[]).map((repo) => ({ repo, logins: (table[repo] ?? []).join(", ") }));
+  writeRegistry(root, registryText(rows));
+  return rest;
 }
 
 export function writeJson(path: string, value: unknown): Buffer {

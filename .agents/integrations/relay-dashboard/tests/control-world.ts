@@ -4,7 +4,7 @@ import { createControl } from "../server/control";
 import { epicLabel } from "../server/epic-label";
 import { createExecutor, type Runner } from "../server/executor";
 import { createService } from "../server/service";
-import { MIN, ago, fakeRunner, fixture, harnessRoot, writeJson, type Reply } from "./helpers";
+import { MIN, ago, fakeRunner, fixture, harnessRoot, viaRegistry, writeJson, type Reply } from "./helpers";
 
 // A fake GitHub + Paseo for the control tests (T0, spec 「시험 접점 (T0)」). Replies route by argv;
 // expected argv in the tests are literals, never built by implementation code.
@@ -122,9 +122,11 @@ export function setupControl(world = new ControlWorld(), root = harnessRoot()) {
     if (args[0] === "run" && world.runGate) await world.runGate;
     return fake.run(command, args, options);
   };
+  // The REGISTRY.md section is written here, before a test watches the root's files (C38): the server only reads it.
+  const settings = viaRegistry({ harnessRoot: root, repositories: [REPO], paseoCli: "paseo" });
   const deps = {
     exec: createExecutor(run),
-    readSettings: async () => ({ harnessRoot: root, repositories: [REPO], paseoCli: "paseo" }),
+    readSettings: async () => settings,
     now: () => world.clock,
   };
   const control = createControl(deps);

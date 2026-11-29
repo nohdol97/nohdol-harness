@@ -1,0 +1,36 @@
+{
+  "_source": "Hand-written contract fixture for the repository form (spec 2026-11-29-relay-dashboard R75, C135), written 2026-11-30. Shared by shared/patterns.ts REPO, .agents/hooks/relay-pending.py REPO, .agents/hooks/session-handoff.py EPIC (each case + \"#1\") and setup.py REPO.",
+  "accept": [
+    "o/r",
+    "ghe.example.com/o/r",
+    "a-1.b.c/o_x/r.y",
+    "nohdol97/nohdol-harness",
+    "A.b_c-d/e.f",
+    "o.x/r",
+    "github.com/o/r",
+    "GHE.Example.COM/Team/App",
+    "a.b/c"
+  ],
+  "reject": [
+    "-o/r",
+    "a/b/c",
+    "-h.x/o/r",
+    ".h.x/o/r",
+    "h-.x/o/r",
+    "h.x/o/r/x",
+    "h.x/-o/r",
+    "h..x/o/r",
+    "h_x.y/o/r",
+    "h.x//r",
+    "h.x/o/",
+    "o",
+    "o/",
+    "/r",
+    "",
+    "o r/x",
+    "o/r;rm",
+    "o/r ",
+    "o/r\n",
+    "--json"
+  ]
+}

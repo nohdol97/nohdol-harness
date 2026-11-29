@@ -203,6 +203,8 @@ export function createExecutor(run: Runner = execCommand as Runner): Executor {
     }
     const env = { ...process.env };
     delete env.PASEO_AGENT_ID; // the child speaks as a person, not as this agent (R20)
+    // R75: `owner/name` is github.com and `host/owner/name` names its host, so an inherited GH_HOST must not redirect gh.
+    if (argv.command === "gh") delete env.GH_HOST;
     try {
       const { stdout } = await run(argv.command, argv.args, {
         shell: false,

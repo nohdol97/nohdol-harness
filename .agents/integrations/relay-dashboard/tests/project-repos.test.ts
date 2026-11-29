@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { validateConfig } from "../server/config";
-import { harnessRoot, MIN } from "./helpers";
+import { harnessRoot, MIN, viaRegistry } from "./helpers";
 import { RegisterWorld, setupRegister } from "./register-world";
 import { NOW, ServiceWorld, epicIssue, progressLog, setupService, sid, type WSession } from "./service-world";
 
@@ -27,7 +27,7 @@ function projectRoot(dirs: Record<string, string | "git-file" | "no-git">): stri
 }
 
 const repositories = (settings: Record<string, unknown>) => {
-  const config = validateConfig({ paseoCli: "paseo", ...settings });
+  const config = validateConfig(viaRegistry({ paseoCli: "paseo", ...settings }));
   return config.repositories.ok ? { repos: config.repositories.value, projects: Object.fromEntries(config.projects) } : { error: config.repositories.detail };
 };
 
@@ -53,9 +53,10 @@ test("C109 (R59): https and ssh origins are read; dot dirs, a .git file, no orig
   });
 });
 
-test("C109 (R59): a repository already in the settings stays once, under the settings (project null)", () => {
+test("C109 (R59·R76): a repository already in the section stays once, in its place, with the first directory's name", () => {
   const root = projectRoot({ a: origin("https://github.com/o/r.git"), b: origin("https://github.com/o/b.git"), c: origin("git@github.com:o/b.git") });
-  assert.deepEqual(repositories({ harnessRoot: root, repositories: ["o/r"] }), { repos: ["o/r", "o/b"], projects: { "o/b": "b" } });
+  // Before the 2026-11-30 GHE revision a section (then settings) repository had project null; R76 names it.
+  assert.deepEqual(repositories({ harnessRoot: root, repositories: ["o/r"] }), { repos: ["o/r", "o/b"], projects: { "o/r": "a", "o/b": "b" } });
 });
 
 test("C109 (R59·D99): the union is cut at 20 — the settings stay, the later project repositories drop", () => {
@@ -70,14 +71,17 @@ test("C109 (R59·D99): the union is cut at 20 — the settings stay, the later p
   assert.deepEqual(out.repos.slice(3), Array.from({ length: 17 }, (_, i) => `o/p${i}`));
 });
 
-test("C109 (R59): a bad harnessRoot gives the settings only; bad settings repositories are 「설정 필요」 even with project repositories", () => {
+test("C109 (R59·R74): a bad harnessRoot makes the list 「설정 필요」; bad section rows are 「설정 필요」 even with project repositories; no row is fine", () => {
   const root = projectRoot({ alpha: origin("https://github.com/o/alpha.git") });
-  assert.deepEqual(repositories({ harnessRoot: "relative/path", repositories: ["o/r"] }), { repos: ["o/r"], projects: {} });
-  assert.deepEqual(repositories({ repositories: ["o/r"] }), { repos: ["o/r"], projects: {} });
-  for (const bad of [undefined, [], ["not a repo"], ["o/r", "o/r"]]) {
+  // Before the 2026-11-30 GHE revision a bad harnessRoot kept the settings list; there is no REGISTRY.md to read now.
+  assert.ok("error" in repositories({ harnessRoot: "relative/path", repositories: ["o/r"] }));
+  assert.ok("error" in repositories({ repositories: ["o/r"] }));
+  for (const bad of [["not a repo"], ["o/r", "o/r"]]) {
     const out = repositories({ harnessRoot: root, repositories: bad });
     assert.ok("error" in out, `${JSON.stringify(bad)}: 설정 필요`);
   }
+  // R74 ①: no explicit repository is a normal state (before the revision an empty list was 「설정 필요」).
+  assert.deepEqual(repositories({ harnessRoot: root, repositories: [] }), { repos: ["o/alpha"], projects: { "o/alpha": "alpha" } });
 });
 
 // ---- C110 (R59·D96): the list reaches the overview, the epic detail and the register preview ----
@@ -94,7 +98,7 @@ function multiWorld() {
   return w;
 }
 
-test("C110 (R59): a project repository is in the overview's repos with its directory name and its card shows; the settings one has project null", async () => {
+test("C110 (R59): a project repository is in the overview's repos with its directory name and its card shows; the section one has project null", async () => {
   const root = projectRoot({ alpha: origin(`https://github.com/${PROJECT_REPO}.git`) });
   const t = setupService(multiWorld(), { harnessRoot: root });
   const out = await t.service.overview();
@@ -103,13 +107,13 @@ test("C110 (R59): a project repository is in the overview's repos with its direc
   assert.deepEqual(out.cards.map((c) => `${c.repo}#${c.number}`).sort(), ["o/alpha#2", "o/r#1"]);
 });
 
-test("C110 (R59·D96): the project repository's epic detail is not blanked as 「repositories에 없는 저장소」; an outside repository still is", async () => {
+test("C110 (R59·D96·R81): the project repository's epic detail is not blanked as 「관제 저장소에 없는 저장소」; an outside repository still is", async () => {
   const root = projectRoot({ alpha: origin(`https://github.com/${PROJECT_REPO}.git`) });
   const t = setupService(multiWorld(), { harnessRoot: root });
   const inside = await t.service.epic({ repo: PROJECT_REPO, issue: 2 });
   assert.equal(inside.epic.state, "fresh", JSON.stringify(inside.epic));
   const outside = await t.service.epic({ repo: "x/y", issue: 2 });
-  assert.ok(outside.epic.state === "unknown" && outside.epic.detail === "repositories에 없는 저장소", JSON.stringify(outside.epic));
+  assert.ok(outside.epic.state === "unknown" && outside.epic.detail === "관제 저장소에 없는 저장소", JSON.stringify(outside.epic));
   const overview = await t.service.overview();
   assert.ok(overview.repos.state === "fresh" && !overview.repos.value.some((r) => r.repo === "x/y"), "an outside repository is not in the overview");
 });

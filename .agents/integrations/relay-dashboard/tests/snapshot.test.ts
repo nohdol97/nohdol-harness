@@ -4,7 +4,7 @@ import { mock, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { SNAPSHOT_FRESH_MS, SNAPSHOT_MAX_SERVE_MS, createSnapshot } from "../server/snapshot";
 import { GITHUB_BUDGET_PER_HOUR, GITHUB_TTL_MIN_MS, INSPECT_CONCURRENCY, OWNER_TTL_MS, githubTtlMs } from "../server/service";
-import { MIN, fakeRunner, harnessRoot } from "./helpers";
+import { MIN, fakeRunner, harnessRoot, viaRegistry } from "./helpers";
 import { NOW, REPO, ServiceWorld, epicIssue, flush, progressLog, settle, settledNow, setupService, sid } from "./service-world";
 
 // #46 (ADR 067): C73–C76 — server snapshots (R42), the warm-up at load (R42) and read cost (R43).
@@ -281,7 +281,7 @@ test("C74 (R42): loading the server entry builds the overview once and each open
   const handled = new Map<string, unknown>();
   const server = {
     registerSettings: () => ({
-      read: async () => ({ status: "ready", revision: "1", values: { harnessRoot: root, repositories: [REPO], paseoCli: "paseo" } }),
+      read: async () => ({ status: "ready", revision: "1", values: viaRegistry({ harnessRoot: root, repositories: [REPO], paseoCli: "paseo" }) }),
       subscribe: () => () => {},
     }),
     handle: (contract: { name: string }, handler: unknown) => handled.set(contract.name, handler),

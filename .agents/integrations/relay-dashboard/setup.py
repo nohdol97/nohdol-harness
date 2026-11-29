@@ -2,8 +2,10 @@
 """Install helper for the relay dashboard Paseo plugin (spec 2026-11-29-relay-dashboard R27, C39-C41).
 
 Enables `pluginsEnabled`, installs this directory as a local Paseo plugin when absent, prints the
-settings values to enter, and confirms the registration with `paseo plugin ls --json`. It never
-removes or reinstalls the plugin (D46) and never writes plugin settings (D48).
+settings values to enter (harnessRoot, paseoCli) and the 「관제 저장소」 candidates — the `origin` of
+the harness root and of each `project/*/` repository (R79) — and confirms the registration with
+`paseo plugin ls --json`. It never removes or reinstalls the plugin (D46), never writes plugin
+settings (D48) and never writes REGISTRY.md (D113: harness-install writes the section).
 Exit codes: 0 registered, 1 registration/step failure, 3 unconfirmed, 64 usage error.
 """
 from __future__ import annotations
@@ -11,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -24,6 +27,11 @@ INSTALL_COMMAND: list[str] | None = None  # D21/U10: no confirmed official unatt
 PLUGIN_DIR = Path(__file__).resolve().parent
 STATUSES = ("running", "disabled", "failed")
 FORMAT_UNKNOWN = "plugin ls 형식을 알 수 없음"
+# The dashboard's shared/patterns.ts REPO (spec R75): owner/name or host/owner/name, held to the same fixture.
+_HOST_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?"
+REPO = re.compile(rf"(?:{_HOST_LABEL}(?:\.{_HOST_LABEL})+/)?(?!-)[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+# server/config.ts ORIGIN_URL (R76): https://<host>/<owner>/<name>(.git) or git@<host>:<owner>/<name>(.git).
+ORIGIN_URL = re.compile(r"(?:https://([^/\s]+)/|git@([^:/\s]+):)([^/\s]+/[^/\s]+?)(?:\.git)?")
 
 
 class _UsageError(Exception):
@@ -135,6 +143,59 @@ def _enable_plugins(config_path: Path, paseo: str, environ: Mapping[str, str]) -
     _step([paseo, "reload", "--json"], environ)
 
 
+def origin_repo(url: str) -> str | None:
+    """An origin URL as a repository (R76): owner/name on github.com (any case), else host/owner/name; None when the
+    result is not REPO. No host filter (R79). TypeScript twin: server/config.ts originRepo."""
+    m = ORIGIN_URL.fullmatch(url)
+    if not m:
+        return None
+    host = m.group(1) or m.group(2)
+    repo = m.group(3) if host.lower() == "github.com" else f"{host}/{m.group(3)}"
+    return repo if REPO.fullmatch(repo) else None
+
+
+def _origin_url(git_config: str) -> str | None:
+    """`[remote "origin"]`'s `url` in a `.git/config`, or None."""
+    in_origin = False
+    for raw in git_config.split("\n"):
+        line = raw.strip()
+        if line.startswith("["):
+            in_origin = re.fullmatch(r'\[remote\s+"origin"\]', line) is not None
+        elif in_origin:
+            m = re.fullmatch(r"url\s*=\s*(.*)", line, re.I)
+            if m:
+                return m.group(1).strip()
+    return None
+
+
+def _checkout_repo(path: Path) -> str | None:
+    """The repository of a checkout whose `.git` is a directory, or None."""
+    try:
+        if not (path / ".git").is_dir():
+            return None
+        url = _origin_url((path / ".git" / "config").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return origin_repo(url) if url is not None else None
+
+
+def _candidates(root: Path) -> list[tuple[str, str]]:
+    """(repository, source) for the harness root, then `project/*/` in name order; each repository once (R79)."""
+    found = [(_checkout_repo(root), "하네스 루트")]
+    try:
+        names = sorted(os.listdir(root / "project"))
+    except OSError:
+        names = []
+    found += [(_checkout_repo(root / "project" / name), f"project/{name}") for name in names if not name.startswith(".")]
+    seen: set[str] = set()
+    out = []
+    for repo, source in found:
+        if repo is not None and repo.lower() not in seen:
+            seen.add(repo.lower())
+            out.append((repo, source))
+    return out
+
+
 def _paseo_cli(paseo: str, environ: Mapping[str, str]) -> str | None:
     if os.sep in paseo:
         return os.path.abspath(paseo)
@@ -189,7 +250,11 @@ def main(argv: list[str] | None = None, *, platform: str = sys.platform,
                 print("플러그인 다른 출처 — 바꾸지 않음 (plugin remove는 플러그인 설정도 지움)")
 
         print(f"설정 입력 필요 — harnessRoot: {os.path.abspath(args.harness_root)}")
-        print("설정 입력 필요 — repositories: owner/name 목록을 화면 설정에 입력")
+        candidates = _candidates(Path(os.path.abspath(args.harness_root)))
+        for repo, source in candidates:
+            print(f"관제 저장소 후보 — {repo} ({source})")
+        if not candidates:
+            print("관제 저장소 후보 없음")
         cli = _paseo_cli(paseo, environ)
         print(f"설정 입력 필요 — paseoCli: {cli}" if cli
               else "설정 입력 필요 — paseoCli: paseo 실행 파일의 절대 경로를 화면 설정에 입력")
