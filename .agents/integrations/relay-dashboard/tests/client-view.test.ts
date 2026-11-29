@@ -7,6 +7,8 @@ import { PAUSE_RECORDED, ago, chainControls, contextView, controlResultView, git
 import { epicRpc, type EpicOutput } from "../shared/contracts";
 import { resumePreviewRpc } from "../shared/control-contracts";
 import { fixture } from "./helpers";
+import { overviewGroups } from "../client/logic/view";
+import { overviewRpc } from "../shared/contracts";
 
 // Screen display decisions in client/logic (D25; spec R4, R7, R14–R19, R20a). The components only render these.
 
@@ -233,4 +235,20 @@ test("T6 view: whitespace-only messages stay closed", () => {
   assert.equal(canSendMessage({ behavior: "steer", text: "   " }), false);
   assert.equal(canSendMessage({ behavior: "interrupt", text: "\n\t " }), false);
   assert.equal(canSendMessage({ behavior: "interrupt", text: " 안녕 " }), true);
+});
+
+test("#45 T4 view: overviewGroups puts 멈춤 예약됨 · 종료 · 세션 없음 · unread state under 진행 · 멈춤, keeping the server order", () => {
+  const [base] = overviewRpc.output.parse(fixture("mock-ui.json").overview).cards;
+  const card = (number: number, state: (typeof base)["state"]) => ({ ...base, number, state });
+  const at = (value: "응답 대기" | "멈춤 예약됨" | "종료 · 사용자 중지" | "세션 없음" | "완료") => ({ state: "fresh" as const, source: "paseo" as const, checkedAt: AT, value });
+  const groups = overviewGroups([
+    card(1, at("멈춤 예약됨")), card(2, { state: "unknown", source: "paseo", checkedAt: AT, reason: "확인 안 됨", detail: "" }),
+    card(3, at("응답 대기")), card(4, at("종료 · 사용자 중지")), card(5, at("세션 없음")),
+  ]);
+  assert.deepEqual(groups.map((g) => [g.id, g.title, g.cards.map((c) => c.number)]), [
+    ["need", "내 응답 필요", [3]],
+    ["active", "진행 · 멈춤", [1, 2, 4, 5]],
+  ], "no 완료 card, so no done section");
+  assert.deepEqual(overviewGroups([card(6, at("완료"))]).map((g) => g.id), ["done"]);
+  assert.deepEqual(overviewGroups([]), []);
 });

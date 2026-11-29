@@ -115,7 +115,7 @@ export function Data({ colors, children, testID = "data", lines, color, bold, si
   );
 }
 
-function ToneIcon({ entry, colors }: { entry: IconEntry; colors: Colors }) {
+export function ToneIcon({ entry, colors }: { entry: IconEntry; colors: Colors }) {
   return <Icon name={entry.icon} size={14} color={toneColor(colors, entry.tone)} />;
 }
 
@@ -218,6 +218,15 @@ export function PendingCallout({ pending, colors, onReview }: { pending: NonNull
       >
         <Text style={{ color: colors.accentForeground, fontSize: 13, fontWeight: "700" }}>{cta}</Text>
       </Pressable>
+    </View>
+  );
+}
+
+/** A count (F-H2·F-H9): the number as a value, filled when it asks for attention. */
+export function CountPill({ count, color, fill, colors }: { count: string; color: string; fill?: string; colors: Colors }) {
+  return (
+    <View testID="count" style={{ paddingHorizontal: 7, borderRadius: 999, backgroundColor: fill }}>
+      <Data colors={colors} testID="value" color={color} size={12} bold>{count}</Data>
     </View>
   );
 }

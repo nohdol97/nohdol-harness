@@ -401,7 +401,7 @@ test("C52 (R30 B5): StateBadge, PendingCallout and an unknown Freshness each hol
 
 const sections = (r: Rendered) => all(r.root).filter((n) => n.testID?.startsWith("section:"));
 
-expectedFailure("C53 (R32): the overview groups cards into 내 응답 필요 · 진행 · 멈춤 · 최근 완료 with count pills, and lays them out by width", async () => {
+test("C53 (R32): the overview groups cards into 내 응답 필요 · 진행 · 멈춤 · 최근 완료 with count pills, and lays them out by width", async () => {
   const r = await render({ screen: "overview", data: { overview: UI.data.overview, approvals: UI.data.approvals } });
   assert.deepEqual(sections(r).map((s) => s.testID), ["section:need", "section:active", "section:done"]);
   const [need, active, done] = sections(r);
@@ -434,7 +434,7 @@ expectedFailure("C53 (R32): the overview groups cards into 내 응답 필요 · 
   assert.equal(partial.byTestID("warn").filter((w) => w.text.includes("example/infra")).length, 1, "one warning line for the unread repository");
 });
 
-expectedFailure("C54 (R32): a pending record puts a warning border, a callout and a 승인 검토 / 답하기 cta on its card; ended epics offer 재개…", async () => {
+test("C54 (R32): a pending record puts a warning border, a callout and a 승인 검토 / 답하기 cta on its card; ended epics offer 재개…", async () => {
   const data = { overview: UI.data.overview, approvals: UI.data.approvals };
   const fresh = () => render({ screen: "overview", data });
   const r12 = await fresh();
@@ -481,7 +481,7 @@ expectedFailure("C54 (R32): a pending record puts a warning border, a callout an
   assert.ok(!dim(cardOf(r12, 41)!), "a fresh card is not dimmed");
 });
 
-expectedFailure("C55 (R29·R32): home cards fit the text budget, cap free text at 2 lines, and the header carries icon controls and per-source freshness", async () => {
+test("C55 (R29·R32): home cards fit the text budget, cap free text at 2 lines, and the header carries icon controls and per-source freshness", async () => {
   const r = await render({ screen: "screen", data: { overview: UI.data.overview, approvals: UI.data.approvals } });
   const cards = r.byTestID("card");
   assert.equal(cards.length, 5, "five card nodes");
@@ -506,6 +506,7 @@ expectedFailure("C55 (R29·R32): home cards fit the text budget, cap free text a
   const tabs = buttons(r.root).filter((b) => /^(전체 현황|에픽 상세|승인 대기함)/.test(b.label ?? b.text));
   assert.equal(tabs.length, 3);
   assert.deepEqual(tabs.map((t) => iconNames(t)[0]), ["LayoutGrid", "FileText", "Inbox"]);
+  assert.equal(tabs[2].label, "승인 대기함 · 2", "the approvals tab's accessible name keeps the pending count");
   const inSection = new Set(sections(r).flatMap(all));
   assert.ok(r.byTestID("count").some((c) => !inSection.has(c) && c.text === "2"), "pending count pill beside the tabs");
   const headerFresh = r.byTestID("fresh").filter((f) => !cards.some((c) => all(c).includes(f)));

@@ -289,8 +289,12 @@ export function pendingFor(
 
 type Card = OverviewOutput["cards"][number];
 
+const GROUPS = [["need", "내 응답 필요"], ["active", "진행 · 멈춤"], ["done", "최근 완료"]] as const;
+
+/** The home's three sections (R32): 응답 대기 → need, 완료 → done, everything else (unread included) → active; empty ones dropped. */
 export function overviewGroups(cards: Card[]): { id: "need" | "active" | "done"; title: string; cards: Card[] }[] {
-  throw new NotImplementedError("C53");
+  const groupOf = (c: Card) => (c.state.state === "unknown" ? "active" : c.state.value === "응답 대기" ? "need" : c.state.value === "완료" ? "done" : "active");
+  return GROUPS.map(([id, title]) => ({ id, title, cards: cards.filter((c) => groupOf(c) === id) })).filter((g) => g.cards.length > 0);
 }
 
 export function heroView(epic: EpicOutput): { label: string; tone: Tone } {
