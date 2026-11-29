@@ -28,7 +28,7 @@ export type ReadCommand =
 
 /** Control commands (spec R14–R17, R19; 「시험 접점 (T0)」); argv built by `controlArgv`. */
 export type ControlCommand =
-  | { kind: "paseo-run"; provider: string; model: string | null; mode: string | null; thinking: string | null; cwd: string; handoffFrom: string | null; epic: string; prompt: string }
+  | { kind: "paseo-run"; provider: string; model: string | null; mode: string | null; thinking: string | null; cwd: string; handoffFrom: string | null; epic: string; task?: string; prompt: string }
   | { kind: "paseo-send"; agentId: string; behavior: "interrupt" | "steer"; message: string }
   | { kind: "paseo-stop"; agentId: string }
   | { kind: "paseo-detach"; agentId: string };
@@ -78,6 +78,11 @@ const flagValue = (value: string) => {
 };
 const model = (value: string) => {
   if (!MODEL.test(value)) throw new Refused("model");
+  return value;
+};
+/** A parallel lane's task id (R44, R47); the verdict's row 1 keeps any other id out of the candidates. */
+const laneTask = (value: string) => {
+  if (!/^T\d+[a-z]?$/.test(value)) throw new Refused("task");
   return value;
 };
 const absolute = (value: string) => {
@@ -143,7 +148,9 @@ export function controlArgv(cmd: ControlCommand, tools: Tools): { command: strin
       if (cmd.thinking !== null) args.push("--thinking", flagValue(cmd.thinking));
       args.push("--cwd", absolute(cmd.cwd));
       if (cmd.handoffFrom !== null) args.push("--label", `handoff-from=${agent(cmd.handoffFrom)}`);
-      args.push("--label", `relay-epic=${epic(cmd.epic)}`, text(cmd.prompt));
+      args.push("--label", `relay-epic=${epic(cmd.epic)}`);
+      if (cmd.task !== undefined) args.push("--label", `relay-task=${laneTask(cmd.task)}`);
+      args.push(text(cmd.prompt));
       return paseoArgv(tools, args);
     }
     case "paseo-send":

@@ -75,7 +75,7 @@ export const controlResult = z.discriminatedUnion("status", [
   z.strictObject({ status: z.literal("failed"), steps: z.array(stepOutcome), warnings: z.array(text), detail: text }),
 ]);
 
-// ---- parallel session (#46 R47; schemas only — server/control.ts parallelPreview·parallel are T4) ----
+// ---- parallel session (#46 R47; the server side is server/control.ts parallelPreview·parallel) ----
 
 /** A parallel task id; the verdict's row 1 keeps any other id out of the candidates (R45). */
 const taskId = z.string().regex(/^T\d+[a-z]?$/);
@@ -138,7 +138,7 @@ export const parallelRpc = defineRpc({ name: "relay.parallel", input: parallelIn
 
 export const controlRpcs = [
   resumePreviewRpc, resumeRpc, messageRpc, stopNowRpc, pauseAfterTaskRpc, cancelPauseRpc,
-  approveRpc, rejectRpc, answerRpc, recheckRpc, closeRecordRpc,
+  approveRpc, rejectRpc, answerRpc, recheckRpc, closeRecordRpc, parallelPreviewRpc, parallelRpc,
 ] as const;
 
 export type ResumePreviewOutput = z.infer<typeof resumePreviewOutput>;

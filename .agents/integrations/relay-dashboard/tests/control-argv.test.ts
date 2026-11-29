@@ -141,3 +141,15 @@ test("C23 dash-led model, mode, repository and ids are refused; successors read 
   assert.equal((await exec({ kind: "paseo-successors", agentId: "--all" }, TOOLS)).ok, false);
   assert.equal(calls.length, 1);
 });
+
+test("C83 (R47·R20): a paseo-run task outside ^T\\d+[a-z]?$ is refused without running; a lane task adds relay-task after relay-epic", async () => {
+  const { run, calls } = fakeRunner(() => "");
+  const exec = createExecutor(run);
+  for (const task of ["C5", "t3", "T3ab", "T3;rm", "--x", ""]) {
+    assert.deepEqual(await exec({ ...RUN, task }, TOOLS), { ok: false, error: "rejected", exitCode: null, stdout: "" }, task);
+  }
+  assert.equal(calls.length, 0);
+  assert.deepEqual(controlArgv({ ...RUN, mode: null, thinking: null, handoffFrom: null, task: "T8a" }, TOOLS).args.slice(-5), [
+    "--label", `relay-epic=${LABEL}`, "--label", "relay-task=T8a", "이어서 하자 — #43 제목. 첫 행동: T4",
+  ]);
+});

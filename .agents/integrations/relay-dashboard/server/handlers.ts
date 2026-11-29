@@ -1,13 +1,13 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { approvalsRpc, epicRpc, overviewRpc } from "../shared/contracts";
 import {
-  answerRpc, approveRpc, cancelPauseRpc, closeRecordRpc, messageRpc, pauseAfterTaskRpc, recheckRpc, rejectRpc,
-  resumePreviewRpc, resumeRpc, stopNowRpc,
+  answerRpc, approveRpc, cancelPauseRpc, closeRecordRpc, messageRpc, parallelPreviewRpc, parallelRpc, pauseAfterTaskRpc,
+  recheckRpc, rejectRpc, resumePreviewRpc, resumeRpc, stopNowRpc,
 } from "../shared/control-contracts";
 import type { Control } from "./control";
 import type { createService } from "./service";
 
-// RPC registration (spec R2, R21): the three read RPCs and the eleven control RPCs. The control service
+// RPC registration (spec R2, R21, R47): the three read RPCs and the thirteen control RPCs. The control service
 // parses every input again with the same contract, so a handler is only a pass-through.
 
 export function registerHandlers(
@@ -28,4 +28,6 @@ export function registerHandlers(
   server.handle(answerRpc, (input) => control.answer(input));
   server.handle(recheckRpc, (input) => control.recheck(input));
   server.handle(closeRecordRpc, (input) => control.closeRecord(input));
+  server.handle(parallelPreviewRpc, (input) => control.parallelPreview(input));
+  server.handle(parallelRpc, (input) => control.parallel(input));
 }

@@ -51,8 +51,9 @@ const CHECK_LINE = /^\s*[-*] \[([ xX])\]\s+(.*)$/;
 // A task ID like T4 or C5, optionally bold; T8a-style suffixes appear in real epics (#43).
 export const TASK_ID = /^(\*\*)?([A-Z]+[0-9]+[a-z]?)\1(?=$|[\s:.,)—–-])\s*/;
 
-export function parseChecklist(body: string): Checklist {
-  const tasks: TaskItem[] = [];
+/** The `## 태스크` checklist, each task with its line text after the check box. */
+function checklistLines(body: string): { lines: { task: TaskItem; text: string }[]; outOfFormat: string[] } {
+  const lines: { task: TaskItem; text: string }[] = [];
   const outOfFormat: string[] = [];
   let inSection = false;
   for (const line of body.split(/\r?\n/)) {
@@ -67,9 +68,20 @@ export function parseChecklist(body: string): Checklist {
       continue;
     }
     const id = TASK_ID.exec(m[2]);
-    tasks.push({ ordinal: tasks.length + 1, id: id ? id[2] : null, title: id ? m[2].slice(id[0].length) : m[2], done: m[1] !== " " });
+    lines.push({ task: { ordinal: lines.length + 1, id: id ? id[2] : null, title: id ? m[2].slice(id[0].length) : m[2], done: m[1] !== " " }, text: m[2] });
   }
+  return { lines, outOfFormat };
+}
+
+export function parseChecklist(body: string): Checklist {
+  const { lines, outOfFormat } = checklistLines(body);
+  const tasks = lines.map((l) => l.task);
   return { tasks, outOfFormat, done: tasks.filter((t) => t.done).length, total: tasks.length };
+}
+
+/** The task line (text after the check box) of the first checklist task with this ID, or null (R47 `expectedTask`). */
+export function taskLine(body: string, id: string): string | null {
+  return checklistLines(body).lines.find((l) => l.task.id === id)?.text ?? null;
 }
 
 // ---- Comments: progress logs (R7, D19) ----

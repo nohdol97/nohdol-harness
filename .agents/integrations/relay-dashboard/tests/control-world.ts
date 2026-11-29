@@ -43,6 +43,8 @@ export class ControlWorld {
   author = "nohdol97";
   comments: { author: { login: string }; authorAssociation: string; createdAt: string; body: string }[] = [];
   prs: unknown[] = [];
+  /** #46: the clock both services read; tests move it (R47's 2-minute launch memory, C82). */
+  clock = NOW;
   /** #46: awaited before `run` answers (the parallel lock, C82). */
   runGate: Promise<void> | null = null;
   failing = new Set<string>();
@@ -121,7 +123,7 @@ export function setupControl(world = new ControlWorld(), root = harnessRoot()) {
   const deps = {
     exec: createExecutor(run),
     readSettings: async () => ({ harnessRoot: root, repositories: [REPO], paseoCli: "paseo" }),
-    now: () => NOW,
+    now: () => world.clock,
   };
   const control = createControl(deps);
   const argv = () => fake.calls.map((c) => c.args);

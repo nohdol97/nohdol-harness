@@ -75,7 +75,7 @@ test("C38 all RPCs change only pause markers and one closed record", async () =>
   const handled = new Map<string, (input: unknown, ctx: unknown) => unknown>();
   registerHandlers({ handle: ((contract: { name: string }, handler: any) => handled.set(contract.name, handler)) as any }, { service: s.service, control: s.control });
   assert.deepEqual([...handled.keys()].sort(), [overviewRpc.name, epicRpc.name, approvalsRpc.name, ...controlRpcs.map((c) => c.name)].sort());
-  assert.equal(handled.size, 14);
+  assert.equal(handled.size, 16);
 
   const confirm = writeRecord(s.root, OWNER, "confirm");
   const question = writeRecord(s.root, OWNER, "question", {}, "ba9876543210");
@@ -99,6 +99,10 @@ test("C38 all RPCs change only pause markers and one closed record", async () =>
     "relay.cancel-pause": { agentId: OWNER },
     "relay.stop-now": { agentId: OWNER },
     "relay.close-record": { agentId: ENDED, recordId: orphan.rid },
+    "relay.parallel-preview": { repo: REPO, issue: ISSUE, task: "T4" },
+    "relay.parallel": {
+      repo: REPO, issue: ISSUE, task: "T4", expectedTask: "T4 화면", prompt: "병렬로 진행하자", provider: "claude", model: null, mode: null, thinking: null,
+    },
   };
   assert.deepEqual(Object.keys(inputs).sort(), [...handled.keys()].sort());
 

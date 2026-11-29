@@ -27,7 +27,8 @@ import {
   type Source,
 } from "./model";
 import { NotImplementedError } from "../shared/not-implemented";
-import { parallelCandidates, type Verdict } from "./parallel";
+import { launchedTasks } from "./control";
+import { epicVerdict } from "./parallel";
 import { contextOutput, fromOutcome, ghIssue, ghOwner, ghPr, inspectInfo, lsAgents, parseJson, readPause, readPending } from "./sources";
 
 // Read RPC handlers (spec R4, R6–R9, R12). Each area is read on its own, so one failing source or
@@ -278,23 +279,11 @@ export function createService({ exec, readSettings, now = Date.now }: ServiceDep
     const taskIds = checklist.tasks.flatMap((t) => (t.id ? [t.id] : []));
     const links = prs.ok ? linkPrs(repo, issue, taskIds, prs.value, trusted.value) : [];
     const { read: chainState, marker } = await r.state(value, nodes);
-    // R45·R46: the verdict uses this cycle's reads only; other epics come from the trusted issue list, missing → pending.
+    // R45·R46: the verdict uses this cycle's reads only, plus the lanes the control just launched (R47).
     const list = await r.gh({ kind: "gh-issue-list", repo }, ghIssue.array());
-    const otherEpics = new Map((list.ok ? filterEpics(list.value, trusted.value, at) : []).map((i) => [i.number, parseChecklist(i.body).tasks]));
-    const parallel: Read<Verdict[]> = value.state !== "OPEN"
-      ? { ...read, value: [] }
-      : !split.ok ? split
-      : !prs.ok ? prs
-      : {
-        ok: true, source: "github", checkedAt: Math.min(read.checkedAt, prs.checkedAt),
-        value: parallelCandidates({
-          body: value.body, tasks: checklist.tasks, comments: value.comments, now: at,
-          mainAlive: split.value.main.at(-1)?.alive ?? false, latestNext: digest.latestNext,
-          lanes: split.value.lanes.map((l) => ({ task: l.task, alive: l.nodes.some((n) => n.alive) })),
-          openPrTasks: links.filter((l) => l.state === "OPEN").flatMap((l) => l.taskIds),
-          otherEpics,
-        }),
-      };
+    const parallel = epicVerdict({
+      repo, issue, view: read, trusted: trusted.value, now: at, lanes: split, prs, list, launched: launchedTasks(exec, key, at),
+    });
     parallelCounts.set(key, parallel.ok ? parallel.value.filter((v) => v.candidate).length : null);
     return {
       repo,

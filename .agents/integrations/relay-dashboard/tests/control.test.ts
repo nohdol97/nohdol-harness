@@ -12,7 +12,7 @@ import {
   markerPath, setupControl, writeMarker, writeRecord,
 } from "./control-world";
 import { test } from "node:test";
-import { MIN, ago, expectedFailure } from "./helpers";
+import { MIN, ago } from "./helpers";
 import { parallelPreviewOutput } from "../shared/control-contracts";
 
 // T7 control service (spec R14–R17, R19–R21, R20a; C24–C27, C43).
@@ -623,7 +623,7 @@ async function refusedWithoutRun(world: ControlWorld, reason: string, input = pa
   assert.equal(s.ran("run").length, 0, "paseo run is not called");
 }
 
-expectedFailure("C81 (R47): an issue author outside trustedLogins closes the preview with settings and an empty prompt, and the run is refused", async () => {
+test("C81 (R47): an issue author outside trustedLogins closes the preview with settings and an empty prompt, and the run is refused", async () => {
   const world = parallelWorld();
   world.author = "stranger";
   const s = setupControl(world);
@@ -633,7 +633,7 @@ expectedFailure("C81 (R47): an issue author outside trustedLogins closes the pre
   assert.equal(s.ran("run").length, 0);
 });
 
-expectedFailure("C81 (R47): a repository outside repositories closes the preview with settings and an empty prompt, and the run is refused", async () => {
+test("C81 (R47): a repository outside repositories closes the preview with settings and an empty prompt, and the run is refused", async () => {
   const s = setupControl(parallelWorld());
   const other = "o/other";
   const preview = parallelPreviewOutput.parse(await s.control.parallelPreview({ repo: other, issue: ISSUE, task: "T3" }));
@@ -642,7 +642,7 @@ expectedFailure("C81 (R47): a repository outside repositories closes the preview
   assert.equal(s.ran("run").length, 0);
 });
 
-expectedFailure("C81 (R47): a trusted preview gives the two-line prompt, the main chain's last inspect as defaults, and R45's verdict", async () => {
+test("C81 (R47): a trusted preview gives the two-line prompt, the main chain's last inspect as defaults, and R45's verdict", async () => {
   const world = parallelWorld();
   // A live lane created after LAST with another provider: the defaults still come from the main chain's last session.
   world.sessions.push({ id: LANE, alive: true, epic: EPIC, task: "T5", created: NOW - 10 * MIN, provider: "codex" });
@@ -666,7 +666,7 @@ expectedFailure("C81 (R47): a trusted preview gives the two-line prompt, the mai
   assert.deepEqual([verdict("T4")?.reason, verdict("T5")?.reason], ["deps-pending", "held-lane"]);
 });
 
-expectedFailure("C81 (R47): without any chain session the preview's defaults are null", async () => {
+test("C81 (R47): without any chain session the preview's defaults are null", async () => {
   const world = parallelWorld();
   world.sessions = world.sessions.filter((x) => x.epic !== EPIC);
   const s = setupControl(world);
@@ -675,26 +675,26 @@ expectedFailure("C81 (R47): without any chain session the preview's defaults are
   assert.equal(preview.defaults, null);
 });
 
-expectedFailure("C82 (R47): refused when the re-read issue shows the task done", () =>
+test("C82 (R47): refused when the re-read issue shows the task done", () =>
   refusedWithoutRun(parallelWorld(), "not-candidate", parallelInput(), (w) => (w.body = PBODY.replace("- [ ] T3", "- [x] T3"))));
 
-expectedFailure("C82 (R47): refused when a predecessor turned incomplete", () =>
+test("C82 (R47): refused when a predecessor turned incomplete", () =>
   refusedWithoutRun(parallelWorld(), "not-candidate", parallelInput(), (w) => (w.body = PBODY.replace("- [x] T1", "- [ ] T1"))));
 
-expectedFailure("C82 (R47): refused when a live session appeared in the task's lane", () =>
+test("C82 (R47): refused when a live session appeared in the task's lane", () =>
   refusedWithoutRun(parallelWorld(), "not-candidate", parallelInput(), (w) => {
     w.sessions.push({ id: LANE, alive: true, epic: EPIC, task: "T3", created: NOW - MIN });
   }));
 
-expectedFailure("C82 (R47): refused on a new 착수 선언 for the task", () =>
+test("C82 (R47): refused on a new 착수 선언 for the task", () =>
   refusedWithoutRun(parallelWorld(), "not-candidate", parallelInput(), (w) => {
     w.comments.push({ author: { login: "nohdol97" }, authorAssociation: "OWNER", createdAt: ago(NOW, MIN), body: "### 착수 선언\n- T3 판정 맡음\n" });
   }));
 
-expectedFailure("C82 (R47): refused when the task line differs from expectedTask", () =>
+test("C82 (R47): refused when the task line differs from expectedTask", () =>
   refusedWithoutRun(parallelWorld(), "task-changed", parallelInput(), (w) => (w.body = PBODY.replace(T3_LINE, "T3 판정 다시 (선행: T1)"))));
 
-expectedFailure("C82 (R47): refused as busy while a parallel run of the same epic is in flight", async () => {
+test("C82 (R47): refused as busy while a parallel run of the same epic is in flight", async () => {
   const world = parallelWorld();
   let open = () => {};
   world.runGate = new Promise((r) => (open = r));
@@ -711,29 +711,29 @@ expectedFailure("C82 (R47): refused as busy while a parallel run of the same epi
   assert.equal(s.ran("run").length, 1, "only the first run ran");
 });
 
-expectedFailure("C82 (R47): refused when the same task was launched within 2 minutes and ls does not show it yet", async () => {
+test("C82 (R47): refused when the same task was launched within 2 minutes and ls does not show it yet", async () => {
   const s = setupControl(parallelWorld());
   assert.equal(parsed(await s.control.parallel(parallelInput())).status, "accepted");
   rejected(await s.control.parallel(parallelInput()), "not-candidate");
   assert.equal(s.ran("run").length, 1);
 });
 
-expectedFailure("C82 (R47): refused when the task became the latest 「다음」's head", () =>
+test("C82 (R47): refused when the task became the latest 「다음」's head", () =>
   refusedWithoutRun(parallelWorld(), "not-candidate", parallelInput(), (w) => (w.next = "T3 판정")));
 
-expectedFailure("C82 (R47): refused when the provider is not in provider ls", () =>
+test("C82 (R47): refused when the provider is not in provider ls", () =>
   refusedWithoutRun(parallelWorld(), "provider-invalid", parallelInput({ provider: "codex" })));
 
-expectedFailure("C82 (R47): refused when the prompt starts with -", () =>
+test("C82 (R47): refused when the prompt starts with -", () =>
   refusedWithoutRun(parallelWorld(), "invalid-input", parallelInput({ prompt: "-x 병렬" })));
 
-expectedFailure("C82 (R47): refused when the prompt is over 8 KiB", () =>
+test("C82 (R47): refused when the prompt is over 8 KiB", () =>
   refusedWithoutRun(parallelWorld(), "invalid-input", parallelInput({ prompt: "가".repeat(2731) })));
 
-expectedFailure("C82 (R47): refused when the prompt is whitespace only", () =>
+test("C82 (R47): refused when the prompt is whitespace only", () =>
   refusedWithoutRun(parallelWorld(), "invalid-input", parallelInput({ prompt: "  \n\t " })));
 
-expectedFailure("C82 (R47): the run re-reads the issue past the GitHub cache", async () => {
+test("C82 (R47): the run re-reads the issue past the GitHub cache", async () => {
   const s = setupControl(parallelWorld());
   await s.service.epic({ repo: REPO, issue: ISSUE });
   const views = () => s.calls.filter((c) => c.args[0] === "issue" && c.args[1] === "view").length;
@@ -742,7 +742,7 @@ expectedFailure("C82 (R47): the run re-reads the issue past the GitHub cache", a
   assert.ok(views() > before, "parallel ran its own gh issue view");
 });
 
-expectedFailure("C83 (R47·R20): an accepted run is the exact paseo run argv with relay-task and no handoff-from, then one detach of the new id", async () => {
+test("C83 (R47·R20): an accepted run is the exact paseo run argv with relay-task and no handoff-from, then one detach of the new id", async () => {
   const { control, argv, root } = setupControl(parallelWorld());
   const out = parsed(await control.parallel(parallelInput()));
   assert.equal(out.status, "accepted");
@@ -768,7 +768,7 @@ function laneWorld() {
 }
 const laneResume = () => resumeInput({ expectedNext: "T3 셋", prompt: `이어서 하자 — #${ISSUE} ${TITLE}. 첫 행동: T3 셋\n${ENVELOPE}` });
 
-expectedFailure("C87 (R47·R14): resume is refused with lane-busy when the 「다음」 head task's lane has a live session, and runs without it", async () => {
+test("C87 (R47·R14): resume is refused with lane-busy when the 「다음」 head task's lane has a live session, and runs without it", async () => {
   const busy = setupControl(laneWorld());
   rejected(await busy.control.resume(laneResume()), "lane-busy");
   assert.equal(busy.ran("run").length, 0);
@@ -784,4 +784,96 @@ test("C87 (R47·R14): lane sessions created after S1·S2 leave the resume previe
   const { control } = setupControl(world);
   const preview = await control.resumePreview({ repo: REPO, issue: ISSUE });
   assert.equal(preview.lastAgentId, LAST);
+});
+
+test("C82 (R47): a task launched within 2 minutes is held-lane in the detail's verdict and the card count too, for its epic only, until 2 minutes pass", async () => {
+  const s = setupControl(parallelWorld());
+  const verdict = async (id: string) => {
+    const detail = await s.service.epic({ repo: REPO, issue: ISSUE });
+    return detail.parallel.state === "fresh" ? detail.parallel.value.find((v) => v.id === id) : undefined;
+  };
+  const card = async () => (await s.service.overview()).cards.find((c) => c.number === ISSUE)?.parallel;
+  assert.deepEqual(await verdict("T3"), { id: "T3", candidate: true, reason: null });
+  assert.equal(await card(), 2);
+  assert.equal(parsed(await s.control.parallel(parallelInput())).status, "accepted");
+  assert.deepEqual(await verdict("T3"), { id: "T3", candidate: false, reason: "held-lane" }, "ls does not show the new session, the memory holds it");
+  assert.equal(await card(), 1);
+  const preview = parallelPreviewOutput.parse(await s.control.parallelPreview({ repo: REPO, issue: ISSUE, task: "T3" }));
+  assert.deepEqual([preview.open, preview.blocked, preview.prompt], [false, "held-lane", ""]);
+  const other = parallelPreviewOutput.parse(await s.control.parallelPreview({ repo: REPO, issue: ISSUE + 1, task: "T3" }));
+  assert.deepEqual([other.open, other.blocked], [true, null], "another epic's T3 is not held");
+  s.world.clock = NOW + 2 * MIN - 1;
+  assert.equal((await verdict("T3"))?.reason, "held-lane");
+  s.world.clock = NOW + 2 * MIN;
+  assert.deepEqual(await verdict("T3"), { id: "T3", candidate: true, reason: null }, "after 2 minutes only ls holds a lane");
+  assert.equal(parsed(await s.control.parallel(parallelInput())).status, "accepted");
+});
+
+test("C87 (R47·R14): resume is refused with lane-busy when the 「다음」 head task was launched in parallel within 2 minutes and ls does not show it yet", async () => {
+  const world = parallelWorld();
+  const s = setupControl(world);
+  assert.equal(parsed(await s.control.parallel(parallelInput())).status, "accepted");
+  world.next = "T3 판정"; // a later log names the lane's task
+  const input = resumeInput({ expectedNext: "T3 판정", prompt: `이어서 하자 — #${ISSUE} ${TITLE}. 첫 행동: T3 판정\n${ENVELOPE}` });
+  rejected(await s.control.resume(input), "lane-busy");
+  assert.equal(s.ran("run").length, 1, "only the parallel run ran");
+  world.clock = NOW + 2 * MIN;
+  assert.equal(parsed(await s.control.resume(input)).status, "accepted", "the same resume after the memory lapses runs");
+});
+
+test("C82 (R47): a later launch keeps the earlier one in the 2-minute memory — T3, T5, then T3 again is refused", async () => {
+  const s = setupControl(parallelWorld());
+  assert.equal(parsed(await s.control.parallel(parallelInput())).status, "accepted");
+  assert.equal(parsed(await s.control.parallel(parallelInput({ task: "T5", expectedTask: T5_LINE, prompt: parallelPrompt(T5_LINE) }))).status, "accepted");
+  rejected(await s.control.parallel(parallelInput()), "not-candidate");
+  assert.equal(s.ran("run").length, 2, "only the T3 and T5 runs ran");
+});
+
+test("C82 (R47): a launch whose age is negative (the clock went back) stays held", async () => {
+  const s = setupControl(parallelWorld());
+  assert.equal(parsed(await s.control.parallel(parallelInput())).status, "accepted");
+  s.world.clock = NOW - 1;
+  const detail = await s.service.epic({ repo: REPO, issue: ISSUE });
+  const v = detail.parallel.state === "fresh" ? detail.parallel.value.find((x) => x.id === "T3") : undefined;
+  assert.equal(v?.reason, "held-lane");
+  rejected(await s.control.parallel(parallelInput()), "not-candidate");
+  assert.equal(s.ran("run").length, 1);
+});
+
+test("C87 (R47·R14): an ended session in the 「다음」 head task's lane does not make resume lane-busy", async () => {
+  const world = laneWorld();
+  world.sessions = world.sessions.map((x) => (x.id === LANE ? { ...x, alive: false } : x));
+  const s = setupControl(world);
+  assert.equal(parsed(await s.control.resume(laneResume())).status, "accepted", "the ended lane session stays in ls but holds nothing");
+});
+
+test("C81 (R47): unreadable Paseo, PR list or issue close the preview as paseo-unknown or github-unknown, and the run fails without paseo run", async () => {
+  const cases: [string, (w: ControlWorld) => void, string][] = [
+    ["paseo ls", (w) => override(w, (a) => a[0] === "ls", { exitCode: 1 }), "paseo-unknown"],
+    ["gh pr list", (w) => {
+      const route = w.route;
+      w.route = (command, args) => (command === "gh" && args[0] === "pr" ? { exitCode: 1 } : route(command, args));
+    }, "github-unknown"],
+    ["gh issue view", (w) => {
+      const route = w.route;
+      w.route = (command, args) => (command === "gh" && args[1] === "view" ? { exitCode: 1 } : route(command, args));
+    }, "github-unknown"],
+  ];
+  for (const [name, fail, blocked] of cases) {
+    const world = parallelWorld();
+    fail(world);
+    const s = setupControl(world);
+    const preview = parallelPreviewOutput.parse(await s.control.parallelPreview({ repo: REPO, issue: ISSUE, task: "T3" }));
+    assert.deepEqual([preview.open, preview.blocked, preview.prompt], [false, blocked, ""], name);
+    assert.equal(parsed(await s.control.parallel(parallelInput())).status, "failed", name);
+    assert.equal(s.ran("run").length, 0, name);
+  }
+});
+
+test("C81 (R47): a task without a verdict (done or absent) closes the preview as not-candidate", async () => {
+  const s = setupControl(parallelWorld());
+  for (const task of ["T1", "T9"]) {
+    const preview = parallelPreviewOutput.parse(await s.control.parallelPreview({ repo: REPO, issue: ISSUE, task }));
+    assert.deepEqual([preview.open, preview.blocked, preview.prompt, preview.expectedTask], [false, "not-candidate", "", task === "T1" ? "T1 스펙" : null], task);
+  }
 });

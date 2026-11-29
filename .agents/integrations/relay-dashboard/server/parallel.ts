@@ -1,5 +1,8 @@
 import { parallelReasons, type ParallelReason } from "../shared/contracts";
-import { TASK_ID, TRUSTED_ASSOCIATIONS, parseComments, type GhComment, type TaskItem } from "./model";
+import {
+  TASK_ID, TRUSTED_ASSOCIATIONS, filterEpics, linkPrs, parseChecklist, parseComments,
+  type ChainNode, type GhComment, type GhIssue, type GhPr, type Read, type TaskItem,
+} from "./model";
 
 // Parallel-candidate verdict (spec R45, 「병렬 가능 판정」, D72–D75).
 
@@ -61,6 +64,15 @@ function declaredTasks(comments: GhComment[], now: number): Set<string> {
   return ids;
 }
 
+/**
+ * The task ID at the head of the latest 「다음」 (row 5; R47's boundary with resume). The head may be bold over more
+ * than the ID (`**T0 테스트 골격(…)** — …`, #43), which TASK_ID's paired `**` misses.
+ */
+export function nextHeadTask(latestNext: string | null): string | null {
+  const next = latestNext?.trim() ?? "";
+  return (TASK_ID.exec(next) ?? TASK_ID.exec(next.replace(/^\*\*/, "")))?.[2] ?? null;
+}
+
 /** Each open task with an ID: the first matching row of the 「병렬 가능 판정」 table, or a candidate. */
 export function parallelCandidates(input: {
   body: string;
@@ -89,9 +101,7 @@ export function parallelCandidates(input: {
   } else if (!t0 && !testsFirstLine(input.body)?.startsWith("해당 없음")) scaffold = new Set();
 
   // Row 5: the latest 「다음」 head always; the first open task while main lives or without any trusted log.
-  // The head may be bold over more than the ID (`**T0 테스트 골격(…)** — …`, #43), which TASK_ID's paired `**` misses.
-  const next = input.latestNext?.trim() ?? "";
-  const nextHead = (TASK_ID.exec(next) ?? TASK_ID.exec(next.replace(/^\*\*/, "")))?.[2] ?? null;
+  const nextHead = nextHeadTask(input.latestNext);
   const firstOpen = tasks.find((t) => !t.done);
   const firstHeld = input.mainAlive || parseComments(input.comments).logs.length === 0;
   const declared = declaredTasks(input.comments, input.now);
@@ -112,4 +122,45 @@ export function parallelCandidates(input: {
     const reason = reasonOf(t as TaskItem & { id: string });
     return [{ id: t.id, candidate: reason === null, reason }];
   });
+}
+
+/**
+ * R45 over one cycle's reads (R46): the epic detail (server/service.ts) and the parallel preview and run
+ * (server/control.ts) share it. A closed issue has no candidates; unreadable Paseo or PR list leaves it unknown.
+ * `launched` are this process's lane launches still held (R47's 2 minutes) — row 4 holds them as live lanes.
+ */
+export function epicVerdict(i: {
+  repo: string;
+  issue: number;
+  view: Extract<Read<GhIssue>, { ok: true }>;
+  trusted: string[];
+  now: number;
+  lanes: Read<{ main: ChainNode[]; lanes: { task: string; nodes: ChainNode[] }[] }>;
+  prs: Read<GhPr[]>;
+  list: Read<GhIssue[]>;
+  launched: readonly string[];
+}): Read<Verdict[]> {
+  const { view, lanes, prs } = i;
+  if (view.value.state !== "OPEN") return { ...view, value: [] };
+  if (!lanes.ok) return lanes;
+  if (!prs.ok) return prs;
+  const { body, comments } = view.value;
+  const { tasks } = parseChecklist(body);
+  const links = linkPrs(i.repo, i.issue, tasks.flatMap((t) => (t.id ? [t.id] : [])), prs.value, i.trusted);
+  // Other epics come from the trusted issue list only; missing → pending (R46).
+  const otherEpics = new Map((i.list.ok ? filterEpics(i.list.value, i.trusted, i.now) : []).map((e) => [e.number, parseChecklist(e.body).tasks]));
+  return {
+    ok: true, source: "github", checkedAt: Math.min(view.checkedAt, prs.checkedAt),
+    value: parallelCandidates({
+      body, tasks, comments, now: i.now,
+      mainAlive: lanes.value.main.at(-1)?.alive ?? false,
+      latestNext: parseComments(comments).latestNext,
+      lanes: [
+        ...lanes.value.lanes.map((l) => ({ task: l.task, alive: l.nodes.some((n) => n.alive) })),
+        ...i.launched.map((task) => ({ task, alive: true })),
+      ],
+      openPrTasks: links.filter((l) => l.state === "OPEN").flatMap((l) => l.taskIds),
+      otherEpics,
+    }),
+  };
 }
