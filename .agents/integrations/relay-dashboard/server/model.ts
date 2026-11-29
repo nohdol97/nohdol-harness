@@ -152,7 +152,8 @@ export function parseComments(comments: GhComment[]): CommentDigest {
     logs,
     untrusted: newestFirst(untrusted),
     outOfFormat: newestFirst(outOfFormat),
-    latestNext: logs.find((l) => l.next !== null)?.next ?? null,
+    // R6/R14: the newest trusted log decides; when it names no 「다음」 the resume prompt stays blank.
+    latestNext: logs[0]?.next ?? null,
   };
 }
 

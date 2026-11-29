@@ -34,6 +34,8 @@ export type ExecOutcome =
 export type Executor = (command: ReadCommand, tools: Tools) => Promise<ExecOutcome>;
 
 const ISSUE_FIELDS = "number,title,state,author,body,comments,closedAt,updatedAt,url";
+/** `gh pr list` returns at most this many; a full page may hide older PRs. */
+export const PR_LIMIT = 100;
 const PR_FIELDS = "number,title,state,author,body,url,closingIssuesReferences";
 
 class Refused extends Error {}
@@ -67,7 +69,7 @@ export function readArgv(cmd: ReadCommand, tools: Tools): { command: string; arg
     case "gh-issue-view":
       return { command: "gh", args: ["issue", "view", issue(cmd.issue), "-R", repo(cmd.repo), "--json", ISSUE_FIELDS] };
     case "gh-pr-list":
-      return { command: "gh", args: ["pr", "list", "-R", repo(cmd.repo), "--state", "all", "--limit", "100", "--json", PR_FIELDS] };
+      return { command: "gh", args: ["pr", "list", "-R", repo(cmd.repo), "--state", "all", "--limit", String(PR_LIMIT), "--json", PR_FIELDS] };
     case "gh-repo-owner":
       return { command: "gh", args: ["repo", "view", repo(cmd.repo), "--json", "owner"] };
     case "paseo-ls":

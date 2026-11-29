@@ -52,8 +52,8 @@ Claude Design 목업(홈·에픽 상세 4상태·승인 대기함·체인 시각
 
 - R6: 전체 현황은 `repositories`의 `epic` 라벨 이슈 중 작성자 `author.login`이 그 저장소의 `trustedLogins`에 들고 열려 있거나 7일 안에 닫힌 것을 보여 준다. 정렬은 내 응답 필요 → 진행 중 → 멈춤 → 완료다. 카드는 태스크 완료 수/전체, 체인 상태, 현재 세션(제공자·컨텍스트), 최신 진행 로그의 「다음」, 신선도를 보여 준다.
 - R7: 에픽 상세는 ① 이슈 본문 `## 태스크` 체크리스트 ② 태스크별 PR ③ 진행 로그 ④ 세션 체인(안 A) ⑤ 살아 있는 세션의 컨텍스트 게이지(100k 교대선)와 끝난 세션의 마지막 측정값 ⑥ 제어 버튼을 보여 준다.
-  - 체크리스트 줄은 `- [ ]`/`- [x]` 뒤 텍스트다. 앞머리가 태스크 ID 형태(`T4`, `C5`처럼 영문 대문자 + 숫자, `**` 강조 허용)면 ID로 쓰고, 아니면 ID 없이 순번으로 표시한다. ID가 없어도 「형식 밖」이 아니다.
-  - PR은 `closingIssuesReferences`에 그 이슈가 있거나 본문에 같은 저장소의 `Closes|Fixes|Resolves #<n>`이 있거나 제목에 그 에픽의 태스크 ID가 있는 PR이다. 연결된 PR이 없으면(루트 하네스처럼 `main`에 직접 커밋하는 저장소 포함) 「연결된 PR 없음」으로 표시하고 오류로 보지 않는다.
+  - 체크리스트 줄은 `- [ ]`/`- [x]` 뒤 텍스트다. 앞머리가 태스크 ID 형태(`T4`, `C5`처럼 영문 대문자 + 숫자, 뒤에 소문자 한 글자 허용 — `T8a`, `**` 강조 허용)면 ID로 쓰고, 아니면 ID 없이 순번으로 표시한다. ID가 없어도 「형식 밖」이 아니다.
+  - PR은 `closingIssuesReferences`에 그 이슈가 있거나 본문에 같은 저장소의 `Closes|Fixes|Resolves #<n>`이 있거나 제목에 그 에픽의 태스크 ID가 있는 PR이다. 연결된 PR이 없으면(루트 하네스처럼 `main`에 직접 커밋하는 저장소 포함) 「연결된 PR 없음」으로 표시하고 오류로 보지 않는다. 단 `gh pr list` 결과가 조회 상한(100건)만큼 차면 오래된 PR이 잘렸을 수 있으므로, 연결된 PR이 없는 태스크는 「확인 안 됨 — 목록 잘림」으로 표시한다.
   - 진행 로그는 `### 진행 로그 (YYYY-MM-DD)`로 시작하고 작성자 `authorAssociation`이 `OWNER`·`MEMBER`·`COLLABORATOR`(신뢰 작성자)인 코멘트다. 신뢰 작성자가 아닌 코멘트는 형식이 맞아도 진행 로그로 세지 않고 「신뢰 안 됨」으로 원문 텍스트만 보여 준다. PR은 `author.login`이 `trustedLogins`에 든 것만 연결한다(이슈·PR의 `--json`에는 `authorAssociation`이 없고 코멘트에만 있다 — gh 2.86 실측).
   - 형식에 맞지 않는 줄·코멘트는 버리지 않고 「형식 밖」으로 원문 텍스트를 보여 준다.
 - R8: 체인 상태는 설계 개요의 판정 규칙 하나로 도출하며, 홈 카드·체인 노드·상세 헤더가 같은 값을 쓴다. 세션의 생사는 Paseo `status`가 아니라 「끝남 증거」로 정한다 — `closed`이거나 보관(`Archived`)된 세션만 끝난 것이고, 그 밖의 상태(`idle`·`running`·그 외)는 모두 살아 있는 것이다. 종료 사유는 `완료`·`후속 세션으로 교대`·`현재 태스크 뒤 멈춤`·`사용자 중지`·`원인 확인 안 됨` 중 하나다.
@@ -220,7 +220,7 @@ stateDiagram-v2
 
 후속이 있는 세션 노드의 사유는 `후속 세션으로 교대`다. 화면은 Paseo `status` 원문(`idle`·`running`·`closed`)을 보조 정보로만 함께 보여 준다.
 
-체인은 `paseo ls -a -g --json`에서 같은 `relay-epic` 라벨을 가진 에이전트를 `handoff-from`으로 이어 만든다. 생성·종료 시각은 `paseo inspect`의 `CreatedAt`·`UpdatedAt`을 쓴다(`ls`의 `created`는 「29 minutes ago」처럼 사람용 문자열이라 순서 판정에 쓰지 않는다).
+체인은 `paseo ls -a -g --json`에서 같은 `relay-epic` 라벨을 가진 에이전트를 `handoff-from`으로 이어 만든다. 생성·종료 시각은 `paseo inspect`의 `CreatedAt`·`UpdatedAt`을 쓴다(`ls`의 `created`는 「29 minutes ago」처럼 사람용 문자열이라 순서 판정에 쓰지 않는다). 체인 구성원 중 하나라도 `inspect`를 읽지 못하면 체인·체인 상태는 Paseo `확인 안 됨`이고 GitHub 영역은 그대로 보여 준다.
 
 ### 대기 기록 스키마 (v1)
 
@@ -231,7 +231,7 @@ stateDiagram-v2
 | `kind` | `confirm` \| `question` | |
 | `agentId` | Paseo 에이전트 id | `PASEO_AGENT_ID`에서 도우미가 채운다 |
 | `epic` | `{"repo":"owner/name","issue":정수}` 또는 `null` | `issue`는 양의 정수 |
-| `task` | 태스크 ID(`[A-Z]+[0-9]+`) 또는 `null` | |
+| `task` | 태스크 ID(`[A-Z]+[0-9]+[a-z]?`, 예: `T4`·`T8a`) 또는 `null` | |
 | `createdAt` | ISO 8601 | |
 | `what` / `why` | 300자 / 1,000자 이하 | `what`은 비면 안 됨 |
 | `impact` | 문자열 1~20개, 각 200자 이하 | `confirm`만 |
@@ -416,3 +416,4 @@ stateDiagram-v2
 | 2026-11-29 | 독립 리뷰 반영 — 생사 판정을 끝남 증거로, 진행 로그 작성자 신뢰 필터·봉투, `run` 위치 인자, 지문 16자·`check` 범위, 멈춤 판정 실패 방향 전부 정의, R5·R18 기준 추가, 사용자 결정 D0, 승인·중지 시퀀스 다이어그램, T9 설치 연동(R27, C39~C42) | 이 스펙 | 리뷰 BLOCK(필수 7건·권고 12건), 사용자 결정 2026-11-29 |
 | 2026-11-29 | R12에 구현이 정한 세부 계약 추가 — `PASEO_HOME`, UUID 형식 검사와 실패 사유, 레코드 형태 불일치, 사용법 오류 64 | 이 스펙 R12 | T4 독립 리뷰 권고(S1) |
 | 2026-11-29 | T5 구현이 정한 세부 계약 추가 — 읽기 RPC `relay.overview`·`relay.epic`·`relay.approvals`(`shared/contracts.ts`), 값마다 `{state: fresh\|stale\|unknown, source: github\|paseo\|harness\|context, checkedAt}`(unknown은 값 없이 `reason`·`detail`), 미확인 사유에 「신뢰 안 됨」(신뢰 목록 밖 작성자의 에픽 상세) 추가, 체인 상태에 「세션 없음」(라벨 붙은 세션이 하나도 없음, 정렬은 멈춤 묶음) 추가, 판정 규칙이 읽지 못한 표지·대기 기록에 닿으면 `확인 안 됨`(원본 harness), 태스크 ID는 `T8a`처럼 소문자 한 글자 접미를 허용(#43 실제 형태), 진행 로그 머리말 뒤 덧붙임(`— A-1 완료`)·굵은 항목 이름(`**완료**:`) 허용과 완료·다음·막힘 밖 글머리는 `extra`로 원문 보존, 체인 노드의 이전·다음 세션은 같은 `relay-epic` 라벨 안에서만 잇기, 대기 기록 형식 오류는 버리고 건수(`malformed`)만 표시, 설정은 SDK `registerSettings`(id `relay`, scope `host`), 로그인 비교는 대소문자 무시, `gh issue list`·`gh pr list`는 최근 100건 | 이 스펙 R4·R7·R8·R9 | T5 구현(C9·C13~C18·C31~C34) — 스펙에 없던 값 형태를 T6·T7이 그대로 쓰도록 고정 |
+| 2026-11-29 | T5 독립 리뷰 반영 — 태스크 ID에 소문자 한 글자 접미(`T8a`)를 체크리스트·대기 기록 스키마(도우미·플러그인 양쪽) 모두에 허용, `gh pr list`가 상한 100건만큼 차면 연결 없는 태스크를 「확인 안 됨 — 목록 잘림」으로(`prs.unlinked`), 체인 구성원 `inspect` 실패는 Paseo `확인 안 됨`, 최신 「다음」은 가장 최신 신뢰 진행 로그의 것만(없으면 빈칸 — R6·R14 그대로) | 이 스펙 R7·대기 기록 스키마·체인 구성 | T5 독립 리뷰 BLOCK(F2·S2~S4) |

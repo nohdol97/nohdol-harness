@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { AGENT_ID, REPO } from "../shared/patterns";
+import { AGENT_ID, REPO, TASK } from "../shared/patterns";
 import type { ExecOutcome } from "./executor";
 import { redactPrivate, type GhIssue, type GhPr, type InspectInfo, type LsAgent, type Marker, type Read, type Source } from "./model";
 
@@ -129,7 +129,7 @@ const common = {
   agentId: z.string().regex(AGENT_ID),
   createdAt: offsetTime,
   epic: z.strictObject({ repo: z.string().regex(REPO), issue: z.number().int().positive() }).nullable(),
-  task: z.string().regex(/^[A-Z]+[0-9]+$/).nullable(),
+  task: z.string().regex(TASK).nullable(),
   what: filled(300),
   why: z.string().max(1000).transform(redactPrivate),
 };

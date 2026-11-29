@@ -97,6 +97,11 @@ class RelayPending(unittest.TestCase):
         # Only the record itself was written, and only under the temp root's _workspace/relay/.
         self.assertEqual(self.files(), before + [f"harness/_workspace/relay/pending/{ME}/{rid}.json"])
 
+    def test_add_accepts_task_id_with_one_lowercase_suffix(self):
+        # #43 lists T8a/T8b; the dashboard's checklist parser and this schema use the same task-ID form.
+        rid, _ = self.add(confirm_record(task="T8a"))
+        self.assertEqual(json.loads((self.pending / ME / f"{rid}.json").read_bytes())["task"], "T8a")
+
     def test_add_reads_record_from_file_argument(self):
         src = self.cwd / "rec.json"
         src.write_text(json.dumps(question_record()), encoding="utf-8")
@@ -168,6 +173,8 @@ class RelayPending(unittest.TestCase):
             "naive impactCheckedAt": confirm_record(impactCheckedAt="2026-11-29T10:00:00"),
             "helper-owned field supplied": confirm_record(id="0123456789ab"),
             "unknown kind": confirm_record(kind="notice"),
+            "task with two suffix letters": confirm_record(task="T8ab"),
+            "lowercase task": confirm_record(task="t8"),
             "not json": "{not json",
             "not an object": "[]",
         }

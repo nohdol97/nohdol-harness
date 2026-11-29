@@ -2,7 +2,7 @@ import type { z } from "zod";
 import type { ApprovalsOutput, EpicOutput, OverviewOutput, epicInput } from "../shared/contracts";
 import { validateConfig, type Check, type Config } from "./config";
 import { epicLabel } from "./epic-label";
-import type { Executor, ReadCommand, Tools } from "./executor";
+import { PR_LIMIT, type Executor, type ReadCommand, type Tools } from "./executor";
 import {
   buildChain,
   chainMembers,
@@ -248,7 +248,14 @@ export function createService({ exec, readSettings, pluginDir, now = Date.now }:
           logs: digest.logs, untrusted: digest.untrusted, outOfFormat: digest.outOfFormat, latestNext: digest.latestNext,
         },
       }, at),
-      prs: present(prs.ok ? { ...prs, value: { links: linkPrs(repo, issue, taskIds, prs.value, trusted.value) } } : prs, at),
+      prs: present(prs.ok ? {
+        ...prs,
+        value: {
+          links: linkPrs(repo, issue, taskIds, prs.value, trusted.value),
+          // A full page may have cut older PRs off, so a task without a link is not known to have none (R7).
+          unlinked: prs.value.length >= PR_LIMIT ? "확인 안 됨 — 목록 잘림" as const : "연결된 PR 없음" as const,
+        },
+      } : prs, at),
       chain: present(await r.nodesWithContext(nodes, chainState.ok ? chainState.value : null, at), at),
       state: present(chainState, at),
       pause: present(nodes.ok ? marker : nodes, at),

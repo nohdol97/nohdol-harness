@@ -84,6 +84,15 @@ test("C13: progress log fields — bold labels, continuation lines, extra bullet
   assert.deepEqual(digest.outOfFormat.map((c) => c.text), ["그냥 코멘트"]);
 });
 
+test("F2: the latest 「다음」 is the newest trusted log's, blank when that log has none", () => {
+  const digest = parseComments([
+    comment("### 진행 로그 (2026-11-01)\n- 다음: T3 착수", "2026-11-01T00:00:00Z"),
+    comment("### 진행 로그 (2026-11-05)\n- 완료: T3·T4 전부", "2026-11-05T00:00:00Z"),
+  ]);
+  assert.equal(digest.latestNext, null);
+  assert.deepEqual(digest.logs.map((l) => l.next), [null, "T3 착수"]);
+});
+
 test("C31: untrusted 진행 로그 is only 「신뢰 안 됨」 and an older trusted log stays the latest 다음", () => {
   const digest = parseComments([
     comment("### 진행 로그 (2026-11-01)\n- 다음: 믿을 수 있는 다음", "2026-11-01T00:00:00Z", "MEMBER"),

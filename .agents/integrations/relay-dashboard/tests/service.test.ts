@@ -27,6 +27,7 @@ class World {
   owner: Record<string, string> = { [REPO]: "nohdol97", [REPO2]: "nohdol97" };
   sessions: Session[] = [];
   failing = new Set<string>();
+  failingInspect = new Set<string>();
   tokens = 107_856;
   contextReply: ((agent: string) => Reply) | null = null;
 
@@ -49,7 +50,7 @@ class World {
       }));
       if (args[0] === "inspect") {
         const s = this.sessions.find((x) => x.id === args[1]);
-        if (!s) return { exitCode: 1 };
+        if (!s || this.failingInspect.has(s.id)) return { exitCode: 1 };
         const base = s.alive ? ALIVE : ARCHIVED;
         return { ...base, Id: s.id, Name: s.name ?? "세션", CreatedAt: new Date(s.created).toISOString(), UpdatedAt: new Date(s.created + MIN).toISOString() };
       }
@@ -336,6 +337,7 @@ test("C14·C15·C13: epic detail from the real #43 shapes — chain, pause marke
   assert.equal(out.epic.value.total, 10);
   assert.match(out.epic.value.latestNext!, /^T5/);
   assert.ok(out.prs.state === "fresh" && out.prs.value.links.length === 0, "연결된 PR 없음 is an empty list, not an error");
+  assert.equal(out.prs.value.unlinked, "연결된 PR 없음");
   assert.ok(out.chain.state === "fresh");
   assert.deepEqual(out.chain.value.nodes.map((n) => [n.agentId, n.reason, n.alive]), [
     [id(1), "후속 세션으로 교대", false], [id(2), null, true],
@@ -407,16 +409,25 @@ test("C18: <private> text never reaches a client response; unclosed hides to the
     }],
   })];
   world.sessions = [{ id: id(1), epic: `${REPO}#1`, alive: true, created: NOW, name: "이름 <private>NAMESECRET" }];
-  pendingRecord(root, id(1), "confirm", ago(NOW, MIN), { what: "할 일 <private>RECSECRET</private>", impact: ["영향 <private>IMPACTSECRET"] });
+  pendingRecord(root, id(1), "confirm", ago(NOW, MIN), {
+    what: "할 일 <private>RECSECRET</private>", impact: ["영향 <private>IMPACTSECRET"],
+    why: "이유 <private>WHYSECRET</private>", undo: "되돌림 <private>UNDOSECRET</private>", confirmWord: "<private>WORDSECRET</private>",
+  });
+  pendingRecord(root, id(1), "question", ago(NOW, 2 * MIN), { options: [{ id: "a", label: "선택 <private>LABELSECRET</private>", suggested: false }] });
+  world.prs[REPO] = [{
+    number: 7, title: "feat: T1 <private>PRSECRET</private>", state: "OPEN", url: "u", body: "", author: { login: "nohdol97" }, closingIssuesReferences: [],
+  }];
   const { service } = setup({ harnessRoot: root, repositories: [REPO] }, world);
   const text = JSON.stringify([await service.overview(), await service.epic({ repo: REPO, issue: 1 }), await service.approvals()]);
-  for (const secret of ["TITLESECRET", "TASKSECRET", "HIDDENTASK", "OPENSECRET", "LOGSECRET", "NAMESECRET", "RECSECRET", "IMPACTSECRET", "private>"]) {
+  for (const secret of ["TITLESECRET", "TASKSECRET", "HIDDENTASK", "OPENSECRET", "LOGSECRET", "NAMESECRET", "RECSECRET", "IMPACTSECRET",
+    "WHYSECRET", "UNDOSECRET", "WORDSECRET", "LABELSECRET", "PRSECRET", "private>"]) {
     assert.equal(text.includes(secret), false, secret);
   }
   assert.match(text, /비공개 1줄 숨김/);
   const detail = epicRpc.output.parse(await service.epic({ repo: REPO, issue: 1 }));
   assert.ok(detail.epic.state === "fresh");
   assert.deepEqual(detail.epic.value.tasks.map((t) => t.id), ["T1", "T2"]);
+  assert.ok(detail.prs.state === "fresh" && detail.prs.value.links[0].title === "feat: T1 「비공개 1줄 숨김」", "the PR is linked and shown, redacted");
   assert.equal(detail.epic.value.latestNext, null);
 });
 
@@ -444,4 +455,97 @@ test("R21: RPC inputs are strict and validated", () => {
   assert.throws(() => epicRpc.input.parse({ repo: REPO, issue: 0 }));
   assert.deepEqual(epicRpc.input.parse({ repo: REPO, issue: 43 }), { repo: REPO, issue: 43 });
   assert.throws(() => overviewRpc.input.parse({ any: 1 }));
+});
+
+test("F1·C16: an unreadable pause marker or pending directory makes pause/state unknown, never 「no marker」", async () => {
+  const build = () => {
+    const root = harnessRoot();
+    const world = new World();
+    world.issues[REPO] = [epicIssue(1)];
+    world.sessions = [{ id: id(1), epic: `${REPO}#1`, alive: true, created: NOW - DAY }];
+    return { root, world, pauseDir: join(root, "_workspace/relay/pause"), file: join(root, "_workspace/relay/pause", `${id(1)}.json`) };
+  };
+  const detail = async (root: string, world: World) =>
+    epicRpc.output.parse(await setup({ harnessRoot: root, repositories: [REPO] }, world).service.epic({ repo: REPO, issue: 1 }));
+  const unknownHarness = (s: any) => s.state === "unknown" && s.source === "harness" && s.reason === "확인 안 됨";
+  {
+    const { root, world, file } = build();
+    marker(root, id(1), "stop");
+    chmodSync(file, 0o000);
+    try {
+      const out = await detail(root, world);
+      assert.ok(unknownHarness(out.pause) && unknownHarness(out.state), "marker file unreadable");
+    } finally {
+      chmodSync(file, 0o644);
+    }
+  }
+  {
+    const { root, world, pauseDir } = build();
+    mkdirSync(pauseDir, { recursive: true });
+    chmodSync(pauseDir, 0o300); // lookups work (no marker: ENOENT) but the directory cannot be listed
+    try {
+      const out = await detail(root, world);
+      assert.ok(unknownHarness(out.pause) && unknownHarness(out.state), "pause directory unlistable");
+    } finally {
+      chmodSync(pauseDir, 0o755);
+    }
+  }
+  {
+    const { root, world, file } = build();
+    mkdirSync(join(root, "_workspace/relay/pause"), { recursive: true });
+    writeFileSync(file, "{broken");
+    const out = await detail(root, world);
+    assert.ok(unknownHarness(out.pause) && unknownHarness(out.state), "marker JSON broken");
+  }
+  {
+    const { root, world } = build();
+    pendingRecord(root, id(2), "question", ago(NOW, MIN));
+    const dir = join(root, "_workspace/relay/pending");
+    chmodSync(dir, 0o000);
+    try {
+      const out = await detail(root, world);
+      assert.ok(out.pause.state === "fresh" && out.pause.value === null);
+      assert.ok(unknownHarness(out.state), "pending directory unreadable while the last session is alive");
+    } finally {
+      chmodSync(dir, 0o755);
+    }
+  }
+});
+
+test("S2·C17: a chain member whose inspect fails makes only the Paseo areas unknown", async () => {
+  const world = new World();
+  world.issues[REPO] = [epicIssue(1)];
+  world.sessions = [
+    { id: id(1), epic: `${REPO}#1`, alive: false, created: NOW - 2 * DAY },
+    { id: id(2), epic: `${REPO}#1`, from: id(1), alive: true, created: NOW - DAY },
+  ];
+  world.failingInspect.add(id(1));
+  const { service } = setup({ harnessRoot: harnessRoot(), repositories: [REPO] }, world);
+  const out = epicRpc.output.parse(await service.epic({ repo: REPO, issue: 1 }));
+  for (const area of [out.chain, out.state, out.pause]) assert.ok(area.state === "unknown" && area.source === "paseo" && area.reason === "확인 안 됨");
+  assert.equal(out.epic.state, "fresh");
+  const card = overviewRpc.output.parse(await service.overview()).cards[0];
+  assert.ok(card.state.state === "unknown" && card.session.state === "unknown" && card.title === "에픽 1");
+});
+
+test("S4: a PR list as long as the query limit may be cut, so unlinked tasks are 확인 안 됨, not 「연결된 PR 없음」", async () => {
+  const pr = (n: number) => ({ number: n, title: `chore ${n}`, state: "MERGED", url: "u", body: "", author: { login: "nohdol97" }, closingIssuesReferences: [] });
+  for (const [count, expected] of [[100, "확인 안 됨 — 목록 잘림"], [99, "연결된 PR 없음"]] as const) {
+    const world = new World();
+    world.issues[REPO] = [epicIssue(1)];
+    world.prs[REPO] = Array.from({ length: count }, (_, i) => pr(i + 1));
+    const out = epicRpc.output.parse(await setup({ harnessRoot: harnessRoot(), repositories: [REPO] }, world).service.epic({ repo: REPO, issue: 1 }));
+    assert.ok(out.prs.state === "fresh" && out.prs.value.unlinked === expected, String(count));
+  }
+});
+
+test("S3: a pending record for a T8a-style task is shown, not counted malformed", async () => {
+  const root = harnessRoot();
+  const world = new World();
+  world.sessions = [{ id: id(1), alive: true, created: NOW }];
+  pendingRecord(root, id(1), "confirm", ago(NOW, MIN), { task: "T8a" });
+  pendingRecord(root, id(1), "confirm", ago(NOW, 2 * MIN), { task: "T8ab" });
+  const inbox = approvalsRpc.output.parse(await setup({ harnessRoot: root }, world).service.approvals()).inbox;
+  assert.ok(inbox.state === "fresh");
+  assert.deepEqual([inbox.value.confirm.map((r) => r.task), inbox.value.malformed], [["T8a"], 1]);
 });
