@@ -1,5 +1,3 @@
-import { NotImplementedError } from "../shared/not-implemented";
-
 // Pure state model (spec R6–R9, R22): GitHub text, Paseo agents and harness records in, screen values out.
 
 export const STALE_AFTER_MS = 10 * 60_000;
@@ -51,7 +49,7 @@ export interface Checklist {
 
 const CHECK_LINE = /^\s*[-*] \[([ xX])\]\s+(.*)$/;
 // A task ID like T4 or C5, optionally bold; T8a-style suffixes appear in real epics (#43).
-const TASK_ID = /^(\*\*)?([A-Z]+[0-9]+[a-z]?)\1(?=$|[\s:.,)—–-])\s*/;
+export const TASK_ID = /^(\*\*)?([A-Z]+[0-9]+[a-z]?)\1(?=$|[\s:.,)—–-])\s*/;
 
 export function parseChecklist(body: string): Checklist {
   const tasks: TaskItem[] = [];
@@ -297,13 +295,32 @@ export function buildChain(agents: LsAgent[], label: string, inspects: Map<strin
   return nodes;
 }
 
-/** The main chain and the parallel lanes (spec R44, D71): a member's lane is its `handoff-from` root's `relay-task`. #46 T0 stub — T3 implements it. */
+/** The main chain and the parallel lanes (spec R44, D71): a member's lane is its `handoff-from` root's `relay-task`. */
 export function buildLanes(
   agents: LsAgent[],
   label: string,
   inspects: Map<string, InspectInfo>,
 ): { main: ChainNode[]; lanes: { task: string; nodes: ChainNode[] }[] } {
-  throw new NotImplementedError("C79");
+  const members = chainMembers(agents, label);
+  const byId = new Map(members.map((m) => [m.id, m]));
+  const rootOf = (start: LsAgent) => {
+    const seen = new Set<string>();
+    for (let at = start; ; ) {
+      seen.add(at.id);
+      const parent = byId.get(at.labels["handoff-from"]);
+      if (!parent) return at;
+      if (seen.has(parent.id)) return start;
+      at = parent;
+    }
+  };
+  const groups = new Map<string | null, LsAgent[]>([[null, []]]);
+  for (const m of members) {
+    const task = rootOf(m).labels["relay-task"] ?? null;
+    groups.set(task, [...(groups.get(task) ?? []), m]);
+  }
+  const lanes = [...groups].flatMap(([task, group]) => (task === null ? [] : [{ task, nodes: buildChain(group, label, inspects) }]));
+  lanes.sort((a, b) => Date.parse(a.nodes[0].createdAt) - Date.parse(b.nodes[0].createdAt) || a.task.localeCompare(b.task));
+  return { main: buildChain(groups.get(null)!, label, inspects), lanes };
 }
 
 export type ChainState =

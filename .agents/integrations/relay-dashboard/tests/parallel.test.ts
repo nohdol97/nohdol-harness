@@ -1,16 +1,17 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { test } from "node:test";
 import { epicLabel } from "../server/epic-label";
 import { buildLanes, parseChecklist, type GhComment, type InspectInfo, type LsAgent, type TaskItem } from "../server/model";
 import { DECLARATION_HOLD_MS, PARALLEL_REASONS, parallelCandidates, parseDeps } from "../server/parallel";
 import { epicRpc, overviewRpc } from "../shared/contracts";
 import { ControlWorld, EPIC, ISSUE, LAST, NOW as CNOW, PREV, REPO as CREPO, setupControl } from "./control-world";
-import { HERE, MIN, expectedFailure } from "./helpers";
+import { HERE, MIN } from "./helpers";
 import { NOW, OWNER_LOGIN, REPO, ServiceWorld, epicIssue, flush, progressLog, setupService, sid } from "./service-world";
 
 // #46 T0 scaffold (ADR 067): C77–C80 — the parallel-candidate verdict (R45, 「병렬 가능 판정」), lanes (R44) and
-// the verdict in the read responses (R43·R46). Each test is an expected failure until #46 T3 lands.
+// the verdict in the read responses (R43·R46). #46 T3 landed them.
 
 const iso = (ms: number) => new Date(ms).toISOString();
 const H = 60 * MIN;
@@ -20,7 +21,7 @@ const H = 60 * MIN;
 interface Line { epic: number; task: string; line: string; deps: { epic: number | null; task: string }[] }
 const LINES = (JSON.parse(readFileSync(join(HERE, "fixtures", "parallel-tasks.json"), "utf8")).data.lines) as Line[];
 
-expectedFailure("C77 (R45): parseDeps reads every real task line of epics #45 and #46 into its expected 선행 list, and fails on a fragment outside the grammar", () => {
+test("C77 (R45): parseDeps reads every real task line of epics #45 and #46 into its expected 선행 list, and fails on a fragment outside the grammar", () => {
   assert.equal(LINES.length, 15, "fixture: 8 task lines of #45 and 7 of #46");
   for (const l of LINES) {
     const [task] = parseChecklist(`## 태스크\n${l.line}\n`).tasks;
@@ -31,6 +32,12 @@ expectedFailure("C77 (R45): parseDeps reads every real task line of epics #45 an
   assert.deepEqual(byTask(46, "T0"), [{ epic: null, task: "T1" }, { epic: 45, task: "T0" }]);
   assert.deepEqual(byTask(46, "T5"), [{ epic: null, task: "T2" }, { epic: null, task: "T4" }, { epic: 45, task: "T4" }, { epic: 45, task: "T5" }]);
   assert.deepEqual(byTask(46, "T1"), []);
+  // The work-tracker template puts 선행 after the criteria inside the same parentheses.
+  assert.deepEqual(parseDeps("판정 (C2 · 선행: T2)"), { ok: true, deps: [{ epic: null, task: "T2" }] });
+  assert.deepEqual(parseDeps("판정 (C1, C2 · 선행: T0, **#45 T4 머지**)"), { ok: true, deps: [{ epic: null, task: "T0" }, { epic: 45, task: "T4" }] });
+  assert.deepEqual(parseDeps("판정 (**선행:** T2)"), { ok: true, deps: [{ epic: null, task: "T2" }] }, "a bold label reads like the plain one");
+  // A 선행 label outside the grammar fails closed (deps-unparsed), never as 「no dependencies」.
+  for (const title of ["판정 (메모 (안) 선행: T2)", "판정 (선행： T2)", "판정 — 선행: T2"]) assert.equal(parseDeps(title).ok, false, title);
   const bad = parseDeps("판정 (선행: 어제 끝난 것)");
   assert.equal(bad.ok, false, "선행: 어제 끝난 것 is a parse failure");
   assert.ok(!bad.ok && bad.detail.length > 0, "the failure says why");
@@ -100,7 +107,7 @@ function verdicts(body: string, over: Partial<Parameters<typeof parallelCandidat
   return { out, by };
 }
 
-expectedFailure("C78 (R45): each row of the verdict table gives its reason, the earlier row wins for two reasons, and declarations follow the trust and 6-hour rules", () => {
+test("C78 (R45): each row of the verdict table gives its reason, the earlier row wins for two reasons, and declarations follow the trust and 6-hour rules", () => {
   assert.deepEqual([...PARALLEL_REASONS], ["deps-unparsed", "deps-pending", "t0-hold", "held-lane", "held-main", "declared", "pr-open"]);
   assert.equal(DECLARATION_HOLD_MS, 21_600_000);
   const { out, by } = verdicts(BASE_BODY);
@@ -113,7 +120,7 @@ expectedFailure("C78 (R45): each row of the verdict table gives its reason, the 
   for (const [id, want] of Object.entries(expected)) assert.equal(by(id), want, id);
 });
 
-expectedFailure("C78 (R45 row 5): the main chain holds the latest 「다음」 head even when ended, and the first open task while alive or without any trusted log", () => {
+test("C78 (R45 row 5): the main chain holds the latest 「다음」 head even when ended, and the first open task while alive or without any trusted log", () => {
   // (1) main ended: only the 「다음」 head (T10) is held; the first open task (T2) is a candidate.
   const ended = verdicts(BASE_BODY);
   assert.equal(ended.by("T10"), "held-main");
@@ -127,14 +134,33 @@ expectedFailure("C78 (R45 row 5): the main chain holds the latest 「다음」 h
   // A trusted log without 「다음」 is still a log: the ended chain's first open task stays a candidate.
   const blankNext = verdicts(BASE_BODY, { comments: [comment("### 진행 로그 (2026-11-29)\n- 완료: T1\n", NOW - H)], latestNext: null });
   assert.equal(blankNext.by("T2"), "candidate");
+  // The real #43 「다음」 is bold over more than the ID; its head T0 is still held although T2 is the first open task.
+  const next43 = "**T0 테스트 골격(ADR 067 소급)** — 범위는 T6·T7·T8a·T9·T8b(T5 착수 선언 03:53Z가 ADR 067 커밋 04:01Z보다 앞서 T5는 범위 밖). 남은 C19~C30, C35~C43마다 저장소 안 시험 + 엄격 실패 표시(`node:test`는 `todo`/`skip`만 있어 표시 방식부터 정할 것), 이슈 본문 태스크에 `선행: T0`.";
+  const body43 = "## 태스크\n- [x] T1 설계\n- [ ] T2 구현\n- [ ] T0 골격\n## 테스트\n표\n";
+  const bold = verdicts(body43, { comments: [comment(`### 진행 로그 (2026-11-29)\n- 다음: ${next43}\n`, NOW - H)], latestNext: next43, lanes: [], openPrTasks: [] });
+  assert.equal(bold.by("T0"), "held-main", "the bold-wrapped 「다음」 head");
 });
 
-expectedFailure("C78 (R45 row 3): the scaffold hold — #46 shape leaves only T1, 「해당 없음」 lifts it, no T0 and no 「해당 없음」 holds everything", () => {
+/** #46 shape: an open T0 that has T1 as its predecessor. */
+const SHAPE46 = "## 태스크\n- [ ] T1 설계\n- [ ] T0 골격 (선행: T1)\n- [ ] T2 구현 (선행: T0)\n- [ ] T4 독립\n## 테스트\n표\n";
+
+test("C78 (R45): a task caught by two adjacent table rows takes the earlier one, for every adjacent pair", () => {
+  const pair12 = BASE_BODY.replace("## 테스트", "- [ ] Y20 형식 밖 ID와 선행 대기 (선행: T2)\n## 테스트");
+  assert.equal(verdicts(pair12).by("Y20"), "deps-unparsed", "1 over 2");
+  const log = [comment("### 진행 로그 (2026-11-29)\n- 다음: T0 골격\n", NOW - H)];
+  const s46 = verdicts(SHAPE46, { comments: log, latestNext: "T0 골격", lanes: [{ task: "T4", alive: true }], openPrTasks: [] });
+  assert.equal(s46.by("T2"), "deps-pending", "2 over 3 (T2 waits on the open T0 and is outside the scaffold set)");
+  assert.equal(s46.by("T4"), "t0-hold", "3 over 4 (T4 also has a live lane)");
+  const lanes = [{ task: "T9", alive: true }, { task: "T17", alive: true }, { task: "T10", alive: true }];
+  assert.equal(verdicts(BASE_BODY, { lanes }).by("T10"), "held-lane", "4 over 5 (the 「다음」 head with a live lane)");
+  assert.equal(verdicts(BASE_BODY, { latestNext: "T11 선언 5시간 59분" }).by("T11"), "held-main", "5 over 6 (the 「다음」 head, also declared)");
+  assert.equal(verdicts(BASE_BODY, { openPrTasks: ["T15", "T17", "T11"] }).by("T11"), "declared", "6 over 7 (declared, with an open PR)");
+});
+
+test("C78 (R45 row 3): the scaffold hold — #46 shape leaves only T1, 「해당 없음」 lifts it, no T0 and no 「해당 없음」 holds everything", () => {
   const log = (next: string) => [comment(`### 진행 로그 (2026-11-29)\n- 완료: 설계\n- 다음: ${next}\n`, NOW - H)];
   const none = { lanes: [], openPrTasks: [], otherEpics: new Map<number, TaskItem[]>() };
-  // #46 shape: an open T0 that has T1 as its predecessor.
-  const shape46 = "## 태스크\n- [ ] T1 설계\n- [ ] T0 골격 (선행: T1)\n- [ ] T2 구현 (선행: T0)\n- [ ] T4 독립\n## 테스트\n표\n";
-  const s46 = verdicts(shape46, { ...none, comments: log("T0 골격"), latestNext: "T0 골격" });
+  const s46 = verdicts(SHAPE46, { ...none, comments: log("T0 골격"), latestNext: "T0 골격" });
   assert.deepEqual(s46.out.filter((v) => v.candidate).map((v) => v.id), ["T1"], "only T1 is a candidate");
   assert.equal(s46.by("T4"), "t0-hold");
   // 「해당 없음」 as the first line of 「## 테스트」, and no T0 line: no hold.
@@ -154,13 +180,14 @@ const S2 = "dddddddd-0000-4000-8000-000000000002";
 const L1 = "dddddddd-0000-4000-8000-000000000003";
 const L2 = "dddddddd-0000-4000-8000-000000000004";
 
-expectedFailure("C79 (R44): buildLanes splits the main chain S1→S2 from lane T3 [L1, L2], L2 following L1 without its own relay-task", () => {
-  const label = epicLabel("o/r#9");
-  const at = (min: number) => new Date(NOW - min * MIN).toISOString();
-  const agent = (id: string, labels: Record<string, string>): LsAgent => ({ id, name: id, status: "closed", labels: { "relay-epic": label, ...labels } });
-  const info = (id: string, created: number, alive: boolean): InspectInfo => ({
-    Id: id, Name: id, Provider: "claude", Model: "m", Status: alive ? "idle" : "closed", Archived: false, CreatedAt: at(created), UpdatedAt: at(created - 1),
-  });
+const label = epicLabel("o/r#9");
+const at = (min: number) => new Date(NOW - min * MIN).toISOString();
+const agent = (id: string, labels: Record<string, string>): LsAgent => ({ id, name: id, status: "closed", labels: { "relay-epic": label, ...labels } });
+const info = (id: string, created: number, alive: boolean): InspectInfo => ({
+  Id: id, Name: id, Provider: "claude", Model: "m", Status: alive ? "idle" : "closed", Archived: false, CreatedAt: at(created), UpdatedAt: at(created - 1),
+});
+
+test("C79 (R44): buildLanes splits the main chain S1→S2 from lane T3 [L1, L2], L2 following L1 without its own relay-task", () => {
   const agents = [agent(S1, {}), agent(S2, { "handoff-from": S1 }), agent(L1, { "relay-task": "T3" }), agent(L2, { "handoff-from": L1 })];
   const inspects = new Map([[S1, info(S1, 90, false)], [S2, info(S2, 60, false)], [L1, info(L1, 30, false)], [L2, info(L2, 10, true)]]);
   const { main, lanes } = buildLanes(agents, label, inspects);
@@ -168,7 +195,26 @@ expectedFailure("C79 (R44): buildLanes splits the main chain S1→S2 from lane T
   assert.deepEqual(lanes.map((l) => ({ task: l.task, nodes: l.nodes.map((n) => n.agentId) })), [{ task: "T3", nodes: [L1, L2] }]);
 });
 
-expectedFailure("C79 (R44): with lane T3 created after S2, the chain state and the resume preview's last session come from the main chain (S2)", async () => {
+test("C79 (R44): a handoff-from cycle ends at the starting session, and a non-member parent leaves the member its own root", { timeout: 5000 }, () => {
+  const [A, B, C, D, N] = [1, 2, 3, 4, 5].map((n) => `eeeeeeee-0000-4000-8000-00000000000${n}`);
+  // A↔B is a cycle and C hangs off it; N is not a member (no relay-epic) but carries relay-task.
+  const raw = [
+    agent(A, { "relay-task": "T3", "handoff-from": B }), agent(B, { "handoff-from": A }), agent(C, { "handoff-from": A }),
+    agent(D, { "handoff-from": N }), { id: N, name: N, status: "closed", labels: { "relay-task": "T4" } },
+  ];
+  // A walk that never ends throws here instead of hanging the test run (a synchronous loop ignores the timeout).
+  let reads = 0;
+  const agents = raw.map((a): LsAgent => ({ ...a, get labels() {
+    if (++reads > 1000) throw new Error("buildLanes did not terminate");
+    return a.labels;
+  } }));
+  const inspects = new Map([A, B, C, D, N].map((id, i) => [id, info(id, 50 - i, false)]));
+  const { main, lanes } = buildLanes(agents, label, inspects);
+  assert.deepEqual(main.map((n) => n.agentId), [B, C, D], "B and C start their own walks (cycle); D's parent N is not a member");
+  assert.deepEqual(lanes.map((l) => ({ task: l.task, nodes: l.nodes.map((n) => n.agentId) })), [{ task: "T3", nodes: [A] }]);
+});
+
+test("C79 (R44): with lane T3 created after S2, the chain state and the resume preview's last session come from the main chain (S2)", async () => {
   const world = new ControlWorld();
   world.sessions.push(
     { id: L1, alive: false, epic: EPIC, task: "T3", created: CNOW - 20 * MIN },
@@ -180,6 +226,10 @@ expectedFailure("C79 (R44): with lane T3 created after S2, the chain state and t
   const preview = await control.resumePreview({ repo: CREPO, issue: ISSUE });
   assert.equal(preview.lastAgentId, LAST, "the resume preview's last session is S2");
   assert.ok(detail.chain.state === "fresh" && detail.chain.value.nodes.every((n) => n.agentId === PREV || n.agentId === LAST), "the chain shows the main chain only");
+  const card = (await service.overview()).cards.find((c) => c.number === ISSUE);
+  assert.ok(card, "the overview has the epic's card");
+  assert.equal(card.state.state === "fresh" && card.state.value, "종료 · 원인 확인 안 됨", "the card's state from S2 too");
+  assert.equal(card.session.state === "fresh" && card.session.value?.agentId, LAST, "the card's session is S2, not L2");
 });
 
 // ---- C80 the verdict in the read responses ----
@@ -195,11 +245,13 @@ function c80World() {
   w.sessions = [
     { id: sid(1), epic: `${REPO}#1`, alive: false, created: NOW - 3 * H },
     { id: sid(2), epic: `${REPO}#1`, task: "T3", alive: true, created: NOW - H },
+    // A dead lane: not counted by lanesAlive, and it holds nothing (T3 stays a candidate of epic 2).
+    { id: sid(3), epic: `${REPO}#2`, task: "T3", alive: false, created: NOW - 2 * H },
   ];
   return w;
 }
 
-expectedFailure("C80 (R43·R46): a cold cycle runs exactly repo view 1 · issue list 1 · issue view 2 · pr list 1, and cards carry the detail's candidate count, null before it", async () => {
+test("C80 (R43·R46): a cold cycle runs exactly repo view 1 · issue list 1 · issue view 2 · pr list 1, and cards carry the detail's candidate count, null before it", async () => {
   const t = setupService(c80World());
   t.slow(true);
   const cold = await t.service.overview();
@@ -242,4 +294,59 @@ expectedFailure("C80 (R43·R46): a cold cycle runs exactly repo view 1 · issue 
   assert.equal(overviewRpc.output.safeParse({ ...warm, cards: [bareCard] }).success, false, "the contract requires the card's parallel and lanesAlive");
   const { parallel: _v, lanes: _ln, ...bareDetail } = d1;
   assert.equal(epicRpc.output.safeParse(bareDetail).success, false, "the contract requires the detail's parallel and lanes");
+});
+
+test("C80 (R43): concurrent identical GitHub reads share one run — two details of one epic run issue view 1 · pr list 1", async () => {
+  // The cold-cycle test above cannot force its two details to overlap (their Paseo reads differ in length), so the
+  // in-flight sharing is pinned here with two details of the same epic, whose reads run in lockstep.
+  const t = setupService(c80World());
+  t.slow(true);
+  await t.service.overview();
+  const release = t.holdAll();
+  const both = Promise.all([t.service.epic({ repo: REPO, issue: 1 }), t.service.epic({ repo: REPO, issue: 1 })]);
+  await flush();
+  release();
+  const [a, b] = await both;
+  assert.deepEqual({ issueView: t.count("issue view"), prList: t.count("pr list") }, { issueView: 1, prList: 1 });
+  assert.deepEqual(a.parallel, b.parallel);
+});
+
+test("C80 (R46): a cross-epic dependency is done only in an epic the trust filter keeps", async () => {
+  const w = new ServiceWorld();
+  const done = "## 태스크\n- [x] T0 골격\n- [x] T1 끝\n";
+  w.issues = [
+    epicIssue(1, "## 태스크\n- [x] T0 골격\n- [ ] T1 첫째\n- [ ] T2 신뢰 선행 (선행: #2 T1)\n- [ ] T3 신뢰 밖 선행 (선행: #3 T1)\n", { comments: [progressLog("T1 첫째", iso(NOW - H))] }),
+    epicIssue(2, done),
+    epicIssue(3, done, { author: { login: "stranger", is_bot: false } }),
+  ];
+  const d = await setupService(w).service.epic({ repo: REPO, issue: 1 });
+  assert.ok(d.parallel.state === "fresh", "detail carries the verdict");
+  const by = (id: string) => d.parallel.state === "fresh" && d.parallel.value.find((v) => v.id === id);
+  assert.deepEqual(by("T2"), { id: "T2", candidate: true, reason: null }, "#2 is a trusted epic whose T1 is done");
+  assert.deepEqual(by("T3"), { id: "T3", candidate: false, reason: "deps-pending" }, "#3's author is outside the trust filter");
+});
+
+test("C80 (R45·R46): the service feeds the verdict the main chain's life and OPEN PRs only, and a closed epic has no candidates", async () => {
+  const w = new ServiceWorld();
+  w.issues = [
+    epicIssue(1, "## 태스크\n- [x] T0 골격\n- [ ] T1 첫째\n- [ ] T2 다음 맨 앞\n- [ ] T3 열린 PR\n- [ ] T4 머지된 PR\n", { comments: [progressLog("T2 다음 맨 앞", iso(NOW - H))] }),
+    epicIssue(3, "## 태스크\n- [x] T0 골격\n- [ ] T1 남은 일\n", { state: "CLOSED", closedAt: iso(NOW - H) }),
+  ];
+  const pr = (number: number, title: string, state: string) => ({
+    number, title, state, url: `https://github.com/${REPO}/pull/${number}`, body: "", author: { login: OWNER_LOGIN, is_bot: false }, closingIssuesReferences: [],
+  });
+  w.prs = [pr(10, "feat: T3 작업", "OPEN"), pr(11, "feat: T4 작업", "MERGED")];
+  w.sessions = [{ id: sid(1), epic: `${REPO}#1`, alive: false, created: NOW - 3 * H }];
+  const t = setupService(w);
+  const d1 = await t.service.epic({ repo: REPO, issue: 1 });
+  assert.ok(d1.parallel.state === "fresh", "detail carries the verdict");
+  const by = (id: string) => d1.parallel.state === "fresh" && d1.parallel.value.find((v) => v.id === id)?.reason;
+  assert.equal(by("T1"), null, "the first open task of an ended main chain with a trusted log is a candidate");
+  assert.equal(by("T2"), "held-main");
+  assert.equal(by("T3"), "pr-open");
+  assert.equal(by("T4"), null, "a merged PR holds nothing");
+  const d3 = await t.service.epic({ repo: REPO, issue: 3 });
+  assert.deepEqual(d3.parallel.state === "fresh" && d3.parallel.value, [], "a closed epic has no candidates");
+  const card = (await t.service.overview()).cards.find((c) => c.number === 3);
+  assert.equal(card?.parallel, 0, "the closed epic's card counts no candidates");
 });

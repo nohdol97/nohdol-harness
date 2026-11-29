@@ -364,6 +364,8 @@ function epicWith(pause: { honored: boolean } | null, ownerAlive: boolean): Epic
     chain: { state: "fresh", source: "paseo", checkedAt: at, value: { nodes: [node] } },
     state: { ...unknown, source: "paseo" },
     pause: { state: "fresh", source: "harness", checkedAt: at, value: pause && { reason: "stop", requestedAt: at, ...pause } },
+    parallel: unknown,
+    lanes: { state: "fresh", source: "paseo", checkedAt: at, value: [] },
   });
 }
 
@@ -776,7 +778,7 @@ expectedFailure("C87 (R47·R14): resume is refused with lane-busy when the 「�
   assert.equal(parsed(await ok.control.resume(laneResume())).status, "accepted", "the same resume without the lane session runs");
 });
 
-expectedFailure("C87 (R47·R14): lane sessions created after S1·S2 leave the resume preview's lastAgentId at S2", async () => {
+test("C87 (R47·R14): lane sessions created after S1·S2 leave the resume preview's lastAgentId at S2", async () => {
   const world = laneWorld();
   world.sessions.push({ id: SUCC, alive: true, epic: EPIC, from: LANE, created: NOW - 5 * MIN });
   const { control } = setupControl(world);

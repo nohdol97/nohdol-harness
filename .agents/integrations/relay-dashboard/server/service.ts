@@ -2,9 +2,9 @@ import type { z } from "zod";
 import type { ApprovalsOutput, EpicOutput, OverviewOutput, epicInput } from "../shared/contracts";
 import { validateConfig, type Check, type Config } from "./config";
 import { epicLabel } from "./epic-label";
-import { PR_LIMIT, type Executor, type ReadCommand, type Tools } from "./executor";
+import { PR_LIMIT, type ExecOutcome, type Executor, type ReadCommand, type Tools } from "./executor";
 import {
-  buildChain,
+  buildLanes,
   chainMembers,
   deriveChainState,
   filterEpics,
@@ -27,6 +27,7 @@ import {
   type Source,
 } from "./model";
 import { NotImplementedError } from "../shared/not-implemented";
+import { parallelCandidates, type Verdict } from "./parallel";
 import { contextOutput, fromOutcome, ghIssue, ghOwner, ghPr, inspectInfo, lsAgents, parseJson, readPause, readPending } from "./sources";
 
 // Read RPC handlers (spec R4, R6–R9, R12). Each area is read on its own, so one failing source or
@@ -60,8 +61,11 @@ const needsSetting = (source: Source, checkedAt: number, check: Check<unknown>):
 });
 
 export function createService({ exec, readSettings, now = Date.now }: ServiceDeps) {
-  // GitHub answers are reused for 60 s (R4); failures are not cached.
+  // GitHub answers are reused for 60 s (R4); failures are not cached. Identical concurrent reads share one run (R43).
   const ghCache = new Map<string, { checkedAt: number; stdout: string }>();
+  const ghInFlight = new Map<string, Promise<{ checkedAt: number; outcome: ExecOutcome }>>();
+  /** Each epic's candidate count from its last built detail; a card shows null until one is built (R46). */
+  const parallelCounts = new Map<string, number | null>();
 
   /** The reads of one RPC call; the agent list, each inspect and the pending records are read once per call. */
   function reads(config: Config) {
@@ -79,9 +83,18 @@ export function createService({ exec, readSettings, now = Date.now }: ServiceDep
       const key = JSON.stringify(cmd);
       const hit = ghCache.get(key);
       if (hit && now() - hit.checkedAt < GITHUB_CACHE_MS) return parseJson(hit.stdout, "github", hit.checkedAt, schema, "gh");
-      const checkedAt = now();
-      const outcome = await exec(cmd, tools);
-      if (outcome.ok) ghCache.set(key, { checkedAt, stdout: outcome.stdout });
+      let run = ghInFlight.get(key);
+      if (!run) {
+        const checkedAt = now();
+        run = exec(cmd, tools)
+          .then((outcome) => {
+            if (outcome.ok) ghCache.set(key, { checkedAt, stdout: outcome.stdout });
+            return { checkedAt, outcome };
+          })
+          .finally(() => ghInFlight.delete(key));
+        ghInFlight.set(key, run);
+      }
+      const { checkedAt, outcome } = await run;
       return fromOutcome(outcome, "github", checkedAt, schema, "gh");
     }
 
@@ -101,7 +114,8 @@ export function createService({ exec, readSettings, now = Date.now }: ServiceDep
       return owner.ok ? { ...owner, value: [owner.value.owner.login] } : owner;
     }
 
-    async function chain(repo: string, issue: number): Promise<Read<ChainNode[]>> {
+    /** The main chain and the parallel lanes (R44); chain state, the card's session and R14 use the main chain only. */
+    async function lanes(repo: string, issue: number): Promise<Read<ReturnType<typeof buildLanes>>> {
       const list = await paseo<LsAgent[]>({ kind: "paseo-ls" }, lsAgents);
       if (!list.ok) return list;
       const label = epicLabel(`${repo}#${issue}`);
@@ -111,7 +125,7 @@ export function createService({ exec, readSettings, now = Date.now }: ServiceDep
         if (!info.ok) return info;
         infos.set(member.id, info.value);
       }
-      return { ...list, value: buildChain(list.value, label, infos) };
+      return { ...list, value: buildLanes(list.value, label, infos) };
     }
 
     function harness<T>(load: (root: string, checkedAt: number) => Promise<Read<T>>): Promise<Read<T>> {
@@ -163,14 +177,17 @@ export function createService({ exec, readSettings, now = Date.now }: ServiceDep
       return { agentId, provider, model, status, alive, context: present(await context(agentId), at) };
     }
 
+    const withContext = (nodes: ChainNode[], chainState: ChainState | null, at: number) =>
+      Promise.all(withReasons(nodes, chainState).map(async (n) => ({ ...n, context: present(await context(n.agentId), at) })));
+
     async function nodesWithContext(nodes: Read<ChainNode[]>, chainState: ChainState | null, at: number) {
-      if (!nodes.ok) return nodes;
-      const value = await Promise.all(withReasons(nodes.value, chainState).map(async (n) => ({ ...n, context: present(await context(n.agentId), at) })));
-      return { ...nodes, value: { nodes: value } };
+      return nodes.ok ? { ...nodes, value: { nodes: await withContext(nodes.value, chainState, at) } } : nodes;
     }
 
-    return { gh, trusted, chain, state, pending, inspect, lastMarker, session, nodesWithContext };
+    return { gh, trusted, lanes, state, pending, inspect, lastMarker, session, withContext, nodesWithContext };
   }
+
+  const mainOf = (split: Read<ReturnType<typeof buildLanes>>): Read<ChainNode[]> => (split.ok ? { ...split, value: split.value.main } : split);
 
   const load = async () => {
     const config = validateConfig(await readSettings());
@@ -193,7 +210,8 @@ export function createService({ exec, readSettings, now = Date.now }: ServiceDep
       repos.value.push({ repo, read: present({ ...issues, value: kept.length }, at) });
       const listed = present(issues, at) as { state: "fresh" | "stale"; checkedAt: string };
       for (const issue of kept) {
-        const nodes = await r.chain(repo, issue.number);
+        const split = await r.lanes(repo, issue.number);
+        const nodes = mainOf(split);
         const { read } = await r.state(issue, nodes);
         const checklist = parseChecklist(issue.body);
         const session = nodes.ok ? { ...nodes, value: await r.session(nodes.value.at(-1), at) } : nodes;
@@ -214,6 +232,8 @@ export function createService({ exec, readSettings, now = Date.now }: ServiceDep
             freshness: { state: listed.state, source: "github", checkedAt: listed.checkedAt },
             state: present(read, at),
             session: present(session, at),
+            parallel: parallelCounts.get(`${repo}#${issue.number}`) ?? null,
+            lanesAlive: split.ok ? split.value.lanes.filter((l) => l.nodes.some((n) => n.alive)).length : 0,
           },
         });
       }
@@ -223,14 +243,24 @@ export function createService({ exec, readSettings, now = Date.now }: ServiceDep
 
   async function epic({ repo, issue }: z.infer<typeof epicInput>): Promise<EpicOutput> {
     const { config, r, at } = await load();
-    const nodes = await r.chain(repo, issue);
-    // Without a trusted epic issue, the GitHub areas and the state are unknown; the chain still shows.
-    const blank = async (failure: Failure): Promise<EpicOutput> => ({
-      repo, number: issue,
-      epic: present(failure, at), prs: present(failure, at), state: present(failure, at),
-      chain: present(await r.nodesWithContext(nodes, null, at), at),
-      pause: present(nodes.ok ? await r.lastMarker(nodes.value) : nodes, at),
-    });
+    const split = await r.lanes(repo, issue);
+    const nodes = mainOf(split);
+    const lanes = present(split.ok
+      ? { ...split, value: await Promise.all(split.value.lanes.map(async (l) => ({ task: l.task, nodes: await r.withContext(l.nodes, null, at) }))) }
+      : split, at);
+    const key = `${repo}#${issue}`;
+    // Without a trusted epic issue, the GitHub areas, the state and the verdict are unknown; the chain and lanes still show.
+    const blank = async (failure: Failure): Promise<EpicOutput> => {
+      parallelCounts.set(key, null);
+      return {
+        repo, number: issue,
+        epic: present(failure, at), prs: present(failure, at), state: present(failure, at),
+        chain: present(await r.nodesWithContext(nodes, null, at), at),
+        pause: present(nodes.ok ? await r.lastMarker(nodes.value) : nodes, at),
+        parallel: present(failure, at),
+        lanes,
+      };
+    };
     if (!config.repositories.ok || !config.repositories.value.includes(repo)) {
       return blank(needsSetting("github", at, { ok: false, detail: "repositories에 없는 저장소" }));
     }
@@ -246,7 +276,26 @@ export function createService({ exec, readSettings, now = Date.now }: ServiceDep
     const digest = parseComments(value.comments);
     const prs = await r.gh({ kind: "gh-pr-list", repo }, ghPr.array());
     const taskIds = checklist.tasks.flatMap((t) => (t.id ? [t.id] : []));
+    const links = prs.ok ? linkPrs(repo, issue, taskIds, prs.value, trusted.value) : [];
     const { read: chainState, marker } = await r.state(value, nodes);
+    // R45·R46: the verdict uses this cycle's reads only; other epics come from the trusted issue list, missing → pending.
+    const list = await r.gh({ kind: "gh-issue-list", repo }, ghIssue.array());
+    const otherEpics = new Map((list.ok ? filterEpics(list.value, trusted.value, at) : []).map((i) => [i.number, parseChecklist(i.body).tasks]));
+    const parallel: Read<Verdict[]> = value.state !== "OPEN"
+      ? { ...read, value: [] }
+      : !split.ok ? split
+      : !prs.ok ? prs
+      : {
+        ok: true, source: "github", checkedAt: Math.min(read.checkedAt, prs.checkedAt),
+        value: parallelCandidates({
+          body: value.body, tasks: checklist.tasks, comments: value.comments, now: at,
+          mainAlive: split.value.main.at(-1)?.alive ?? false, latestNext: digest.latestNext,
+          lanes: split.value.lanes.map((l) => ({ task: l.task, alive: l.nodes.some((n) => n.alive) })),
+          openPrTasks: links.filter((l) => l.state === "OPEN").flatMap((l) => l.taskIds),
+          otherEpics,
+        }),
+      };
+    parallelCounts.set(key, parallel.ok ? parallel.value.filter((v) => v.candidate).length : null);
     return {
       repo,
       number: issue,
@@ -261,7 +310,7 @@ export function createService({ exec, readSettings, now = Date.now }: ServiceDep
       prs: present(prs.ok ? {
         ...prs,
         value: {
-          links: linkPrs(repo, issue, taskIds, prs.value, trusted.value),
+          links,
           // A full page may have cut older PRs off, so a task without a link is not known to have none (R7).
           unlinked: prs.value.length >= PR_LIMIT ? "확인 안 됨 — 목록 잘림" as const : "연결된 PR 없음" as const,
         },
@@ -269,6 +318,8 @@ export function createService({ exec, readSettings, now = Date.now }: ServiceDep
       chain: present(await r.nodesWithContext(nodes, chainState.ok ? chainState.value : null, at), at),
       state: present(chainState, at),
       pause: present(nodes.ok ? marker : nodes, at),
+      parallel: present(parallel, at),
+      lanes,
     };
   }
 

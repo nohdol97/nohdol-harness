@@ -1,16 +1,67 @@
-import { parallelReasons } from "../shared/contracts";
-import { NotImplementedError } from "../shared/not-implemented";
-import type { GhComment, TaskItem } from "./model";
+import { parallelReasons, type ParallelReason } from "../shared/contracts";
+import { TASK_ID, TRUSTED_ASSOCIATIONS, parseComments, type GhComment, type TaskItem } from "./model";
 
-// Parallel-candidate verdict (spec R45, 「병렬 가능 판정」, D72–D75). #46 T0 stub — T3 implements it.
+// Parallel-candidate verdict (spec R45, 「병렬 가능 판정」, D72–D75).
 
 export const PARALLEL_REASONS = parallelReasons;
 export const DECLARATION_HOLD_MS = 21_600_000;
 
-export function parseDeps(title: string): { ok: true; deps: { epic: number | null; task: string }[] } | { ok: false; detail: string } {
-  throw new NotImplementedError("C77");
+type Dep = { epic: number | null; task: string };
+export type Verdict = { id: string; candidate: boolean; reason: ParallelReason | null };
+
+const TASK = /^T\d+[a-z]?$/;
+const OTHER_EPIC = /^#(\d+)\s+(T\d+[a-z]?(?:·T\d+[a-z]?)*)$/;
+const DECLARED_TASK = /^-\s+(T\d+[a-z]?)(?![A-Za-z0-9])/;
+
+/** The 「선행:」 clause of a task title: same-epic `T<k>` and other-epic `#<n> T<k>[·T<k>…]`, a trailing 「머지」 dropped. */
+export function parseDeps(title: string): { ok: true; deps: Dep[] } | { ok: false; detail: string } {
+  // Anywhere inside the line's parentheses: `(선행: T1)` and the work-tracker form `(C1, C2 · 선행: T0)`.
+  const start = /\([^()]*?선행:/.exec(title);
+  // A 선행 label the grammar cannot place (nested parentheses, full-width colon) fails closed rather than meaning none.
+  if (!start) return /선행\**\s*[:：]/.test(title) ? { ok: false, detail: "선행 해석 불가: 괄호 안 `선행:` 아님" } : { ok: true, deps: [] };
+  const rest = title.slice(start.index + start[0].length);
+  const clause = rest.slice(0, Math.min(...[rest.indexOf(")"), rest.indexOf(" — "), rest.length].filter((i) => i >= 0)));
+  const deps: Dep[] = [];
+  for (const raw of clause.split(",")) {
+    const piece = raw.replaceAll("**", "").trim().replace(/\s*머지$/, "");
+    const other = OTHER_EPIC.exec(piece);
+    if (TASK.test(piece)) deps.push({ epic: null, task: piece });
+    else if (other) for (const task of other[2].split("·")) deps.push({ epic: Number(other[1]), task });
+    else return { ok: false, detail: `선행 해석 불가: ${piece || "(빈 조각)"}` };
+  }
+  return { ok: true, deps };
 }
 
+/** The first `## 테스트` line, trimmed; null without the section. */
+function testsFirstLine(body: string): string | null {
+  let inSection = false;
+  for (const line of body.split(/\r?\n/)) {
+    if (/^##\s/.test(line)) {
+      inSection = /^##\s+테스트\s*$/.test(line);
+      continue;
+    }
+    if (inSection && line.trim()) return line.trim();
+  }
+  return null;
+}
+
+/** Task IDs named by a trusted `### 착수 선언` comment younger than DECLARATION_HOLD_MS. */
+function declaredTasks(comments: GhComment[], now: number): Set<string> {
+  const ids = new Set<string>();
+  for (const c of comments) {
+    if (!TRUSTED_ASSOCIATIONS.has(c.authorAssociation) || now - Date.parse(c.createdAt) >= DECLARATION_HOLD_MS) continue;
+    const lines = c.body.split(/\r?\n/);
+    const first = lines.findIndex((l) => l.trim());
+    if (first < 0 || !lines[first].trim().startsWith("### 착수 선언")) continue;
+    for (const line of lines.slice(first + 1)) {
+      const m = DECLARED_TASK.exec(line.trim());
+      if (m) ids.add(m[1]);
+    }
+  }
+  return ids;
+}
+
+/** Each open task with an ID: the first matching row of the 「병렬 가능 판정」 table, or a candidate. */
 export function parallelCandidates(input: {
   body: string;
   tasks: TaskItem[];
@@ -21,6 +72,44 @@ export function parallelCandidates(input: {
   lanes: { task: string; alive: boolean }[];
   openPrTasks: string[];
   otherEpics: ReadonlyMap<number, TaskItem[]>;
-}): { id: string; candidate: boolean; reason: (typeof PARALLEL_REASONS)[number] | null }[] {
-  throw new NotImplementedError("C78");
+}): Verdict[] {
+  const { tasks } = input;
+  const deps = new Map(tasks.flatMap((t) => (t.id ? [[t.id, parseDeps(t.title)] as const] : [])));
+  const done = (d: Dep) => (d.epic === null ? tasks : input.otherEpics.get(d.epic) ?? []).find((t) => t.id === d.task)?.done ?? false;
+
+  // Row 3: an open T0 lets through itself and the same-epic tasks it (transitively) depends on.
+  const t0 = tasks.find((t) => t.id === "T0");
+  let scaffold: Set<string> | null = null;
+  if (t0 && !t0.done) {
+    scaffold = new Set(["T0"]);
+    for (const id of scaffold) {
+      const d = deps.get(id);
+      if (d?.ok) for (const dep of d.deps) if (dep.epic === null) scaffold.add(dep.task);
+    }
+  } else if (!t0 && !testsFirstLine(input.body)?.startsWith("해당 없음")) scaffold = new Set();
+
+  // Row 5: the latest 「다음」 head always; the first open task while main lives or without any trusted log.
+  // The head may be bold over more than the ID (`**T0 테스트 골격(…)** — …`, #43), which TASK_ID's paired `**` misses.
+  const next = input.latestNext?.trim() ?? "";
+  const nextHead = (TASK_ID.exec(next) ?? TASK_ID.exec(next.replace(/^\*\*/, "")))?.[2] ?? null;
+  const firstOpen = tasks.find((t) => !t.done);
+  const firstHeld = input.mainAlive || parseComments(input.comments).logs.length === 0;
+  const declared = declaredTasks(input.comments, input.now);
+
+  const reasonOf = (task: TaskItem & { id: string }): ParallelReason | null => {
+    const d = deps.get(task.id)!;
+    if (!TASK.test(task.id) || !d.ok) return "deps-unparsed";
+    if (d.deps.some((dep) => !done(dep))) return "deps-pending";
+    if (scaffold && !scaffold.has(task.id)) return "t0-hold";
+    if (input.lanes.some((l) => l.task === task.id && l.alive)) return "held-lane";
+    if (task.id === nextHead || (task === firstOpen && firstHeld)) return "held-main";
+    if (declared.has(task.id)) return "declared";
+    if (input.openPrTasks.includes(task.id)) return "pr-open";
+    return null;
+  };
+  return tasks.flatMap((t) => {
+    if (t.done || !t.id) return [];
+    const reason = reasonOf(t as TaskItem & { id: string });
+    return [{ id: t.id, candidate: reason === null, reason }];
+  });
 }

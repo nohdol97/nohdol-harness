@@ -65,7 +65,9 @@
                 }
               }
             }
-          }
+          },
+          "parallel": null,
+          "lanesAlive": 0
         }
       ]
     },
@@ -252,6 +254,18 @@
           "requestedAt": "2026-11-28T08:55:00.000Z",
           "honored": true
         }
+      },
+      "parallel": {
+        "state": "stale",
+        "source": "github",
+        "checkedAt": "2026-11-28T09:44:00.000Z",
+        "value": []
+      },
+      "lanes": {
+        "state": "fresh",
+        "source": "paseo",
+        "checkedAt": "2026-11-28T10:09:48.000Z",
+        "value": []
       }
     }
   }

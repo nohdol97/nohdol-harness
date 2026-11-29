@@ -14,7 +14,7 @@ import { AGENT_ID } from "../shared/patterns";
 import { validateConfig, type Config } from "./config";
 import { epicLabel } from "./epic-label";
 import { sendableText, type ExecOutcome, type ReadCommand, type Tools } from "./executor";
-import { buildChain, chainMembers, isAlive, parseComments, sameLogin, type ChainNode, type GhIssue, type Read } from "./model";
+import { buildLanes, chainMembers, isAlive, parseComments, sameLogin, type ChainNode, type GhIssue, type Read } from "./model";
 import type { ServiceDeps } from "./service";
 import { fromOutcome, ghIssue, ghOwner, inspectInfo, lsAgents, readPause, readPending, type PendingRecord } from "./sources";
 
@@ -170,7 +170,7 @@ export function createControl({ exec, readSettings, now = Date.now }: ServiceDep
     return logins.some((l) => sameLogin(l, view.value.author.login)) ? view : "untrusted";
   }
 
-  /** R14's opening rule on the chain's last session: ended, or a marker with honoredAt; never with a successor. */
+  /** R14's opening rule on the main chain's last session (R44 — lanes excluded): ended, or a marker with honoredAt; never with a successor. */
   async function gate(tools: Tools, root: string, repo: string, issue: number): Promise<Gate> {
     const list = await read({ kind: "paseo-ls" }, tools, lsAgents, "paseo");
     if (!list.ok) return { known: false };
@@ -181,7 +181,7 @@ export function createControl({ exec, readSettings, now = Date.now }: ServiceDep
       if (!info.ok) return { known: false };
       infos.set(member.id, info.value);
     }
-    const last = buildChain(list.value, label, infos).at(-1) ?? null;
+    const last = buildLanes(list.value, label, infos).main.at(-1) ?? null;
     if (!last) return { known: true, last: null, info: null, blocked: null };
     const info = infos.get(last.agentId)!;
     const successors = await read({ kind: "paseo-successors", agentId: last.agentId }, tools, lsAgents, "paseo");

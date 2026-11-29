@@ -58,9 +58,9 @@ const card = z.strictObject({
   freshness: z.strictObject({ state: z.enum(["fresh", "stale"]), source: z.literal("github"), checkedAt: time }),
   state: sourced(z.enum(chainStates)),
   session: sourced(session.nullable()),
-  // #46 T0: optional until T3 lands them (R44, R46) — C80 asserts the contract requires them.
-  parallel: z.number().int().nonnegative().nullable().optional(),
-  lanesAlive: z.number().int().nonnegative().optional(),
+  /** Candidate count from the epic's last built detail, null before one (R46); lanes with a live session (R44). */
+  parallel: z.number().int().nonnegative().nullable(),
+  lanesAlive: z.number().int().nonnegative(),
 });
 
 export const overviewRpc = defineRpc({
@@ -126,9 +126,9 @@ export const epicRpc = defineRpc({
     chain: sourced(z.strictObject({ nodes: z.array(node) })),
     state: sourced(z.enum(chainStates)),
     pause: sourced(marker.nullable()),
-    // #46 T0: optional until T3 lands them (R44, R45) — C80 asserts the contract requires them.
-    parallel: sourced(z.array(z.strictObject({ id: text, candidate: z.boolean(), reason: z.enum(parallelReasons).nullable() }))).optional(),
-    lanes: sourced(z.array(z.strictObject({ task: text, nodes: z.array(node) }))).optional(),
+    /** Each open task's parallel verdict (R45) and the parallel lanes (R44). */
+    parallel: sourced(z.array(z.strictObject({ id: text, candidate: z.boolean(), reason: z.enum(parallelReasons).nullable() }))),
+    lanes: sourced(z.array(z.strictObject({ task: text, nodes: z.array(node) }))),
   }),
 });
 

@@ -93,7 +93,9 @@
                 }
               }
             }
-          }
+          },
+          "parallel": null,
+          "lanesAlive": 0
         },
         {
           "repo": "example/infra",
@@ -137,7 +139,9 @@
                 }
               }
             }
-          }
+          },
+          "parallel": null,
+          "lanesAlive": 0
         },
         {
           "repo": "example/web",
@@ -167,7 +171,9 @@
             "checkedAt": "2026-11-29T05:04:48.000Z",
             "reason": "확인 안 됨",
             "detail": ""
-          }
+          },
+          "parallel": null,
+          "lanesAlive": 0
         },
         {
           "repo": "example/tools",
@@ -211,7 +217,9 @@
                 }
               }
             }
-          }
+          },
+          "parallel": null,
+          "lanesAlive": 0
         },
         {
           "repo": "example/docs",
@@ -255,7 +263,9 @@
                 }
               }
             }
-          }
+          },
+          "parallel": null,
+          "lanesAlive": 0
         }
       ]
     },
@@ -451,6 +461,18 @@
           "source": "harness",
           "checkedAt": "2026-11-29T05:04:48.000Z",
           "value": null
+        },
+        "parallel": {
+          "state": "fresh",
+          "source": "github",
+          "checkedAt": "2026-11-29T05:04:00.000Z",
+          "value": []
+        },
+        "lanes": {
+          "state": "fresh",
+          "source": "paseo",
+          "checkedAt": "2026-11-29T05:04:48.000Z",
+          "value": []
         }
       },
       "12": {
@@ -635,6 +657,18 @@
           "source": "harness",
           "checkedAt": "2026-11-29T05:04:48.000Z",
           "value": null
+        },
+        "parallel": {
+          "state": "fresh",
+          "source": "github",
+          "checkedAt": "2026-11-29T05:04:00.000Z",
+          "value": []
+        },
+        "lanes": {
+          "state": "fresh",
+          "source": "paseo",
+          "checkedAt": "2026-11-29T05:04:48.000Z",
+          "value": []
         }
       },
       "41": {
@@ -862,6 +896,18 @@
           "source": "harness",
           "checkedAt": "2026-11-29T05:04:48.000Z",
           "value": null
+        },
+        "parallel": {
+          "state": "fresh",
+          "source": "github",
+          "checkedAt": "2026-11-29T05:04:00.000Z",
+          "value": []
+        },
+        "lanes": {
+          "state": "fresh",
+          "source": "paseo",
+          "checkedAt": "2026-11-29T05:04:48.000Z",
+          "value": []
         }
       }
     },
