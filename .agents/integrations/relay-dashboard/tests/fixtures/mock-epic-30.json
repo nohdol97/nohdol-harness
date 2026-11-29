@@ -13,6 +13,7 @@
         "value": [
           {
             "repo": "example/tools",
+            "project": null,
             "read": {
               "state": "stale",
               "source": "github",

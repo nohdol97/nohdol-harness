@@ -45,13 +45,16 @@ export class ServiceWorld {
   sessions: WSession[] = [];
   /** gh verbs ("issue list", "repo view", …) that fail with exit 1. */
   failing = new Set<string>();
+  /** Each repository's epics (R59 several repositories); unset, every repository answers with `issues`. */
+  byRepo: Record<string, any[]> | null = null;
 
   route = (command: string, args: string[]): Reply | undefined => {
     if (command === "gh") {
       const verb = `${args[0]} ${args[1]}`;
       if (this.failing.has(verb)) return { exitCode: 1 };
-      if (verb === "issue list") return this.issues;
-      if (verb === "issue view") return this.issues.find((i) => String(i.number) === args[2]) ?? { exitCode: 1 };
+      const issues = this.byRepo ? this.byRepo[args[args.indexOf("-R") + 1]] ?? [] : this.issues;
+      if (verb === "issue list") return issues;
+      if (verb === "issue view") return issues.find((i) => String(i.number) === args[2]) ?? { exitCode: 1 };
       if (verb === "pr list") return this.prs;
       if (verb === "repo view") return { owner: { id: "x", login: OWNER_LOGIN } };
       return undefined;
@@ -112,7 +115,13 @@ export async function settledNow(p: Promise<unknown>): Promise<boolean> {
   return done;
 }
 
-export function setupService(world = new ServiceWorld(), settings: Record<string, unknown> = {}) {
+/** `delayMs`: a fixed wait per command (C115·C116); `serial`: one command at a time, the one-at-a-time reference. */
+export interface RunnerTiming {
+  delayMs?: (command: string, args: string[]) => number;
+  serial?: boolean;
+}
+
+export function setupService(world = new ServiceWorld(), settings: Record<string, unknown> = {}, timing: RunnerTiming = {}) {
   let clock = NOW;
   const fake = fakeRunner(world.route);
   let hold: Promise<void> | null = null;
@@ -122,10 +131,11 @@ export function setupService(world = new ServiceWorld(), settings: Record<string
   let slowGh = false;
   /** Every invocation, recorded before a hold, so a held command still counts as started. */
   const started: string[][] = [];
-  const run: Runner = async (command, args, options) => {
-    started.push([...args]);
-    if (hold) await hold;
-    if (command === "gh" && slowGh) await new Promise((r) => setImmediate(r));
+  /** Each command's start and end, in the order they happened (C116). */
+  const events: { kind: "start" | "end"; args: string[] }[] = [];
+  const answer: Runner = async (command, args, options) => {
+    const delay = timing.delayMs?.(command, args) ?? 0;
+    if (delay) await new Promise((r) => setTimeout(r, delay));
     if (args[0] !== "inspect") return fake.run(command, args, options);
     inspect.inFlight++;
     inspect.max = Math.max(inspect.max, inspect.inFlight);
@@ -134,6 +144,23 @@ export function setupService(world = new ServiceWorld(), settings: Record<string
       return await fake.run(command, args, options);
     } finally {
       inspect.inFlight--;
+    }
+  };
+  let turn: Promise<unknown> = Promise.resolve();
+  const run: Runner = async (command, args, options) => {
+    started.push([...args]);
+    if (hold) await hold;
+    if (command === "gh" && slowGh) await new Promise((r) => setImmediate(r));
+    const mine = timing.serial ? turn.then(() => recorded()) : recorded();
+    if (timing.serial) turn = mine.catch(() => {});
+    return mine;
+    async function recorded() {
+      events.push({ kind: "start", args: [...args] });
+      try {
+        return await answer(command, args, options);
+      } finally {
+        events.push({ kind: "end", args: [...args] });
+      }
     }
   };
   const service = createService({
@@ -145,7 +172,7 @@ export function setupService(world = new ServiceWorld(), settings: Record<string
   const count = (verb: string) => started.filter((a) => a.slice(0, verb.split(" ").length).join(" ") === verb).length;
   const inspected = () => started.filter((a) => a[0] === "inspect").map((a) => a[1]);
   return {
-    service, world, started, count, inspected, inspect,
+    service, world, started, events, count, inspected, inspect,
     now: () => clock,
     tick: (ms: number) => (clock += ms),
     /** Hold every command until the returned function runs. */

@@ -11,7 +11,7 @@ relay-dashboard/
 ├── index.client.tsx       클라이언트 입구 — 화면 1개·사이드바 항목 등록, 사전 로딩 시작
 ├── server/                플러그인 서버 — 유일한 명령 실행 지점
 │   ├── executor.ts        고정 argv 실행기(shell: false, 시간 제한, 출력 상한, Windows에서는 실행 안 함)
-│   ├── config.ts          설정 4키 검증 — 키마다 따로 검증해 틀린 키는 그 영역만 「설정 필요」
+│   ├── config.ts          설정 4키 검증 — 키마다 따로 검증해 틀린 키는 그 영역만 「설정 필요」. project/ 하위 저장소를 저장소 목록에 붙임
 │   ├── sources.ts         CLI 출력과 하네스 기록 파일(멈춤 표지·대기 기록)을 읽어 검증·가림
 │   ├── model.ts           순수 상태 모델 — 체인 상태 판정, 진행 로그·PR 연결, 신뢰 필터
 │   ├── service.ts         읽기 RPC 처리(전체 현황·에픽 상세·승인 대기함), GitHub 응답 재사용(15초 이상, 읽기 수에 따라 늘어남)
@@ -47,15 +47,15 @@ relay-dashboard/
 
 ## 동작 방식
 
-1. **조회**: 앱이 시작되면 클라이언트 등록 함수가 화면과 상관없이 전체 현황·승인 대기함·열린 에픽 상세를 읽어 캐시에 넣고, 앱이 `active`인 동안 10초마다 다시 읽는다(수동 새로고침도 가능). 화면은 그 캐시를 바로 그린다. 서버는 응답 스냅숏을 들고 있다가 10초 안이면 그대로, 10분 안이면 옛 값을 주고 뒤에서 새로 만든다. 서버는 `gh`(읽기 전용)·`paseo ls|inspect`·`session-handoff.py context --agent`·`_workspace/relay/` 파일을 읽어, 값마다 읽은 시각을 붙여 돌려준다. 읽지 못한 값은 마지막 값을 보이지 않고 「확인 안 됨」, 10분 지난 값은 흐리게 표시한다.
+1. **조회**: 앱이 시작되면 클라이언트 등록 함수가 화면과 상관없이 전체 현황·승인 대기함·열린 에픽 상세를 읽어 캐시에 넣고, 앱이 `active`인 동안 10초마다 다시 읽는다(수동 새로고침도 가능). 화면은 그 캐시를 바로 그린다. 서버는 응답 스냅숏을 들고 있다가 10초 안이면 그대로, 10분 안이면 옛 값을 주고 뒤에서 새로 만든다. 서버는 `gh`(읽기 전용)·`paseo ls|inspect`·`session-handoff.py context --agent`·`_workspace/relay/` 파일을 읽어, 값마다 읽은 시각을 붙여 돌려준다. 읽지 못한 값은 마지막 값을 보이지 않고 「확인 안 됨」, 10분 지난 값은 흐리게 표시한다. 전체 현황은 저장소들과 각 저장소의 카드를 동시에 만들고, 에픽 상세는 체인 읽기와 GitHub 읽기를 동시에 시작한다 — 응답은 차례로 읽었을 때와 같고, `paseo inspect`는 서비스 전체에서 4개까지만 동시에 부른다(스펙 R64·R65).
 2. **신뢰 필터**: 에픽 이슈와 PR은 작성자 `author.login`이 `trustedLogins`에 든 것만, 진행 로그 코멘트는 `authorAssociation`이 `OWNER`·`MEMBER`·`COLLABORATOR`인 것만 믿는다. 공개 저장소라 누구나 코멘트를 달 수 있기 때문이다. 두 목록은 따로 동작한다 — 진행 로그의 신뢰는 저장소 관계(`authorAssociation`)로만 정하고 `trustedLogins`는 보지 않는다(`server/model.ts` `TRUSTED_ASSOCIATIONS`·`parseComments`). 그래서 재개 프롬프트의 「첫 행동」(최신 신뢰 진행 로그의 「다음」)은 `trustedLogins`를 좁혀도 저장소 협업자(`COLLABORATOR`)·조직 구성원(`MEMBER`)·소유자(`OWNER`) 누구나 정할 수 있다. `trustedLogins`가 막는 것은 에픽 이슈 자체(작성자가 목록 밖이면 재개 미리 보기가 열리지 않는다)와 PR 연결이다. 재개 프롬프트는 사용자가 미리 보고 고칠 수 있고 외부 텍스트 봉투가 붙는다(스펙 R7·R14·D19). `<private>…</private>` 구간은 클라이언트로 보내지 않는다.
 3. **체인 상태**: `paseo ls -a -g --json`에서 같은 `relay-epic` 라벨 세션을 `handoff-from` 라벨로 이어 체인을 만든다. 세션 생사는 Paseo `status`가 아니라 끝남 증거(`closed`·보관)로 정한다 — 일하는 중에도 `idle`로 보이기 때문이다.
 4. **승인 1건**: 에이전트가 `relay-pending.py add`로 대기 기록을 쓰고 채팅으로도 묻는다. 사용자가 승인 대기함에서 「영향 범위와 되돌리는 방법을 확인했습니다」를 체크하고 `confirmWord`를 정확히 입력하면, 서버가 기록을 다시 읽어 지문·입력어·중복 전송 장부를 검증한 뒤 고정 문구를 `paseo send --no-wait --behavior steer`로 보낸다. 에이전트는 `check`로 지문을 대조한 뒤 `resolve`하고 행동한다.
 5. **멈춤**: 「현재 태스크 뒤 멈춤」은 `after-task` 표지만 쓴다(메시지 없음). 즉시 중지는 `stop` 표지 쓰기 → `paseo stop` → 고정 중지 문구(`--behavior interrupt`)를 한 단계가 실패해도 모두 시도한다. 세션은 태스크 경계마다 `paused`를 읽고 멈추며, 진행 로그를 남긴 뒤 `paused --honor`로 `honoredAt`을 기록한다. `spawn`은 표지가 있거나 읽지 못하면 77로 후속을 띄우지 않는다.
 6. **재개**: 체인 마지막 세션이 끝났거나 `honoredAt`이 있는 표지가 있을 때만 열린다. 최신 신뢰 진행 로그의 「다음」으로 만든 프롬프트(외부 텍스트 봉투 포함)를 사용자가 미리 보고 고친 뒤 `paseo run`으로 새 세션을 띄운다.
-7. **기존 이슈 등록**: 전체 현황의 「이슈 등록」에서 설정 `repositories`의 저장소와 이슈 번호를 고르면, 서버가 이슈(열림·작성자가 `trustedLogins`·PR 아님)와 같은 이슈의 `relay-epic` 세션 유무를 읽어 미리 보기를 판정한다. 사용자가 확인하면 서버가 실행 직전에 다시 판정해 미리 보기와 같을 때만 `epic` 라벨을 붙이고(이미 있으면 건너뜀) 재개와 같은 프롬프트로 첫 세션을 띄운다. 라벨이 실패하면 세션을 띄우지 않고, 세션이 실패해도 라벨은 남겨 카드의 「시작/재개…」로 이어 간다(스펙 「기존 이슈 등록」 절, R50~R58).
+7. **기존 이슈 등록**: 전체 현황의 「이슈 등록」에서 저장소(설정 `repositories`와 `project/` 아래 하위 저장소 — 판에서 「설정 저장소」·「프로젝트」 두 묶음)와 이슈 번호를 고르면, 서버가 이슈(열림·작성자가 `trustedLogins`·PR 아님)와 같은 이슈의 `relay-epic` 세션 유무, 이슈에 `epic` 라벨이 없으면 그 저장소에 `epic` 라벨 정의가 있는지를 읽어 미리 보기를 판정한다. 사용자가 확인하면 서버가 실행 직전에 다시 판정해 미리 보기와 같을 때만, 라벨 정의가 없으면 먼저 `epic` 라벨을 만들고(「라벨 만듦」), `epic` 라벨을 붙이고(이미 있으면 건너뜀) 재개와 같은 프롬프트로 첫 세션을 띄운다. 라벨 만들기나 붙이기가 실패하면 세션을 띄우지 않고, 세션이 실패해도 라벨은 남겨 카드의 「시작/재개…」로 이어 간다(스펙 「기존 이슈 등록」 절 R50~R58, 「프로젝트 저장소·초기 로딩」 절 R59~R63).
 
-서버가 디스크에 쓰는 것은 멈춤 표지 쓰기·지우기와 주인 세션이 끝난 대기 기록 1건 지우기뿐이다. GitHub에 쓰는 것은 기존 이슈 등록의 `epic` 라벨 추가 1종뿐이다 — 체크박스·코멘트·본문은 고치지 않고, 붙인 라벨도 지우지 않는다.
+서버가 디스크에 쓰는 것은 멈춤 표지 쓰기·지우기와 주인 세션이 끝난 대기 기록 1건 지우기뿐이다. GitHub에 쓰는 것은 기존 이슈 등록의 `epic` 라벨 추가와, 저장소에 `epic` 라벨 정의가 없을 때의 라벨 만들기 2종뿐이다 — 체크박스·코멘트·본문은 고치지 않고, 붙이거나 만든 라벨도 지우지 않는다.
 
 ## 참조 상세
 
@@ -66,7 +66,7 @@ relay-dashboard/
 | 키 | 형식 | 기본값 | 검증(틀리면 그 영역만 「설정 필요」) |
 |---|---|---|---|
 | `harnessRoot` | 문자열 | 없음(비면 「harnessRoot 설정 필요」) | 절대 경로이고 그 아래 `AGENTS.md`와 `.agents/hooks/session-handoff.py`가 파일로 있어야 함 |
-| `repositories` | 문자열 배열 | 없음 | `owner/name` 1~20개, 중복 없음 |
+| `repositories` | 문자열 배열 | 없음 | `owner/name` 1~20개, 중복 없음. 대시보드는 이 목록 뒤에 `<harnessRoot>/project/<이름>/`의 GitHub 저장소(`.git/config`의 `origin`이 `https://github.com/…` 또는 `git@github.com:…`)를 디렉터리 이름 순으로 붙여 쓴다 — 점으로 시작하는 이름·`.git`이 파일인 worktree·읽지 못하는 디렉터리는 건너뛰고, 이미 있는 저장소는 다시 넣지 않으며, 합쳐 20개를 넘는 뒤쪽은 버린다(스펙 R59). 설정이 틀리면 하위 저장소가 있어도 「설정 필요」 |
 | `trustedLogins` | `{ "owner/name": ["login", …] }` | 키가 없으면 저장소 소유자 1명(`gh repo view <repo> --json owner`) | 저장소별 GitHub 로그인 목록. 표에 그 저장소가 없거나 빈 목록이면 소유자 1명. 값이 형식에 맞지 않으면 그 저장소가 「설정 필요」. **진행 로그(재개 「다음」)의 신뢰 범위는 이 목록이 아니다** — 저장소 관계 `OWNER`·`MEMBER`·`COLLABORATOR`(위 「동작 방식」 2) |
 | `paseoCli` | 문자열 | `paseo` | `paseo`이거나 파일 이름이 `paseo`인 절대 경로 |
 
@@ -148,7 +148,7 @@ orchestrate는 `paused`가 0 + `none`이거나 69일 때만 계속하고, 그 �
 
 ### 서버 실행 경계
 
-서버가 실행하는 프로세스는 고정 argv뿐이다 — `gh issue list|view`·`gh pr list`·`gh repo view --json owner`(읽기 전용), `gh issue edit <n> --repo <r> --add-label epic`(유일한 GitHub 쓰기, 기존 이슈 등록), `paseo ls|inspect|provider ls|run|send|stop|agent detach`, `python3 <harnessRoot>/.agents/hooks/session-handoff.py context --agent <id> --json`. `shell: false`, 시간 제한 15초(`run`은 30초), 출력 상한 2 MiB이고, 자식 환경에서 `PASEO_AGENT_ID`를 지워 사람 발신으로 보낸다. `process.platform`이 `win32`이면 아무것도 실행하지 않는다.
+서버가 실행하는 프로세스는 고정 argv뿐이다 — `gh issue list|view`·`gh pr list`·`gh repo view --json owner`·`gh label list --repo <r> --search epic --json name --limit 100`(읽기 전용), `gh issue edit <n> --repo <r> --add-label epic`·`gh label create epic --repo <r>`(GitHub 쓰기 2종, 기존 이슈 등록 — 라벨 이름은 상수, `--force` 없음), `paseo ls|inspect|provider ls|run|send|stop|agent detach`, `python3 <harnessRoot>/.agents/hooks/session-handoff.py context --agent <id> --json`. `shell: false`, 시간 제한 15초(`run`은 30초), 출력 상한 2 MiB이고, 자식 환경에서 `PASEO_AGENT_ID`를 지워 사람 발신으로 보낸다. `process.platform`이 `win32`이면 아무것도 실행하지 않는다.
 
 ### 설치 절차
 

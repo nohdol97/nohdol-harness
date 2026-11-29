@@ -4,7 +4,7 @@ import { Text, TextInput, View } from "react-native";
 import type { ControlResult, RegisterInput, RegisterPreviewOutput } from "../shared/control-contracts";
 import { agentLink } from "./logic/agent-link";
 import { ACTION_ICON, REGISTER_ICON } from "./logic/icons";
-import { afterRegister, parseIssueNumber, registerRequest } from "./logic/issue-register";
+import { afterRegister, parseIssueNumber, registerRequest, type RegisterRepos } from "./logic/issue-register";
 import { controlResultView } from "./logic/view";
 import { Button, Data, Lines, Muted, Row, Tag, Warn, type Colors } from "./ui";
 
@@ -23,7 +23,7 @@ const INPUT = (colors: Colors) => ({
 export function RegisterPanel({ colors, compact = false, repos, preview, result, busy, navigation, initial, onPreview, onRegister, onOpenTab, onClose }: {
   colors: Colors;
   compact?: boolean;
-  repos: { choices: string[]; fixed: string | null };
+  repos: RegisterRepos;
   preview: RegisterPreviewOutput | null;
   result: ControlResult | null;
   busy: boolean;
@@ -62,9 +62,19 @@ export function RegisterPanel({ colors, compact = false, repos, preview, result,
       {repos.fixed ? (
         <Data colors={colors}>{repos.fixed}</Data>
       ) : (
-        <Row compact={compact}>
-          {repos.choices.map((r) => <Button key={r} testID="register-repo" label={r} active={picked === r} onPress={() => setPicked(r)} colors={colors} />)}
-        </Row>
+        // R60: settings repositories by owner/name, then project repositories by directory name; an empty group is not drawn.
+        [{ name: "설정 저장소", group: repos.choices.filter((c) => c.project === null) }, { name: "프로젝트", group: repos.choices.filter((c) => c.project !== null) }]
+          .filter(({ group }) => group.length > 0)
+          .map(({ name, group }) => (
+            <View key={name} style={{ gap: 4 }}>
+              <Muted colors={colors}>{name}</Muted>
+              <Row compact={compact}>
+                {group.map(({ repo: r, project }) => (
+                  <Button key={r} testID="register-repo" label={project ?? r} name={r} active={picked === r} onPress={() => setPicked(r)} colors={colors} />
+                ))}
+              </Row>
+            </View>
+          ))
       )}
       <Row compact={compact}>
         <TextInput
@@ -91,7 +101,9 @@ export function RegisterPanel({ colors, compact = false, repos, preview, result,
       {preview?.open ? (
         <>
           <Row compact={compact}>
-            {preview.labeled === null ? null : <Tag entry={preview.labeled ? REGISTER_ICON.labeled : REGISTER_ICON.unlabeled} colors={colors} />}
+            {preview.labeled === null ? null : (
+              <Tag entry={preview.labeled ? REGISTER_ICON.labeled : preview.labelReady === false ? REGISTER_ICON["label-missing"] : REGISTER_ICON.unlabeled} colors={colors} />
+            )}
             {preview.warnings.map((w) => <Tag key={w} entry={REGISTER_ICON[w]} colors={colors} />)}
           </Row>
           <Muted colors={colors}>제공자</Muted>

@@ -20,7 +20,7 @@ import {
 import { epicVerdict, nextHeadTask, type Verdict } from "./parallel";
 import type { ServiceDeps } from "./service";
 import {
-  fromOutcome, ghIssue, ghIssueLabels, ghOwner, ghPr, inspectInfo, lsAgents, readPause, readPending, type GhIssueLabels, type PendingRecord,
+  epicLabelDefined, fromOutcome, ghIssue, ghIssueLabels, ghOwner, ghPr, inspectInfo, lsAgents, readPause, readPending, type GhIssueLabels, type PendingRecord,
 } from "./sources";
 
 // Control service (spec R14–R17, R19–R21, R47, R50–R56). Every method parses its input with its contract first;
@@ -64,6 +64,7 @@ const parallelPrompt = (repo: string, issue: number, title: string, line: string
 const LABEL_FAILED = "epic 라벨 추가 실패 — 세션을 띄우지 않음, 다시 미리 보기";
 const LABEL_KEPT = "epic 라벨은 붙음 — 카드가 「세션 없음」으로 보이고 에픽 상세 「시작/재개…」로 이어감";
 const LABEL_SKIPPED = "epic 라벨 이미 있음 — 건너뜀";
+const LABEL_CREATE_FAILED = "epic 라벨 만들기 실패 — 라벨·세션 없음, 다시 미리 보기";
 const recheckText = (id: string) => `[관제 대시보드] 확인 기록 ${id} — 영향 범위를 다시 측정해 relay-pending.py update로 기록을 갱신해 달라.`;
 
 /** Answers to the people's records always steer: interrupt would cut unrelated work in flight (R19). */
@@ -453,8 +454,9 @@ export function createControl({ exec, readSettings, now = Date.now }: ServiceDep
   }
 
   /**
-   * Everything the verdict table reads, as it is now (R51, R53): settings, trusted logins, the issue and `ls`, all
-   * uncached, plus the R55 hold. `trusted` is the issue's text when the author is in the list (D86), else null.
+   * Everything the verdict table reads, as it is now (R51, R53): settings, trusted logins, the issue, the repository's
+   * epic label definition when the issue lacks the label (R61, R62) and `ls`, all uncached, plus the R55 hold.
+   * `trusted` is the issue's text when the author is in the list (D86), else null.
    */
   async function registerFacts(config: Config, tools: Tools, repo: string, issue: number) {
     const epic = `${repo}#${issue}`;
@@ -462,32 +464,40 @@ export function createControl({ exec, readSettings, now = Date.now }: ServiceDep
     const unset: Read<never> = { ok: false, source: "github", checkedAt, reason: "설정 필요", detail: "" };
     const logins = config.trustedLogins(repo);
     const ready = settingsReady(config, repo) && logins.ok;
+    const trustedLogins = ready && logins.ok ? await loginsOf(logins.value, tools, repo) : unset;
+    const issueRead = ready ? await issueWithLabels(tools, repo, issue) : unset;
+    const view = issueRead !== "not-found" && issueRead.ok ? issueRead.value : null;
+    const labeled = view ? view.labels.some((l) => l.name === EPIC_LABEL) : null;
+    const labelDefs = labeled === false ? await read({ kind: "gh-label-list", repo }, tools, epicLabelDefined, "github") : null;
     const facts = {
       ready,
-      logins: ready && logins.ok ? await loginsOf(logins.value, tools, repo) : unset,
-      issue: ready ? await issueWithLabels(tools, repo, issue) : unset,
+      logins: trustedLogins,
+      issue: issueRead,
+      labelDefs,
       ls: ready ? await read({ kind: "paseo-ls" }, tools, lsAgents, "paseo") : { ...unset, source: "paseo" as const },
       label: epicLabel(epic),
       held: rootHeld(exec, epic, now()) || launchedTasks(exec, epic, now()).length > 0,
     };
-    const view = facts.issue !== "not-found" && facts.issue.ok ? facts.issue.value : null;
+    // R61: already labeled needs no definition; an unread definition is null (and row 2 blocks).
+    const labelReady = labeled ? true : labelDefs?.ok ? labelDefs.value : null;
     const trusted = view && facts.logins.ok && facts.logins.value.some((l) => sameLogin(l, view.author.login)) ? view : null;
     const next = trusted ? parseComments(trusted.comments).latestNext : null;
     const fingerprint = trusted
-      ? registerFingerprint({ repo, issue, title: trusted.title, next, hasTasks: parseChecklist(trusted.body).total > 0 })
+      ? registerFingerprint({ repo, issue, title: trusted.title, next, hasTasks: parseChecklist(trusted.body).total > 0, labelReady })
       : null;
-    return { facts, view, trusted, next, fingerprint };
+    return { facts, view, labeled, labelReady, trusted, next, fingerprint };
   }
 
   async function registerPreview(raw: unknown): Promise<RegisterPreviewOutput> {
     const { repo, issue } = registerPreviewRpc.input.parse(raw);
     const { config, tools } = await setup();
-    const { facts, view, trusted, next, fingerprint } = await registerFacts(config, tools, repo, issue);
+    const { facts, view, labeled, labelReady, trusted, next, fingerprint } = await registerFacts(config, tools, repo, issue);
     const blocked = registerVerdict({ ...facts, busy: registerKeys(`${repo}#${issue}`).some((k) => busy.has(k)) });
     return {
       repo, issue, open: blocked === null, blocked,
       title: trusted?.title ?? null,
-      labeled: view ? view.labels.some((l) => l.name === EPIC_LABEL) : null,
+      labeled,
+      labelReady,
       warnings: view && parseChecklist(view.body).total === 0 ? ["no-tasks"] : [],
       next,
       prompt: trusted ? resumePrompt(repo, issue, trusted.title, next) : "",
@@ -501,7 +511,7 @@ export function createControl({ exec, readSettings, now = Date.now }: ServiceDep
     if (!sendableText(input.prompt) || !input.prompt.trim()) return rejected("invalid-input");
     const { config, tools } = await setup();
     // The preview is not trusted: every row is applied again to fresh reads (R53). The lock above is row 9.
-    const { facts, view, fingerprint } = await registerFacts(config, tools, input.repo, input.issue);
+    const { facts, labeled, labelReady, fingerprint } = await registerFacts(config, tools, input.repo, input.issue);
     const blocked = registerVerdict({ ...facts, busy: false });
     if (blocked === "github-unknown") return failed([], [], "GitHub 이슈 확인 안 됨 — 실행하지 않음, 다시 읽기");
     if (blocked === "paseo-unknown") return failed([], [], "Paseo 확인 안 됨 — 실행하지 않음, 다시 읽기");
@@ -510,14 +520,20 @@ export function createControl({ exec, readSettings, now = Date.now }: ServiceDep
     const launchInput = { ...input, mode: null, thinking: null };
     const checked = await providerCheck(tools, launchInput, null);
     if ("result" in checked) return checked.result;
-    // Label, then session (R54, D90): a failed label starts nothing; a failed session keeps the label.
-    // A verdict of null means the issue was read, so `view` is set.
-    const skip = view!.labels.some((l) => l.name === EPIC_LABEL);
+    // Definition, label, then session (R62, R54, D90): a failed definition or label starts nothing; a failed session keeps the label.
+    // A verdict of null means the issue was read, so `labeled` is set.
+    const skip = labeled === true;
     const steps: StepOutcome[] = [];
+    if (labelReady === false) {
+      // Not labeledAt (R63): no issue carries the label yet.
+      const created = await exec({ kind: "gh-create-epic-label", repo: input.repo }, tools);
+      if (!created.ok) return failed([{ step: "label-create", ok: false }], [], LABEL_CREATE_FAILED);
+      steps.push({ step: "label-create", ok: true });
+    }
     if (!skip) {
       const label = await exec({ kind: "gh-add-epic-label", repo: input.repo, issue: input.issue }, tools);
       // A timed-out label may have landed, but nothing marks it (R56): the next preview shows it.
-      if (!label.ok) return failed([{ step: "label", ok: false }], [], LABEL_FAILED);
+      if (!label.ok) return failed([...steps, { step: "label", ok: false }], [], LABEL_FAILED);
       markLabeled(exec, input.repo, now());
       steps.push({ step: "label", ok: true });
     }

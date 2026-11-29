@@ -8,7 +8,7 @@ import { RegisterPanel } from "./issue-register";
 import { agentLink } from "./logic/agent-link";
 import { useApprovals, useOverview } from "./query";
 import { ACTION_ICON, type IconEntry, PARALLEL_ICON, RECORD_ICON, REGISTER_ICON, STATE_ICON } from "./logic/icons";
-import { registerRepos, submitRegister } from "./logic/issue-register";
+import { registerRepos, submitRegister, type RegisterRepos } from "./logic/issue-register";
 import { ago, overviewGroups, pendingFor, requestErrorText, type Sourced, staleAt, unknownLabel } from "./logic/view";
 import { Button, CountPill, Data, Freshness, Gauge, Muted, PendingCallout, ProgressBar, StateBadge, ToneIcon, Warn, type Colors } from "./ui";
 
@@ -189,7 +189,7 @@ function Count({ entry, name, n, dim, colors }: { entry: IconEntry; name: string
  * press wins), 「등록」 runs `submitRegister`, which re-reads like the other controls and stays pending until then.
  */
 function RegisterSession({ repos, colors, compact, navigation, onClose }: {
-  repos: { choices: string[]; fixed: string | null }; colors: Colors; compact: boolean; navigation: PluginScreenProps["navigation"]; onClose(): void;
+  repos: RegisterRepos; colors: Colors; compact: boolean; navigation: PluginScreenProps["navigation"]; onClose(): void;
 }) {
   const readPreview = useRpc(registerPreviewRpc);
   const register = useRpc(registerRpc);

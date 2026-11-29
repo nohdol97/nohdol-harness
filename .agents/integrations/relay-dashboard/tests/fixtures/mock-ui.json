@@ -14,6 +14,7 @@
         "value": [
           {
             "repo": "example/web",
+            "project": null,
             "read": {
               "state": "fresh",
               "source": "github",
@@ -23,6 +24,7 @@
           },
           {
             "repo": "example/infra",
+            "project": null,
             "read": {
               "state": "fresh",
               "source": "github",
@@ -32,6 +34,7 @@
           },
           {
             "repo": "example/tools",
+            "project": null,
             "read": {
               "state": "fresh",
               "source": "github",
@@ -41,6 +44,7 @@
           },
           {
             "repo": "example/docs",
+            "project": null,
             "read": {
               "state": "fresh",
               "source": "github",

@@ -116,7 +116,8 @@ export const REGISTER_ICON = {
   "no-tasks": entry("TriangleAlert", "warn", "태스크 절 없음"),
   labeled: entry("Tag", "idle", "라벨 있음"),
   unlabeled: entry("Tag", "run", "라벨 추가"),
-} satisfies Record<"open" | "preview" | "run" | RegisterBlocked | "no-tasks" | "labeled" | "unlabeled", IconEntry>;
+  "label-missing": entry("Tag", "run", "라벨 만듦"),
+} satisfies Record<"open" | "preview" | "run" | RegisterBlocked | "no-tasks" | "labeled" | "unlabeled" | "label-missing", IconEntry>;
 
 const ENTRIES = [
   ...Object.values(STATE_ICON), ...Object.values(NODE_ICON), ...Object.values(REASON_ICON), ...Object.values(TASK_ICON),

@@ -72,6 +72,7 @@ export interface ServiceDeps {
 type Failure = Extract<Read<never>, { ok: false }>;
 type Context = { tokens: number | null; reason: z.infer<typeof contextOutput>["reason"] };
 type Card = OverviewOutput["cards"][number];
+type RepoEntry = (OverviewOutput["repos"] & { state: "fresh" })["value"][number];
 
 const needsSetting = (source: Source, checkedAt: number, check: Check<unknown>): Failure => ({
   ok: false, source, checkedAt, reason: "설정 필요", detail: check.ok ? "" : check.detail,
@@ -239,29 +240,23 @@ export function createService({ exec, readSettings, now = Date.now }: ServiceDep
   async function buildOverview(): Promise<OverviewOutput> {
     const { config, r, at } = await load();
     if (!config.repositories.ok) return { repos: present(needsSetting("github", at, config.repositories), at), cards: [] };
-    const entries: { state: ChainState | null; updatedAt: string; card: Card }[] = [];
-    let cost = 0;
-    const repos: OverviewOutput["repos"] & { state: "fresh" } = { state: "fresh", source: "github", checkedAt: new Date(at).toISOString(), value: [] };
-    for (const repo of config.repositories.value) {
-      cost += 1;
+    // R64: repositories and the cards within each are built at once; joined in list order, the answer is the one-at-a-time one.
+    type Built = { cost: number; repo: RepoEntry; entries: { state: ChainState | null; updatedAt: string; card: Card }[] };
+    const built = await Promise.all(config.repositories.value.map(async (repo): Promise<Built> => {
+      const project = config.projects.get(repo) ?? null;
       const trusted = await r.trusted(repo);
       const issues = trusted.ok ? await r.gh({ kind: "gh-issue-list", repo }, ghIssue.array()) : trusted;
-      if (!trusted.ok || !issues.ok) {
-        repos.value.push({ repo, read: present(issues as Failure, at) });
-        continue;
-      }
+      if (!trusted.ok || !issues.ok) return { cost: 1, repo: { repo, project, read: present(issues as Failure, at) }, entries: [] };
       const kept = filterEpics(issues.value, trusted.value, at);
       const open = kept.filter((i) => i.state === "OPEN").length;
-      cost += open ? 1 + open : 0;
-      repos.value.push({ repo, read: present({ ...issues, value: kept.length }, at) });
       const listed = present(issues, at) as { state: "fresh" | "stale"; checkedAt: string };
-      for (const issue of kept) {
+      const entries = await Promise.all(kept.map(async (issue): Promise<Built["entries"][number]> => {
         const split = await r.lanes(repo, issue.number);
         const nodes = mainOf(split);
         const { read } = await r.state(issue, nodes);
         const checklist = parseChecklist(issue.body);
         const session = nodes.ok ? { ...nodes, value: await r.session(nodes.value.at(-1), at) } : nodes;
-        entries.push({
+        return {
           state: read.ok ? read.value : null,
           updatedAt: issue.updatedAt,
           card: {
@@ -281,16 +276,31 @@ export function createService({ exec, readSettings, now = Date.now }: ServiceDep
             parallel: issue.state === "OPEN" ? parallelCounts.get(`${repo}#${issue.number}`) ?? null : null,
             lanesAlive: split.ok ? split.value.lanes.filter((l) => l.nodes.some((n) => n.alive)).length : 0,
           },
-        });
-      }
-    }
-    cycleCost = cost;
-    return { repos, cards: sortCards(entries).map((e) => e.card) };
+        };
+      }));
+      return { cost: 1 + (open ? 1 + open : 0), repo: { repo, project, read: present({ ...issues, value: kept.length }, at) }, entries };
+    }));
+    cycleCost = built.reduce((sum, b) => sum + b.cost, 0);
+    const repos: OverviewOutput["repos"] = { state: "fresh", source: "github", checkedAt: new Date(at).toISOString(), value: built.map((b) => b.repo) };
+    return { repos, cards: sortCards(built.flatMap((b) => b.entries)).map((e) => e.card) };
   }
 
   async function buildEpic(repo: string, issue: number): Promise<EpicOutput> {
     const { config, r, at } = await load();
-    const split = await r.lanes(repo, issue);
+    const listed = config.repositories.ok && config.repositories.value.includes(repo);
+    // R65: the GitHub reads start with the chain's; the PR and list reads are dropped unread when the epic is not trusted.
+    const github = async () => {
+      if (!listed) return null;
+      const prs = r.gh({ kind: "gh-pr-list", repo }, ghPr.array());
+      const list = r.gh({ kind: "gh-issue-list", repo }, ghIssue.array());
+      const view = r.trusted(repo).then(async (trusted) => ({
+        trusted, read: (trusted.ok ? await r.gh({ kind: "gh-issue-view", repo, issue }, ghIssue) : trusted) as Read<GhIssue>,
+      }));
+      // Awaited together so no started read is left unobserved if another rejects.
+      const [{ trusted, read }, prsRead, listRead] = await Promise.all([view, prs, list]);
+      return { trusted, read, prs: prsRead, list: listRead };
+    };
+    const [split, reads] = await Promise.all([r.lanes(repo, issue), github()]);
     const nodes = mainOf(split);
     const lanes = present(split.ok
       ? { ...split, value: await Promise.all(split.value.lanes.map(async (l) => ({ task: l.task, nodes: await r.withContext(l.nodes, null, at) }))) }
@@ -308,12 +318,9 @@ export function createService({ exec, readSettings, now = Date.now }: ServiceDep
         lanes,
       };
     };
-    if (!config.repositories.ok || !config.repositories.value.includes(repo)) {
-      return blank(needsSetting("github", at, { ok: false, detail: "repositories에 없는 저장소" }));
-    }
-    const trusted = await r.trusted(repo);
+    if (!reads) return blank(needsSetting("github", at, { ok: false, detail: "repositories에 없는 저장소" }));
+    const { trusted, read, prs, list } = reads;
     if (!trusted.ok) return blank(trusted);
-    const read = await r.gh({ kind: "gh-issue-view", repo, issue }, ghIssue);
     if (!read.ok) return blank(read);
     if (!trusted.value.some((login) => sameLogin(login, read.value.author.login))) {
       return blank({ ok: false, source: "github", checkedAt: read.checkedAt, reason: "신뢰 안 됨", detail: "trustedLogins 밖의 작성자" });
@@ -321,12 +328,10 @@ export function createService({ exec, readSettings, now = Date.now }: ServiceDep
     const value = read.value;
     const checklist = parseChecklist(value.body);
     const digest = parseComments(value.comments);
-    const prs = await r.gh({ kind: "gh-pr-list", repo }, ghPr.array());
     const taskIds = checklist.tasks.flatMap((t) => (t.id ? [t.id] : []));
     const links = prs.ok ? linkPrs(repo, issue, taskIds, prs.value, trusted.value) : [];
     const { read: chainState, marker } = await r.state(value, nodes);
     // R45·R46: the verdict uses this cycle's reads only, plus the lanes the control just launched (R47).
-    const list = await r.gh({ kind: "gh-issue-list", repo }, ghIssue.array());
     const parallel = epicVerdict({
       repo, issue, view: read, trusted: trusted.value, now: at, lanes: split, prs, list, launched: launchedTasks(exec, key, at),
     });

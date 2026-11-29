@@ -13,7 +13,7 @@ export type Runner = (
 export const TIMEOUT_MS = 15_000;
 /** `paseo run` only (spec R20). */
 export const RUN_TIMEOUT_MS = 30_000;
-/** The one label the dashboard writes (R56) and the list read filters on. */
+/** The one label the dashboard adds and creates (R56, R63) and the list read filters on. */
 export const EPIC_LABEL = "epic";
 export const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
 
@@ -23,6 +23,7 @@ export type ReadCommand =
   | { kind: "gh-issue-labels"; repo: string; issue: number }
   | { kind: "gh-pr-list"; repo: string }
   | { kind: "gh-repo-owner"; repo: string }
+  | { kind: "gh-label-list"; repo: string }
   | { kind: "paseo-ls" }
   | { kind: "paseo-inspect"; agentId: string }
   | { kind: "paseo-provider-ls" }
@@ -35,14 +36,15 @@ export type ControlCommand =
   | { kind: "paseo-send"; agentId: string; behavior: "interrupt" | "steer"; message: string }
   | { kind: "paseo-stop"; agentId: string }
   | { kind: "paseo-detach"; agentId: string }
-  | { kind: "gh-add-epic-label"; repo: string; issue: number };
+  | { kind: "gh-add-epic-label"; repo: string; issue: number }
+  | { kind: "gh-create-epic-label"; repo: string };
 
 export type Command = ReadCommand | ControlCommand;
 
 export const READ_KINDS = [
-  "gh-issue-list", "gh-issue-view", "gh-issue-labels", "gh-pr-list", "gh-repo-owner", "paseo-ls", "paseo-inspect", "paseo-provider-ls", "paseo-successors", "context",
+  "gh-issue-list", "gh-issue-view", "gh-issue-labels", "gh-pr-list", "gh-repo-owner", "gh-label-list", "paseo-ls", "paseo-inspect", "paseo-provider-ls", "paseo-successors", "context",
 ] as const;
-export const CONTROL_KINDS = ["paseo-run", "paseo-send", "paseo-stop", "paseo-detach", "gh-add-epic-label"] as const;
+export const CONTROL_KINDS = ["paseo-run", "paseo-send", "paseo-stop", "paseo-detach", "gh-add-epic-label", "gh-create-epic-label"] as const;
 const controlKinds = new Set<string>(CONTROL_KINDS);
 const isControl = (cmd: Command): cmd is ControlCommand => controlKinds.has(cmd.kind);
 
@@ -131,6 +133,8 @@ export function readArgv(cmd: ReadCommand, tools: Tools): { command: string; arg
       return { command: "gh", args: ["pr", "list", "-R", repo(cmd.repo), "--state", "all", "--limit", String(PR_LIMIT), "--json", PR_FIELDS] };
     case "gh-repo-owner":
       return { command: "gh", args: ["repo", "view", repo(cmd.repo), "--json", "owner"] };
+    case "gh-label-list":
+      return { command: "gh", args: ["label", "list", "--repo", repo(cmd.repo), "--search", EPIC_LABEL, "--json", "name", "--limit", "100"] };
     case "paseo-ls":
       return paseoArgv(tools, ["ls", "-a", "-g", "--json"]);
     case "paseo-inspect":
@@ -170,9 +174,12 @@ export function controlArgv(cmd: ControlCommand, tools: Tools): { command: strin
       return paseoArgv(tools, ["stop", agent(cmd.agentId)]);
     case "paseo-detach":
       return paseoArgv(tools, ["agent", "detach", agent(cmd.agentId)]);
+    // The plugin's two GitHub writes (R56, R63, D80): the label name is this constant, never an input.
     case "gh-add-epic-label":
-      // The plugin's one GitHub write (R56, D80): the label name is this constant, never an input.
       return { command: "gh", args: ["issue", "edit", issue(cmd.issue), "--repo", repo(cmd.repo), "--add-label", EPIC_LABEL] };
+    case "gh-create-epic-label":
+      // No --force: an existing label's color and description stay (R62).
+      return { command: "gh", args: ["label", "create", EPIC_LABEL, "--repo", repo(cmd.repo)] };
   }
 }
 

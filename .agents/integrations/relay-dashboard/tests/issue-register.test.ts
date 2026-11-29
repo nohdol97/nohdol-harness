@@ -4,6 +4,7 @@ import { epicLabel } from "../server/epic-label";
 import {
   CONTROL_KINDS, READ_KINDS, TIMEOUT_MS, controlArgv, createExecutor, readArgv, type ControlCommand, type ReadCommand,
 } from "../server/executor";
+import { labeledAt } from "../server/control";
 import { NOT_FOUND_STDERR, registerVerdict } from "../server/issue-register";
 import type { LsAgent, Read } from "../server/model";
 import { ghIssueLabels, lsAgents, type GhIssueLabels } from "../server/sources";
@@ -53,6 +54,7 @@ const READ_SAMPLES: Record<ReadCommand["kind"], ReadCommand> = {
   "gh-issue-labels": { kind: "gh-issue-labels", repo: "o/r", issue: 47 },
   "gh-pr-list": { kind: "gh-pr-list", repo: "o/r" },
   "gh-repo-owner": { kind: "gh-repo-owner", repo: "o/r" },
+  "gh-label-list": { kind: "gh-label-list", repo: "o/r" },
   "paseo-ls": { kind: "paseo-ls" },
   "paseo-inspect": { kind: "paseo-inspect", agentId: LAST },
   "paseo-provider-ls": { kind: "paseo-provider-ls" },
@@ -65,6 +67,7 @@ const CONTROL_SAMPLES: Record<ControlCommand["kind"], ControlCommand> = {
   "paseo-stop": { kind: "paseo-stop", agentId: LAST },
   "paseo-detach": { kind: "paseo-detach", agentId: LAST },
   "gh-add-epic-label": { kind: "gh-add-epic-label", repo: "o/r", issue: 47 },
+  "gh-create-epic-label": { kind: "gh-create-epic-label", repo: "o/r" },
 };
 const TOOLS = { paseoCli: "paseo", harnessRoot: "/h" };
 
@@ -98,10 +101,10 @@ test("C90 (R56): relay.register with a `label` key is invalid-input", async () =
   assert.equal(s.writes().length, 0);
 });
 
-test("C90 (R56·R20): every executor kind builds its argv, and the only gh writes are the one label edit", () => {
+test("C90 (R56·R20·R63): every executor kind builds its argv, and the only gh writes are the label edit and the label create", () => {
   const kinds = new Set([...Object.keys(READ_SAMPLES), ...Object.keys(CONTROL_SAMPLES)]);
   assert.deepEqual([...kinds].sort(), [...READ_KINDS, ...CONTROL_KINDS].sort(), "the samples cover exactly READ_KINDS ∪ CONTROL_KINDS");
-  const READ_VERBS = ["issue list", "issue view", "pr list", "repo view"];
+  const READ_VERBS = ["issue list", "issue view", "pr list", "repo view", "label list"];
   const argvs: { kind: string; command: string; args: string[] }[] = [];
   for (const kind of READ_KINDS) argvs.push({ kind, ...readArgv(READ_SAMPLES[kind], TOOLS) });
   for (const kind of CONTROL_KINDS) argvs.push({ kind, ...controlArgv(CONTROL_SAMPLES[kind], TOOLS) });
@@ -111,6 +114,8 @@ test("C90 (R56·R20): every executor kind builds its argv, and the only gh write
   for (const a of gh) {
     if (a.kind === "gh-add-epic-label") {
       assert.deepEqual(a.args, ["issue", "edit", "47", "--repo", "o/r", "--add-label", "epic"]);
+    } else if (a.kind === "gh-create-epic-label") {
+      assert.deepEqual(a.args, ["label", "create", "epic", "--repo", "o/r"]);
     } else {
       assert.ok(READ_VERBS.includes(`${a.args[0]} ${a.args[1]}`), `${a.kind}: gh ${a.args.slice(0, 2).join(" ")} is a read verb`);
     }
@@ -136,7 +141,7 @@ const session = (n: number, labels: Record<string, string>, status = "idle"): Ls
 const LABEL = epicLabel("o/r#43");
 type VerdictInput = Parameters<typeof registerVerdict>[0];
 const clean = (): VerdictInput => ({
-  ready: true, logins: ok(["a"]), issue: ok(issueOf()), ls: ok([], "paseo"), label: LABEL, held: false, busy: false,
+  ready: true, logins: ok(["a"]), issue: ok(issueOf()), labelDefs: null, ls: ok([], "paseo"), label: LABEL, held: false, busy: false,
 });
 const verdict = (patch: Partial<VerdictInput>) => registerVerdict({ ...clean(), ...patch });
 
@@ -146,6 +151,7 @@ test("C91 (R51): each of the nine rows alone gives its reason, and nothing gives
     ["settings", { ready: false }],
     ["github-unknown", { issue: unread("github") }],
     ["github-unknown", { logins: unread("github") }],
+    ["github-unknown", { labelDefs: unread("github") }],
     ["not-found", { issue: "not-found" }],
     ["not-issue", { issue: ok(issueOf({ url: "https://github.com/o/r/pull/42" })) }],
     ["closed", { issue: ok(issueOf({ state: "CLOSED" })) }],
@@ -765,4 +771,114 @@ test("C100 (R52): the preview and run results pass the contract", async () => {
   const { s, input } = await registerReady();
   registerPreviewOutput.parse(await previewOf(s));
   controlResult.parse(await s.control.register(input));
+});
+
+// ---- 2026-11-30 revision: the epic label definition (R61–R63) ----
+
+const RELABEL_FAILED = "epic 라벨 만들기 실패 — 라벨·세션 없음, 다시 미리 보기";
+
+test("C112 (R61): an unlabeled issue in a repository without the epic label definition previews labelReady false", async () => {
+  const w = new RegisterWorld();
+  w.labelDefs = ["epics", "old-epic"];
+  const s = setupRegister(w);
+  const p = registerPreviewOutput.parse(await previewOf(s));
+  assert.deepEqual([p.open, p.labeled, p.labelReady], [true, false, false]);
+  assert.deepEqual(s.labelLists().map((c) => c.args), [["label", "list", "--repo", REPO, "--search", "epic", "--json", "name", "--limit", "100"]]);
+});
+
+test("C112 (R61): a definition named epic in any case is labelReady true; an issue already labeled reads no label list and is true", async () => {
+  for (const name of ["epic", "Epic", "EPIC"]) {
+    const w = new RegisterWorld();
+    w.labelDefs = ["bug", name];
+    assert.equal(registerPreviewOutput.parse(await previewOf(setupRegister(w))).labelReady, true, name);
+  }
+  const w = new RegisterWorld();
+  w.labels = ["epic"];
+  w.labelDefs = [];
+  const s = setupRegister(w);
+  const p = registerPreviewOutput.parse(await previewOf(s));
+  assert.deepEqual([p.labeled, p.labelReady], [true, true]);
+  assert.equal(s.labelLists().length, 0, "no gh label list");
+});
+
+test("C112 (R61): a failed label list is github-unknown, labelReady null; an unread issue reads no label list", async () => {
+  const w = new RegisterWorld();
+  w.failVerbs.add("label list");
+  const p = registerPreviewOutput.parse(await previewOf(setupRegister(w)));
+  assert.deepEqual([p.open, p.blocked, p.labelReady], [false, "github-unknown", null]);
+  const gone = new RegisterWorld();
+  gone.viewStderr = STDERR_999999;
+  const s = setupRegister(gone);
+  const q = registerPreviewOutput.parse(await previewOf(s));
+  assert.deepEqual([q.blocked, q.labelReady], ["not-found", null]);
+  assert.equal(s.labelLists().length, 0);
+});
+
+test("C112 (R61·D87): labelReady is the fingerprint's fifth value — two previews differing only in it differ", async () => {
+  const fp = async (defs: string[]) => {
+    const w = new RegisterWorld();
+    w.labelDefs = defs;
+    return registerPreviewOutput.parse(await previewOf(setupRegister(w))).fingerprint;
+  };
+  const ready = await fp(["epic"]);
+  const missing = await fp([]);
+  assert.match(ready ?? "", /^[0-9a-f]{16}$/);
+  assert.match(missing ?? "", /^[0-9a-f]{16}$/);
+  assert.notEqual(ready, missing);
+});
+
+test("C113 (R62): labelReady false runs label create → issue edit → paseo run → detach, argv exactly, no --force", async () => {
+  const { s, result } = await registerAfter(() => {}, { model: MODEL }, (w) => (w.labelDefs = []));
+  const done = accepted(result);
+  assert.deepEqual(s.writes().map((c) => [c.command, ...c.args]), [
+    ["gh", "label", "create", "epic", "--repo", REPO],
+    ["gh", "issue", "edit", String(ISSUE), "--repo", REPO, "--add-label", "epic"],
+    ["paseo", "run", "--no-wait", "--json", "--provider", `claude/${MODEL}`, "--cwd", s.root, "--label", `relay-epic=${epicLabel(EPIC)}`, promptOf(NEXT)],
+    ["paseo", "agent", "detach", NEW],
+  ]);
+  assert.deepEqual(done.steps, [{ step: "label-create", ok: true }, { step: "label", ok: true }, { step: "run", ok: true }, { step: "detach", ok: true }]);
+  assert.ok(s.labelLists().length >= 2, "the run read the label list again");
+});
+
+test("C113 (R62): labelReady true creates nothing", async () => {
+  const { s, result } = await registerAfter(() => {});
+  accepted(result);
+  assert.equal(s.creates().length, 0);
+});
+
+for (const [name, reply] of [["exit 1", { exitCode: 1 }], ["timeout", { fail: "timeout" }]] as const) {
+  test(`C113 (R62): a label create ending in ${name} adds no label and starts no session, failed at label-create`, async () => {
+    const { s, result } = await registerAfter((w) => (w.createReply = reply), {}, (w) => (w.labelDefs = []));
+    const out = failed(result);
+    assert.deepEqual([s.creates().length, s.edits().length, s.runs().length], [1, 0, 0]);
+    assert.deepEqual(out.steps, [{ step: "label-create", ok: false }]);
+    assert.equal(out.detail, RELABEL_FAILED);
+  });
+}
+
+test("C113 (R62): a label definition that appeared after the preview is issue-changed, and nothing is written", async () => {
+  const { s, result } = await registerAfter((w) => (w.labelDefs = ["epic"]), {}, (w) => (w.labelDefs = []));
+  rejected(result, "issue-changed");
+  untouched(s);
+});
+
+test("C114 (R63): the executor's GitHub writes are exactly gh-add-epic-label and gh-create-epic-label, and neither takes a label name", () => {
+  const ghWrites = CONTROL_KINDS.filter((k) => controlArgv(CONTROL_SAMPLES[k], TOOLS).command === "gh");
+  assert.deepEqual([...ghWrites].sort(), ["gh-add-epic-label", "gh-create-epic-label"]);
+  for (const k of ghWrites) {
+    assert.ok(Object.keys(CONTROL_SAMPLES[k]).every((f) => ["kind", "repo", "issue"].includes(f)), `${k}: no label field`);
+    const args = controlArgv(CONTROL_SAMPLES[k], TOOLS).args;
+    assert.equal(args.filter((a) => /epic/i.test(a)).length, 1, `${k}: one epic, the constant`);
+  }
+  assert.deepEqual(controlArgv({ kind: "gh-create-epic-label", repo: "o/r" }, TOOLS), { command: "gh", args: ["label", "create", "epic", "--repo", "o/r"] });
+  assert.throws(() => controlArgv({ kind: "gh-create-epic-label", repo: "-o/r" }, TOOLS));
+});
+
+test("C114 (R63): a label create that succeeds while the label edit fails leaves no labeledAt; a label edit that succeeds does", async () => {
+  const { s, result } = await registerAfter((w) => (w.editReply = { exitCode: 1 }), {}, (w) => (w.labelDefs = []));
+  assert.deepEqual(failed(result).steps, [{ step: "label-create", ok: true }, { step: "label", ok: false }]);
+  assert.equal(labeledAt(s.exec, REPO), null);
+  const ok = await registerAfter(() => {}, {}, (w) => (w.labelDefs = []));
+  accepted(ok.result);
+  assert.notEqual(labeledAt(ok.s.exec, REPO), null);
 });

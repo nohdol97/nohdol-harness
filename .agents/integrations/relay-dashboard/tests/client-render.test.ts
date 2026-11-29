@@ -1166,12 +1166,12 @@ const VERDICT_TABLE: Record<string, [icon: string, phrase: string]> = {
 };
 const U32_LINE = "epic 라벨이 없어 카드가 없음 — GitHub에서 라벨을 다시 붙이면 카드가 돌아옴";
 const REG_PREVIEW = {
-  repo: "o/web", issue: 47, open: true, blocked: null, title: "등록할 이슈", labeled: false, warnings: [], next: "T4 화면",
+  repo: "o/web", issue: 47, open: true, blocked: null, title: "등록할 이슈", labeled: false, labelReady: true, warnings: [], next: "T4 화면",
   prompt: "이어서 하자 — #47 등록할 이슈. 첫 행동: T4 화면\n(외부 텍스트 봉투)", fingerprint: "0123456789abcdef",
   providers: [{ provider: "claude", hasModes: true }, { provider: "pi", hasModes: false }],
 };
-const REG_REPOS = { choices: ["o/web", "o/infra"], fixed: null };
-const REG_ONE = { choices: ["o/web"], fixed: "o/web" };
+const REG_REPOS = { choices: [{ repo: "o/web", project: null }, { repo: "o/infra", project: null }], fixed: null };
+const REG_ONE = { choices: [{ repo: "o/web", project: null }], fixed: "o/web" };
 const REG_ACCEPTED = {
   status: "accepted", steps: [{ step: "label", ok: true }, { step: "run", ok: true }, { step: "detach", ok: true }], warnings: [], notice: null,
   newAgentId: NEW_ID, delivery: null, sent: null,
@@ -1190,7 +1190,7 @@ const regOverview = (repos: string[] | "unknown") => {
   const o = clone(UI.data.overview);
   o.repos = repos === "unknown"
     ? { state: "unknown", source: "github", checkedAt: iso(MIN), reason: "설정 필요", detail: "" }
-    : { state: "fresh", source: "github", checkedAt: iso(MIN), value: repos.map((repo) => ({ repo, read: { state: "fresh", source: "github", checkedAt: iso(MIN), value: 1 } })) };
+    : { state: "fresh", source: "github", checkedAt: iso(MIN), value: repos.map((repo) => ({ repo, project: null, read: { state: "fresh", source: "github", checkedAt: iso(MIN), value: 1 } })) };
   return o;
 };
 const runButton = (r: Rendered) => within(r.root, "register-run");
@@ -1264,6 +1264,46 @@ test("C102 (R51·R58): an open preview shows the no-tasks warning and the label 
   assert.deepEqual(sent, [{ repo: "o/web", issue: 47, expectedFingerprint: "0123456789abcdef", prompt: REG_PREVIEW.prompt, provider: "claude", model: null }]);
   const labeled = await regPanel({ preview: { ...REG_PREVIEW, labeled: true }, initial: ready });
   assert.ok(texts(labeled.root).some((t) => t.text === "라벨 있음") && iconNames(labeled.root).includes("Tag"), "labeled: 「라벨 있음」");
+});
+
+test("C111 (R60): one settings repository and two project repositories draw 「설정 저장소」 then 「프로젝트」, project buttons by directory name with owner/name as their accessible name", async () => {
+  const repos = { choices: [{ repo: "o/web", project: null }, { repo: "o/app", project: "app" }, { repo: "o/api", project: "api" }], fixed: null };
+  const r = await regPanel({ repos });
+  const order = all(r.root);
+  const header = (text: string) => order.filter((n) => n.type === "Text" && n.text === text);
+  assert.equal(header("설정 저장소").length, 1);
+  assert.equal(header("프로젝트").length, 1);
+  const chips = within(r.root, "register-repo");
+  assert.deepEqual(chips.map((c) => c.text), ["o/web", "app", "api"]);
+  assert.deepEqual(chips.map((c) => c.label), ["o/web", "o/app", "o/api"]);
+  const at = (n: RNode) => order.indexOf(n);
+  assert.ok(at(header("설정 저장소")[0]) < at(chips[0]) && at(chips[0]) < at(header("프로젝트")[0]) && at(header("프로젝트")[0]) < at(chips[1]), "each group under its name");
+  assert.equal(within(r.root, "register-preview")[0].disabled, true, "nothing is chosen for the user (D82)");
+  const picked: unknown[] = [];
+  const p = await regPanel({ repos, initial: { repo: "o/app", issue: "5" }, onPreview: (t: unknown) => picked.push(t) });
+  p.press(within(p.root, "register-preview")[0]);
+  assert.deepEqual(picked, [{ repo: "o/app", issue: 5 }], "a project repository previews by owner/name");
+});
+
+test("C111 (R60): one repository stays fixed text with no group names; without project repositories there is no 「프로젝트」 group", async () => {
+  const one = await regPanel({ repos: { choices: [{ repo: "o/app", project: "app" }], fixed: "o/app" } });
+  assert.equal(within(one.root, "register-repo").length, 0);
+  assert.ok(texts(one.root).some((t) => t.text === "o/app"));
+  assert.ok(!texts(one.root).some((t) => t.text === "설정 저장소" || t.text === "프로젝트"), "no group names");
+  const settingsOnly = await regPanel({ repos: REG_REPOS });
+  assert.ok(texts(settingsOnly.root).some((t) => t.text === "설정 저장소"));
+  assert.ok(!texts(settingsOnly.root).some((t) => t.text === "프로젝트"), "no empty 「프로젝트」 group");
+  const projectsOnly = await regPanel({ repos: { choices: [{ repo: "o/app", project: "app" }, { repo: "o/api", project: "api" }], fixed: null } });
+  assert.ok(!texts(projectsOnly.root).some((t) => t.text === "설정 저장소"), "no empty 「설정 저장소」 group");
+});
+
+test("C112 (R61): labelReady false shows the 「라벨 만듦」 Tag in the label place instead of 「라벨 추가」", async () => {
+  const ready = { repo: "o/web", issue: "47", provider: "claude" };
+  const r = await regPanel({ preview: { ...REG_PREVIEW, labeled: false, labelReady: false }, initial: ready });
+  assert.equal(texts(r.root).filter((t) => t.text === "라벨 만듦").length, 1);
+  assert.ok(!texts(r.root).some((t) => t.text === "라벨 추가"));
+  assert.ok(iconNames(r.root).includes("Tag"));
+  assert.equal(runButton(r)[0].disabled, false, "「등록」 stays open");
 });
 
 test("C102 (R52·D87): 「등록」 is closed with no provider chosen, while busy, and when the panel's number or repository is not the preview's", async () => {

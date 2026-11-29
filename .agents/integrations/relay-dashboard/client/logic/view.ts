@@ -207,7 +207,7 @@ const REJECTED: Record<RejectReason, string> = {
 
 const STEP: Record<StepOutcome["step"], string> = {
   marker: "멈춤 표지 쓰기", stop: "paseo stop", send: "메시지 전송", run: "새 세션 띄우기", detach: "탭 분리", successors: "후속 세션 확인",
-  label: "epic 라벨 추가",
+  "label-create": "epic 라벨 만들기", label: "epic 라벨 추가",
 };
 
 export const PAUSE_RECORDED = "예약 기록됨 — 세션이 태스크 경계에서 읽습니다";

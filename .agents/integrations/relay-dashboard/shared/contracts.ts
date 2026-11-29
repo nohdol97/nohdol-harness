@@ -71,7 +71,8 @@ export const overviewRpc = defineRpc({
   /** `wait`: wait for a new server snapshot (R42, the manual refresh). */
   input: z.strictObject({ wait: z.boolean().optional() }),
   output: z.strictObject({
-    repos: sourced(z.array(z.strictObject({ repo, read: sourced(z.number().int().nonnegative()) }))),
+    /** `project`: a project repository's directory name, null for a settings repository (R59). */
+    repos: sourced(z.array(z.strictObject({ repo, project: z.string().nullable(), read: sourced(z.number().int().nonnegative()) }))),
     cards: z.array(card),
   }),
 });

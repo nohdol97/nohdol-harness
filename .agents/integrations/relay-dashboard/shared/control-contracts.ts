@@ -50,7 +50,7 @@ export const rejectReasons = [
 ] as const;
 
 export const stepOutcome = z.strictObject({
-  step: z.enum(["marker", "stop", "send", "run", "detach", "successors", "label"]),
+  step: z.enum(["marker", "stop", "send", "run", "detach", "successors", "label-create", "label"]),
   ok: z.boolean(),
 });
 
@@ -149,6 +149,8 @@ export const registerPreviewOutput = z.strictObject({
   blocked: z.enum(registerBlocked).nullable(),
   title: text.nullable(),
   labeled: z.boolean().nullable(),
+  /** The repository defines the epic label (R61): true when the issue already has it, null when not read or unreadable. */
+  labelReady: z.boolean().nullable(),
   warnings: z.array(z.enum(["no-tasks"])),
   next: text.nullable(),
   prompt: text,

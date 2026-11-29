@@ -13,6 +13,8 @@ export function registerVerdict(input: {
   ready: boolean;
   logins: Read<string[]>;
   issue: Read<GhIssueLabels> | "not-found";
+  /** Whether the repository defines the epic label (R61); null when it was not read. */
+  labelDefs: Read<boolean> | null;
   ls: Read<LsAgent[]>;
   label: string;
   held: boolean;
@@ -20,7 +22,7 @@ export function registerVerdict(input: {
 }): RegisterBlocked | null {
   const { ready, logins, issue, ls } = input;
   if (!ready) return "settings";
-  if (!logins.ok || (issue !== "not-found" && !issue.ok)) return "github-unknown";
+  if (!logins.ok || (issue !== "not-found" && !issue.ok) || (input.labelDefs !== null && !input.labelDefs.ok)) return "github-unknown";
   if (issue === "not-found") return "not-found";
   // `gh issue view` answers a PR number with the PR (measured, D83).
   if (/\/pull\/\d+$/.test(issue.value.url)) return "not-issue";
@@ -32,8 +34,10 @@ export function registerVerdict(input: {
   return input.busy ? "busy" : null;
 }
 
-/** SHA-256 of (`<repo>#<n>`, title, 「다음」, task section present), first 16 lowercase hex characters (D87). */
-export function registerFingerprint(input: { repo: string; issue: number; title: string; next: string | null; hasTasks: boolean }): string {
-  const fields = [`${input.repo}#${input.issue}`, input.title, input.next, input.hasTasks];
+/** SHA-256 of (`<repo>#<n>`, title, 「다음」, task section present, labelReady), first 16 lowercase hex characters (D87, R61). */
+export function registerFingerprint(input: {
+  repo: string; issue: number; title: string; next: string | null; hasTasks: boolean; labelReady: boolean | null;
+}): string {
+  const fields = [`${input.repo}#${input.issue}`, input.title, input.next, input.hasTasks, input.labelReady];
   return createHash("sha256").update(JSON.stringify(fields)).digest("hex").slice(0, 16);
 }

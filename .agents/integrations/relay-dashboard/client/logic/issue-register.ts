@@ -15,10 +15,13 @@ export function parseIssueNumber(text: string): number | null {
   return n <= Number.MAX_SAFE_INTEGER ? n : null;
 }
 
+/** The repositories the panel offers, with their project directory names (R59·R60). */
+export type RegisterRepos = { choices: { repo: string; project: string | null }[]; fixed: string | null };
+
 /** The repositories the panel offers: one fixed repository, or the choices in the overview's order; none when unread or empty. */
-export function registerRepos(overview: OverviewOutput | undefined): { choices: string[]; fixed: string | null } {
-  const choices = !overview || overview.repos.state === "unknown" ? [] : overview.repos.value.map((r) => r.repo);
-  return { choices, fixed: choices.length === 1 ? choices[0] : null };
+export function registerRepos(overview: OverviewOutput | undefined): RegisterRepos {
+  const choices = !overview || overview.repos.state === "unknown" ? [] : overview.repos.value.map(({ repo, project }) => ({ repo, project }));
+  return { choices, fixed: choices.length === 1 ? choices[0].repo : null };
 }
 
 /** The request 「등록」 sends, or null while the preview, the target, the provider or the prompt does not allow it. An empty model is the provider's default. */

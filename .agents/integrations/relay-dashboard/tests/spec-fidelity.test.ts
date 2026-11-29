@@ -59,10 +59,11 @@ function registerIconRows(): Record<string, { icon: string; tone: string; label:
 }
 
 // Holds today: it reads the spec table, which is the criterion's source.
-test("C105 (R58): the spec's icon table has the fifteen rows (3 buttons, 9 verdicts, 3 flags)", () => {
+test("C105 (R58·R61): the spec's icon table has the sixteen rows (3 buttons, 9 verdicts, 4 flags)", () => {
   const rows = registerIconRows();
   assert.deepEqual(Object.keys(rows).sort(), [
-    "busy", "closed", "github-unknown", "has-session", "labeled", "no-tasks", "not-found", "not-issue", "open", "paseo-unknown", "preview", "run", "settings", "unlabeled", "untrusted",
+    "busy", "closed", "github-unknown", "has-session", "label-missing", "labeled", "no-tasks", "not-found", "not-issue", "open", "paseo-unknown", "preview", "run", "settings",
+    "unlabeled", "untrusted",
   ]);
 });
 
@@ -72,13 +73,13 @@ test("C105 (R30·R58): REGISTER_ICON equals the spec table, ICON_NAMES holds the
   for (const name of ["ListPlus", "Search", "SearchX", "CircleSlash", "UserX", "Tag"]) assert.ok(ICON_NAMES.includes(name), `ICON_NAMES has ${name}`);
   const { renderScreen } = await import("./render/render");
   const preview = {
-    repo: "o/web", issue: 47, open: true, blocked: null, title: "t", labeled: false, warnings: ["no-tasks"], next: null, prompt: "p", fingerprint: "0123456789abcdef",
+    repo: "o/web", issue: 47, open: true, blocked: null, title: "t", labeled: false, labelReady: false, warnings: ["no-tasks"], next: null, prompt: "p", fingerprint: "0123456789abcdef",
     providers: [{ provider: "claude", hasModes: true }],
   };
   for (const blocked of [null, "has-session", "untrusted", "not-found", "closed", "busy", "settings"]) {
     const r = await renderScreen({
       screen: { component: "RegisterPanel", props: {
-        repos: { choices: ["o/web"], fixed: "o/web" }, preview: { ...preview, blocked, open: blocked === null }, result: null, busy: false,
+        repos: { choices: [{ repo: "o/web", project: null }], fixed: "o/web" }, preview: { ...preview, blocked, open: blocked === null }, result: null, busy: false,
         initial: { repo: "o/web", issue: "47", provider: "claude" }, onPreview() {}, onRegister() {}, onOpenTab() {}, onClose() {},
       } },
       data: {}, now: "2026-11-29T05:05:00.000Z",
