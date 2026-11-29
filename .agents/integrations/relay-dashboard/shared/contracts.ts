@@ -21,6 +21,9 @@ export const endReasons = ["완료", "후속 세션으로 교대", "현재 태�
 export const parallelReasons = ["deps-unparsed", "deps-pending", "t0-hold", "held-lane", "held-main", "declared", "pr-open"] as const;
 export type ParallelReason = (typeof parallelReasons)[number];
 
+/** A value read longer ago than this is stale (R4); the server marks it, the screen re-derives it (R41). */
+export const STALE_AFTER_MS = 10 * 60_000;
+
 /** A value with its source and read time; `unknown` never carries a value (R4). */
 export function sourced<T extends z.ZodType>(value: T) {
   const source = z.enum(sources);
@@ -65,7 +68,8 @@ const card = z.strictObject({
 
 export const overviewRpc = defineRpc({
   name: "relay.overview",
-  input: z.strictObject({}),
+  /** `wait`: wait for a new server snapshot (R42, the manual refresh). */
+  input: z.strictObject({ wait: z.boolean().optional() }),
   output: z.strictObject({
     repos: sourced(z.array(z.strictObject({ repo, read: sourced(z.number().int().nonnegative()) }))),
     cards: z.array(card),
@@ -109,7 +113,7 @@ const node = z.strictObject({
 
 export const marker = z.strictObject({ reason: z.enum(["after-task", "stop"]), requestedAt: time.nullable(), honored: z.boolean() });
 
-export const epicInput = z.strictObject({ repo, issue: issueNumber });
+export const epicInput = z.strictObject({ repo, issue: issueNumber, wait: z.boolean().optional() });
 
 export const epicRpc = defineRpc({
   name: "relay.epic",

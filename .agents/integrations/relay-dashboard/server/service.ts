@@ -26,25 +26,41 @@ import {
   type Read,
   type Source,
 } from "./model";
-import { NotImplementedError } from "../shared/not-implemented";
 import { launchedTasks } from "./control";
 import { epicVerdict } from "./parallel";
+import { createSnapshot } from "./snapshot";
 import { contextOutput, fromOutcome, ghIssue, ghOwner, ghPr, inspectInfo, lsAgents, parseJson, readPause, readPending } from "./sources";
 
 // Read RPC handlers (spec R4, R6–R9, R12). Each area is read on its own, so one failing source or
 // setting leaves only its area unknown (C17).
 
-export const GITHUB_CACHE_MS = 60_000;
-
-// #46 (spec R43, D68·D69): read-cost values. T0 lands the values only; T2 uses them and removes GITHUB_CACHE_MS.
+// Read cost (spec R43, D68·D69): GitHub answers are reused for githubTtlMs(one cycle's reads), the owner lookup for an hour.
 export const GITHUB_TTL_MIN_MS = 15_000;
 export const GITHUB_BUDGET_PER_HOUR = 1000;
 export const OWNER_TTL_MS = 3_600_000;
 export const INSPECT_CONCURRENCY = 4;
 
-/** GitHub reuse time for one cycle of `cost` reads: max(15 s, cost × 3600 s ÷ 1000). #46 T0 stub — T2 implements it. */
+/** GitHub reuse time for one cycle of `cost` reads: max(15 s, cost × 3600 s ÷ 1000). */
 export function githubTtlMs(cost: number): number {
-  throw new NotImplementedError("C75");
+  return Math.max(GITHUB_TTL_MIN_MS, (cost * 3_600_000) / GITHUB_BUDGET_PER_HOUR);
+}
+
+/** Runs at most `limit` tasks at once across every caller; the rest wait in order. */
+function limiter(limit: number) {
+  let active = 0;
+  const waiting: (() => void)[] = [];
+  return async <T>(task: () => Promise<T>): Promise<T> => {
+    if (active < limit) active++;
+    else await new Promise<void>((r) => waiting.push(r));
+    try {
+      return await task();
+    } finally {
+      // A waiting task takes the slot over; otherwise it is freed.
+      const next = waiting.shift();
+      if (next) next();
+      else active--;
+    }
+  };
 }
 
 export interface ServiceDeps {
@@ -62,11 +78,17 @@ const needsSetting = (source: Source, checkedAt: number, check: Check<unknown>):
 });
 
 export function createService({ exec, readSettings, now = Date.now }: ServiceDeps) {
-  // GitHub answers are reused for 60 s (R4); failures are not cached. Identical concurrent reads share one run (R43).
+  // GitHub answers are reused (R43); failures are not cached. Identical concurrent reads share one run (R43).
   const ghCache = new Map<string, { checkedAt: number; stdout: string }>();
   const ghInFlight = new Map<string, Promise<{ checkedAt: number; outcome: ExecOutcome }>>();
+  /** One cycle's GitHub reads, from the last built overview (R43); 0 until one is built, which gives the 15 s floor. */
+  let cycleCost = 0;
+  /** An ended session's last inspect and the `ls` status it was read under; reused while that status holds (R43, D69). */
+  const endedInspects = new Map<string, { lsStatus: string; read: Read<InspectInfo> }>();
   /** Each epic's candidate count from its last built detail; a card shows null until one is built (R46). */
   const parallelCounts = new Map<string, number | null>();
+  /** One `inspect` limit for the whole service: the warm-up and the preload read every open epic at once (R43). */
+  const inspectSlot = limiter(INSPECT_CONCURRENCY);
 
   /** The reads of one RPC call; the agent list, each inspect and the pending records are read once per call. */
   function reads(config: Config) {
@@ -83,7 +105,8 @@ export function createService({ exec, readSettings, now = Date.now }: ServiceDep
     async function gh<T>(cmd: ReadCommand, schema: z.ZodType<T>): Promise<Read<T>> {
       const key = JSON.stringify(cmd);
       const hit = ghCache.get(key);
-      if (hit && now() - hit.checkedAt < GITHUB_CACHE_MS) return parseJson(hit.stdout, "github", hit.checkedAt, schema, "gh");
+      const ttl = cmd.kind === "gh-repo-owner" ? OWNER_TTL_MS : githubTtlMs(cycleCost);
+      if (hit && now() - hit.checkedAt < ttl) return parseJson(hit.stdout, "github", hit.checkedAt, schema, "gh");
       let run = ghInFlight.get(key);
       if (!run) {
         const checkedAt = now();
@@ -103,9 +126,19 @@ export function createService({ exec, readSettings, now = Date.now }: ServiceDep
       once(JSON.stringify(cmd), async (): Promise<Read<T>> => {
         const checkedAt = now();
         if (!config.paseoCli.ok) return needsSetting("paseo", checkedAt, config.paseoCli);
-        return fromOutcome(await exec(cmd, tools), "paseo", checkedAt, schema, "paseo");
+        const run = () => exec(cmd, tools);
+        return fromOutcome(await (cmd.kind === "paseo-inspect" ? inspectSlot(run) : run()), "paseo", checkedAt, schema, "paseo");
       });
     const inspect = (agentId: string) => paseo<InspectInfo>({ kind: "paseo-inspect", agentId }, inspectInfo);
+    /** A chain member's inspect: an ended one is reused while its `ls` status is unchanged, a live one is read (R43). */
+    async function memberInspect({ id, status }: LsAgent): Promise<Read<InspectInfo>> {
+      const kept = endedInspects.get(id);
+      if (kept && kept.lsStatus === status) return kept.read;
+      const read = await inspect(id);
+      if (read.ok && !isAlive(read.value.Status, read.value.Archived)) endedInspects.set(id, { lsStatus: status, read });
+      else endedInspects.delete(id);
+      return read;
+    }
 
     async function trusted(repo: string): Promise<Read<string[]>> {
       const check = config.trustedLogins(repo);
@@ -120,11 +153,12 @@ export function createService({ exec, readSettings, now = Date.now }: ServiceDep
       const list = await paseo<LsAgent[]>({ kind: "paseo-ls" }, lsAgents);
       if (!list.ok) return list;
       const label = epicLabel(`${repo}#${issue}`);
+      const members = chainMembers(list.value, label);
+      const reads = await Promise.all(members.map(memberInspect));
       const infos = new Map<string, InspectInfo>();
-      for (const member of chainMembers(list.value, label)) {
-        const info = await inspect(member.id);
+      for (const [i, info] of reads.entries()) {
         if (!info.ok) return info;
-        infos.set(member.id, info.value);
+        infos.set(members[i].id, info.value);
       }
       return { ...list, value: buildLanes(list.value, label, infos) };
     }
@@ -195,12 +229,14 @@ export function createService({ exec, readSettings, now = Date.now }: ServiceDep
     return { config, r: reads(config), at: now() };
   };
 
-  async function overview(): Promise<OverviewOutput> {
+  async function buildOverview(): Promise<OverviewOutput> {
     const { config, r, at } = await load();
     if (!config.repositories.ok) return { repos: present(needsSetting("github", at, config.repositories), at), cards: [] };
     const entries: { state: ChainState | null; updatedAt: string; card: Card }[] = [];
+    let cost = 0;
     const repos: OverviewOutput["repos"] & { state: "fresh" } = { state: "fresh", source: "github", checkedAt: new Date(at).toISOString(), value: [] };
     for (const repo of config.repositories.value) {
+      cost += 1;
       const trusted = await r.trusted(repo);
       const issues = trusted.ok ? await r.gh({ kind: "gh-issue-list", repo }, ghIssue.array()) : trusted;
       if (!trusted.ok || !issues.ok) {
@@ -208,6 +244,8 @@ export function createService({ exec, readSettings, now = Date.now }: ServiceDep
         continue;
       }
       const kept = filterEpics(issues.value, trusted.value, at);
+      const open = kept.filter((i) => i.state === "OPEN").length;
+      cost += open ? 1 + open : 0;
       repos.value.push({ repo, read: present({ ...issues, value: kept.length }, at) });
       const listed = present(issues, at) as { state: "fresh" | "stale"; checkedAt: string };
       for (const issue of kept) {
@@ -239,10 +277,11 @@ export function createService({ exec, readSettings, now = Date.now }: ServiceDep
         });
       }
     }
+    cycleCost = cost;
     return { repos, cards: sortCards(entries).map((e) => e.card) };
   }
 
-  async function epic({ repo, issue }: z.infer<typeof epicInput>): Promise<EpicOutput> {
+  async function buildEpic(repo: string, issue: number): Promise<EpicOutput> {
     const { config, r, at } = await load();
     const split = await r.lanes(repo, issue);
     const nodes = mainOf(split);
@@ -312,6 +351,27 @@ export function createService({ exec, readSettings, now = Date.now }: ServiceDep
     };
   }
 
+  // Snapshots (R42): the overview, and each epic's detail on its own.
+  const overviewSnapshot = createSnapshot(buildOverview, { now });
+  const epicSnapshots = new Map<string, ReturnType<typeof createSnapshot<EpicOutput>>>();
+
+  function overview({ wait }: { wait?: boolean } = {}): Promise<OverviewOutput> {
+    return overviewSnapshot.get({ wait });
+  }
+
+  function epic({ repo, issue, wait }: z.infer<typeof epicInput>): Promise<EpicOutput> {
+    const key = `${repo}#${issue}`;
+    let snapshot = epicSnapshots.get(key);
+    if (!snapshot) epicSnapshots.set(key, (snapshot = createSnapshot(() => buildEpic(repo, issue), { now })));
+    return snapshot.get({ wait });
+  }
+
+  /** The warm-up at load (R42): the overview and every open epic's detail, unasked. */
+  async function warm(): Promise<void> {
+    const { cards } = await overview();
+    await Promise.all(cards.filter((c) => c.issueState === "OPEN").map((c) => epic({ repo: c.repo, issue: c.number })));
+  }
+
   async function approvals(): Promise<ApprovalsOutput> {
     const { r, at } = await load();
     const read = await r.pending();
@@ -335,5 +395,5 @@ export function createService({ exec, readSettings, now = Date.now }: ServiceDep
     };
   }
 
-  return { overview, epic, approvals };
+  return { overview, epic, approvals, warm };
 }

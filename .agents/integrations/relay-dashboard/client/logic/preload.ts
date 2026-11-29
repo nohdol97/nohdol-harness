@@ -1,9 +1,17 @@
 import type { PluginCommandCapabilities } from "@getpaseo/plugin/client";
 import type { QueryClient } from "@tanstack/react-query";
-import { NotImplementedError } from "../../shared/not-implemented";
+import { approvalsRpc, epicRpc, overviewRpc, type OverviewOutput } from "../../shared/contracts";
+import { keys } from "./keys";
+import { refetchInterval } from "./refetch";
 
 // Preload from the client registration function (spec R40, D65): overview, approvals and every open epic's
-// detail into the screens' queryClient, every 10 s while the app is active. #46 T0 stub — T2 implements it.
+// detail into the screens' queryClient, at once and then every 10 s while the app is active (R41). One batch at a
+// time; a failed read leaves that key's previous value in the cache.
+
+/** The epics the preload reads: the overview's open cards. */
+export function openEpics(overview: OverviewOutput | undefined): { repo: string; issue: number }[] {
+  return (overview?.cards ?? []).filter((c) => c.issueState === "OPEN").map((c) => ({ repo: c.repo, issue: c.number }));
+}
 
 export function startPreload(deps: {
   rpc: PluginCommandCapabilities["rpc"];
@@ -12,5 +20,58 @@ export function startPreload(deps: {
   setInterval?: typeof setInterval;
   clearInterval?: typeof clearInterval;
 }): () => void {
-  throw new NotImplementedError("C70");
+  const { rpc, queryClient, appState, setInterval: every = setInterval, clearInterval: stopEvery = clearInterval } = deps;
+  let stopped = false;
+  let running = false;
+  let timer: ReturnType<typeof setInterval> | null = null;
+
+  /** Stores the read's value under `key`; on failure the previous value stays. Resolves with the value or undefined. */
+  const put = async <T>(key: readonly unknown[], read: () => Promise<T>): Promise<T | undefined> => {
+    try {
+      const value = await read();
+      queryClient.setQueryData(key, value);
+      return value;
+    } catch {
+      return undefined;
+    }
+  };
+
+  async function batch() {
+    if (running || stopped) return;
+    running = true;
+    try {
+      const approvals = put(keys.approvals(), () => rpc(approvalsRpc, {}));
+      const overview = await put(keys.overview(), () => rpc(overviewRpc, {}));
+      await Promise.all([
+        approvals,
+        ...(stopped ? [] : openEpics(overview)).map(({ repo, issue }) => put(keys.epic(repo, issue), () => rpc(epicRpc, { repo, issue }))),
+      ]);
+    } finally {
+      running = false;
+    }
+  }
+
+  /** Active: one batch now, then one per period. Otherwise no timer and no reads. */
+  function follow(state: string) {
+    const period = refetchInterval({ appState: state });
+    if (period === false) {
+      if (timer !== null) stopEvery(timer);
+      timer = null;
+      return;
+    }
+    if (timer !== null) return;
+    void batch();
+    timer = every(() => void batch(), period);
+  }
+
+  const subscription = appState.addEventListener("change", (state) => {
+    if (!stopped) follow(state);
+  });
+  follow(appState.currentState);
+  return () => {
+    stopped = true;
+    subscription.remove();
+    if (timer !== null) stopEvery(timer);
+    timer = null;
+  };
 }

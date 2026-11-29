@@ -6,17 +6,18 @@ import { resumePreviewRpc, resumeRpc, type ResumePreviewOutput } from "../shared
 import { resumeBlockedText, resumeDrift, resumeModalView, resumeModelFor, resumeRequest } from "./logic/resume";
 import { controlResultView, requestErrorText } from "./logic/view";
 import { ACTION_ICON } from "./logic/icons";
-import { keys, useBusy, useControl } from "./query";
+import { keys } from "./logic/keys";
+import { useBusy, useControl } from "./query";
 import { Button, Lines, Muted, Row, Warn, type Colors } from "./ui";
 
 // 재개 모달 (spec R14, R23 ③): server preview, editable prompt, provider choice with the manual-only note.
 
-interface Props { host: string; repo: string; issue: number; colors: Colors; compact: boolean; onClose(): void }
+interface Props { repo: string; issue: number; colors: Colors; compact: boolean; onClose(): void }
 
 export function ResumePanel(props: Props) {
-  const { host, repo, issue, colors } = props;
+  const { repo, issue, colors } = props;
   const rpc = useRpc(resumePreviewRpc);
-  const preview = useQuery({ queryKey: keys.preview(host, repo, issue), queryFn: () => rpc({ repo, issue }), refetchInterval: false });
+  const preview = useQuery({ queryKey: keys.preview(repo, issue), queryFn: () => rpc({ repo, issue }), refetchInterval: false });
   return (
     <View style={{ gap: 8, padding: 10, borderRadius: 8, borderWidth: 1, borderColor: colors.accent }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
@@ -30,7 +31,7 @@ export function ResumePanel(props: Props) {
   );
 }
 
-function ResumeForm({ host, repo, issue, colors, compact, preview, reread }: Props & { preview: ResumePreviewOutput; reread(): void }) {
+function ResumeForm({ repo, issue, colors, compact, preview, reread }: Props & { preview: ResumePreviewOutput; reread(): void }) {
   const view = resumeModalView(preview);
   const blocked = resumeBlockedText(preview);
   const [provider, setProvider] = useState<string | null>(view.selected?.provider ?? null);
@@ -39,8 +40,8 @@ function ResumeForm({ host, repo, issue, colors, compact, preview, reread }: Pro
   const [draft, setDraft] = useState({ prompt: preview.prompt, basedOnNext: preview.next });
   const drift = resumeDrift(preview, draft.basedOnNext);
   const [outcome, setOutcome] = useState<{ tone: "ok" | "warn" | "error"; lines: string[] } | null>(null);
-  const send = useControl(resumeRpc, host, preview.lastAgentId ?? "-");
-  const busy = useBusy(host, preview.lastAgentId);
+  const send = useControl(resumeRpc, preview.lastAgentId ?? "-", { repo, issue });
+  const busy = useBusy(preview.lastAgentId);
   const request = resumeRequest(preview, { repo, issue }, { provider, model, ...draft });
   const submit = () => {
     if (request) send.mutateAsync(request).then((r) => setOutcome(controlResultView("resume", r)), (e) => setOutcome({ tone: "error", lines: [requestErrorText(e)] }));

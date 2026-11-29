@@ -862,7 +862,7 @@ test("#45 T7 rework (SF4): buttons in a column size to their label and centre it
 });
 
 // ---- #46 T0 scaffold (ADR 067): C72 (cache-first screens, R41), C84·C85 (parallel buttons, R48), C88 (recomputed staleness, R41) ----
-// Expected failures until #46 T2 (C72·C88) and T5 (C84·C85) land. Imports stay inside the tests so this block only appends.
+// Expected failures until #46 T5 (C84·C85) lands; #46 T2 removed the C72·C88 markers. Imports stay inside the tests so this block only appends.
 
 const L1_ID = "00000000-0000-4000-8000-000000004111";
 const L2_ID = "00000000-0000-4000-8000-000000004112";
@@ -921,7 +921,7 @@ const rowOf = (r: Rendered, title: string) => {
   return rows[0];
 };
 
-expectedFailure("C72 (R41): with overview and epic in the cache there is no loading, fetching or not; without them one loading", async () => {
+test("C72 (R41): with overview and epic in the cache there is no loading, fetching or not; without them one loading", async () => {
   const data = { overview: UI.data.overview, epic: epics[41] };
   for (const fetching of [undefined, ["overview", "epic"] as ("overview" | "epic")[]]) {
     const where = fetching ? "while fetching" : "cached";
@@ -1063,7 +1063,7 @@ expectedFailure("C85 (R29·R48): parallel icons come from the icons table, the n
   }
 });
 
-expectedFailure("C88 (R41): a fresh value 11 minutes old draws stale (dim, empty dot), 9 minutes old fresh; unknown is 「확인 안 됨」 at any age", async () => {
+test("C88 (R41): a fresh value 11 minutes old draws stale (dim, empty dot), 9 minutes old fresh; unknown is 「확인 안 됨」 at any age", async () => {
   const { freshnessOf, shown } = await import("../client/logic/view");
   const old = sourced("github", "fresh", 11, "값");
   const recent = sourced("github", "fresh", 9, "값");
@@ -1091,5 +1091,28 @@ expectedFailure("C88 (R41): a fresh value 11 minutes old draws stale (dim, empty
     const du = await dot(u);
     assert.deepEqual(iconNames(du), ["CircleHelp"], `unknown ${minutes} min: CircleHelp`);
     assert.ok(du.text.includes("확인 안 됨"), `unknown ${minutes} min: 「확인 안 됨」`);
+  }
+});
+
+test("C88 (R41): an overview card whose GitHub read or session is fresh but 11 minutes old dims those rows; 9 minutes old does not", async () => {
+  const at41 = (patch: (card: OverviewOutput["cards"][number]) => void) => {
+    const overview = clone(UI.data.overview);
+    patch(overview.cards.find((c) => c.number === 41)!);
+    return render({ screen: "overview", data: { overview, approvals: UI.data.approvals } });
+  };
+  const dimmed = (r: Rendered) => all(cardOf(r, 41)!).filter((n) => n.style.opacity === "0.5").length;
+  for (const minutes of [11, 9]) {
+    const github = await at41((c) => (c.freshness = { state: "fresh", source: "github", checkedAt: iso(minutes * MIN) }));
+    const session = await at41((c) => {
+      assert.ok(c.session.state === "fresh", "fixture: #41's session is fresh");
+      c.session = { ...c.session, checkedAt: iso(minutes * MIN) };
+    });
+    if (minutes === 11) {
+      assert.ok(dimmed(github) > 0, "GitHub read fresh but 11 min old: the progress, 「다음」 and activity rows are dimmed");
+      assert.ok(dimmed(session) > 0, "session fresh but 11 min old: the session rows are dimmed");
+    } else {
+      assert.equal(dimmed(github), 0, "GitHub read 9 min old: nothing dimmed");
+      assert.equal(dimmed(session), 0, "session 9 min old: nothing dimmed");
+    }
   }
 });

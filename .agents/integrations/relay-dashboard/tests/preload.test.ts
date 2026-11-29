@@ -1,16 +1,19 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { keys } from "../client/logic/keys";
 import { startPreload } from "../client/logic/preload";
+import { controlMutation, epicQuery, overviewQuery, rereadNow } from "../client/logic/queries";
 import { REFETCH_MS, refetchInterval } from "../client/logic/refetch";
 import { registerRelayClient } from "../client/logic/register";
 import type { OverviewOutput } from "../shared/contracts";
-import { HERE, expectedFailure } from "./helpers";
+import { test } from "node:test";
+import { HERE } from "./helpers";
 
-// #46 T0 scaffold (ADR 067): C70 (preload from the registration function, R40) and C71 (10 s while active, R41).
-// Expected failures until #46 T2 lands.
+// #46 (ADR 067): C70 (preload from the registration function, R40), C71 (10 s while active, R41) and C89's client half
+// (the waited re-read, R41).
+// T0 wrote them as expected failures; #46 T2 removed the markers when it landed.
 
 const UI = JSON.parse(readFileSync(join(HERE, "fixtures", "mock-ui.json"), "utf8")) as { data: { overview: OverviewOutput; approvals: unknown; epics: Record<string, unknown> } };
 const OVERVIEW = UI.data.overview;
@@ -82,7 +85,7 @@ function assertOneBatch(h: ReturnType<typeof harness>, n: number) {
   for (const key of OPEN) assert.equal(epics.filter((e) => JSON.stringify(e) === JSON.stringify(key)).length, n, `relay.epic ${key.repo}#${key.issue}`);
 }
 
-expectedFailure("C70 (R40): startPreload reads overview, every open epic and approvals into the cache, again every 10 s, never overlapping", async () => {
+test("C70 (R40): startPreload reads overview, every open epic and approvals into the cache, again every 10 s, never overlapping", async () => {
   assert.ok(OPEN.length >= 2 && OPEN.length < OVERVIEW.cards.length, "fixture: some open and some closed cards");
   const h = harness();
   const stop = startPreload(h.deps);
@@ -110,7 +113,7 @@ expectedFailure("C70 (R40): startPreload reads overview, every open epic and app
   stop();
 });
 
-expectedFailure("C70 (R40): background reads nothing, active reads at once, cleanup stops it, and a failed read keeps the previous value", async () => {
+test("C70 (R40): background reads nothing, active reads at once, cleanup stops it, and a failed read keeps the previous value", async () => {
   const h = harness("background");
   const stop = startPreload(h.deps);
   await flush();
@@ -132,6 +135,18 @@ expectedFailure("C70 (R40): background reads nothing, active reads at once, clea
   assert.equal(h.count("relay.overview"), 3, "the batch after ran");
   assert.deepEqual(h.queryClient.getQueryData(keys.overview()), OVERVIEW, "a failed overview read keeps the previous value");
 
+  // Going to background while running stops the reads; back to active reads one batch at once.
+  h.reply["relay.overview"] = async () => OVERVIEW;
+  h.reply["relay.epic"] = async (input) => ({ marker: `${input.repo}#${input.issue}` });
+  await h.changeState("background");
+  const held = h.calls.length;
+  await h.advance(60_000);
+  assert.equal(h.calls.length, held, "background while running: nothing is read");
+  await h.changeState("active");
+  assert.equal(h.count("relay.overview"), 4, "back to active: the overview at once");
+  assert.equal(h.count("relay.approvals"), 4, "back to active: the approvals at once");
+  assert.equal(h.count("relay.epic"), OPEN.length * 3, "back to active: every open epic at once");
+
   stop();
   const after = h.calls.length;
   await h.advance(60_000);
@@ -140,7 +155,7 @@ expectedFailure("C70 (R40): background reads nothing, active reads at once, clea
   assert.equal(h.calls.length, after, "after cleanup nothing is read");
 });
 
-expectedFailure("C70 (R40): registerRelayClient starts the preload when it registers, and its cleanup stops it", async () => {
+test("C70 (R40): registerRelayClient starts the preload when it registers, and its cleanup stops it", async () => {
   const h = harness();
   const client = { addScreen: () => () => {}, addSidebarHeaderItem: () => () => {}, addCommandCenterItem: () => () => {}, rpc: h.deps.rpc };
   const deps: Partial<Deps> = { queryClient: h.queryClient, appState: h.deps.appState, setInterval: h.deps.setInterval, clearInterval: h.deps.clearInterval };
@@ -154,11 +169,108 @@ expectedFailure("C70 (R40): registerRelayClient starts the preload when it regis
   assert.equal(h.count("relay.overview"), 1, "the registration cleanup stops the preload");
 });
 
-expectedFailure("C71 (R41): refetchInterval is 10 s while active and off otherwise", () => {
+test("C71 (R41): refetchInterval is 10 s while active and off otherwise", () => {
   assert.equal(REFETCH_MS, 10_000);
   // Called loosely: #46's input is { appState } only (the visible flag goes, D66).
   const interval = refetchInterval as unknown as (input: { appState: string }) => number | false;
   assert.equal(interval({ appState: "active" }), 10_000);
   assert.equal(interval({ appState: "background" }), false);
   assert.equal(interval({ appState: "inactive" }), false);
+});
+
+test("C71 (R40·R41): the overview query is fresh for 10 s; an epic query polls only when the cached overview does not list it as open", () => {
+  const read = async () => null;
+  const overview = overviewQuery(read);
+  assert.deepEqual(overview.queryKey, keys.overview());
+  assert.equal(overview.staleTime, 10_000);
+  const [open] = OPEN;
+  const closed = OVERVIEW.cards.find((c) => c.issueState !== "OPEN")!;
+  const epic = (repo: string, issue: number, cached: OverviewOutput | undefined, appState = "active") =>
+    epicQuery(read, { repo, issue, overview: cached, appState });
+  assert.deepEqual(epic(open.repo, open.issue, OVERVIEW).queryKey, keys.epic(open.repo, open.issue));
+  assert.equal(epic(open.repo, open.issue, OVERVIEW).staleTime, 10_000);
+  assert.equal(epic(open.repo, open.issue, OVERVIEW).refetchInterval, false, "an open epic is the preload's: no polling");
+  assert.equal(epic(closed.repo, closed.number, OVERVIEW).refetchInterval, 10_000, "a closed epic polls every 10 s while active");
+  assert.equal(epic(closed.repo, closed.number, OVERVIEW, "background").refetchInterval, false, "and not in the background");
+  assert.equal(epic(open.repo, open.issue, undefined).refetchInterval, 10_000, "no overview cached yet: the epic polls");
+});
+
+test("C89 (R41·R42): the waited re-read asks for the overview and the given epic with wait: true even while both are mounted, re-reads the rest, and settles after them", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const [a, b] = OPEN;
+  for (const key of [keys.overview(), keys.approvals(), keys.epic(a.repo, a.issue), keys.epic(b.repo, b.issue)]) client.setQueryData(key, "old");
+  const calls: unknown[][] = [];
+  let finish = () => {};
+  const read = {
+    overview: (input: unknown) => {
+      calls.push(["overview", input]);
+      return new Promise<string>((r) => (finish = () => r("new overview")));
+    },
+    epic: async (input: unknown) => {
+      calls.push(["epic", input]);
+      return "new epic";
+    },
+  };
+  // The screen mounts both queries; their own queryFn reads without wait, as the components' do.
+  const mounted = [keys.overview(), keys.epic(a.repo, a.issue)].map((queryKey) =>
+    new QueryObserver(client, {
+      queryKey, staleTime: 10_000,
+      queryFn: async () => {
+        calls.push(["mounted read without wait", queryKey]);
+        return "unwaited";
+      },
+    }).subscribe(() => {}));
+  await flush();
+  assert.equal(calls.length, 0, "mounting over fresh values reads nothing");
+  let settled = false;
+  const done = rereadNow(client, read, a).then(() => (settled = true));
+  await flush();
+  assert.deepEqual(calls, [["overview", { wait: true }], ["epic", { repo: a.repo, issue: a.issue, wait: true }]], "only waited reads, no mounted refetch without wait");
+  assert.equal(settled, false, "it settles only after the waited reads (a control stays busy until then)");
+  finish();
+  await done;
+  assert.equal(client.getQueryData(keys.overview()), "new overview");
+  assert.equal(client.getQueryData(keys.epic(a.repo, a.issue)), "new epic");
+  assert.equal(client.getQueryState(keys.approvals())?.isInvalidated, true, "the approvals re-read");
+  assert.equal(client.getQueryState(keys.epic(b.repo, b.issue))?.isInvalidated, true, "another epic re-reads");
+  for (const unsubscribe of mounted) unsubscribe();
+
+  calls.length = 0;
+  read.overview = async () => {
+    calls.push(["overview"]);
+    throw new Error("down");
+  };
+  await rereadNow(client, read, null);
+  assert.deepEqual(calls, [["overview"]], "no epic: only the overview is waited for, and a failure does not reject");
+  assert.ok(client.getQueryState(keys.overview())?.error, "the failure lands in the overview query's error state");
+});
+
+test("C89 (R21·R41): a control's mutation is keyed by its agent, sends its input, and on settling waits for the overview and that control's epic", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const [a] = OPEN;
+  const calls: unknown[][] = [];
+  let finish = () => {};
+  const read = {
+    overview: (input: unknown) => {
+      calls.push(["overview", input]);
+      return new Promise<string>((r) => (finish = () => r("new overview")));
+    },
+    epic: async (input: unknown) => {
+      calls.push(["epic", input]);
+      return "new epic";
+    },
+  };
+  const sent: unknown[] = [];
+  const options = controlMutation(client, read, async (input: { agentId: string }) => void sent.push(input), "agent-1", a);
+  assert.deepEqual(options.mutationKey, keys.control("agent-1"));
+  await options.mutationFn({ agentId: "agent-1" });
+  assert.deepEqual(sent, [{ agentId: "agent-1" }]);
+  let settled = false;
+  const done = Promise.resolve(options.onSettled()).then(() => (settled = true));
+  await flush();
+  assert.deepEqual(calls, [["overview", { wait: true }], ["epic", { repo: a.repo, issue: a.issue, wait: true }]], "the control's epic is waited for");
+  assert.equal(settled, false, "onSettled resolves only after the waited reads (the control stays busy)");
+  finish();
+  await done;
+  assert.equal(client.getQueryData(keys.epic(a.repo, a.issue)), "new epic");
 });

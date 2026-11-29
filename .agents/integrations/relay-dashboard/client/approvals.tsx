@@ -13,7 +13,7 @@ import { Button, Checkbox, CountPill, Data, Freshness, Lines, Muted, Row, Sectio
 // 승인 대기함 (spec R9, R19, R35): one record at a time; the server re-reads and re-checks before sending (T7).
 
 interface Common {
-  host: string; colors: Colors; compact: boolean; now: number; navigation: PluginScreenProps["navigation"];
+  colors: Colors; compact: boolean; now: number; navigation: PluginScreenProps["navigation"];
   /** The header's epic chip (F-A5): opens that epic's detail. */
   onOpenEpic(repo: string, issue: number): void;
 }
@@ -22,8 +22,8 @@ type Shown = { tone: "ok" | "warn" | "error"; lines: string[] } | null;
 interface CardOutcome { outcome: Shown; show: Show }
 
 export function Approvals(props: Common) {
-  const { host, colors, now } = props;
-  const query = useApprovals(host);
+  const { colors, now } = props;
+  const query = useApprovals();
   // Outcomes live here, not in the cards: a record that vanishes (resolve) unmounts its card, and its
   // 「반영됨」 must still show (R20a, C43). Each render recomputes them from the latest inbox read.
   // Kept with the fingerprint it was sent for, so an updated record's new card never shows the old version's result.
@@ -38,7 +38,7 @@ export function Approvals(props: Common) {
     };
   };
   const gone = goneRecordKeys(Object.keys(outcomes), query.data);
-  if (query.isPending) return <Muted colors={colors}>승인 대기함을 읽는 중…</Muted>;
+  if (query.isPending) return <Muted testID="loading" colors={colors}>승인 대기함을 읽는 중…</Muted>;
   if (query.isError) return <Warn colors={colors}>{requestErrorText(query.error)}</Warn>;
   const inbox = query.data.inbox;
   const fresh = <Freshness values={[inbox]} now={now} colors={colors} />;
@@ -126,14 +126,14 @@ function Field({ label, extra, colors, children }: { label: string; extra?: Reac
 const frame = (colors: Colors, border?: string) => ({ gap: 8, padding: 12, borderRadius: 8, borderWidth: border ? 2 : 1, borderColor: border ?? colors.border });
 
 function ConfirmCard(props: Common & CardOutcome & { record: ConfirmRecord }) {
-  const { host, colors, compact, now, record, outcome, show } = props;
+  const { colors, compact, now, record, outcome, show } = props;
   const [stage, setStage] = useState<ApprovalStage>("idle");
   const [seen] = useState(record.fingerprint);
-  const busy = useBusy(host, record.agentId);
+  const busy = useBusy(record.agentId);
   const v = confirmView(record, { checked: false, typed: "", reason: "", seen, busy }, now);
   const ids = { agentId: record.agentId, recordId: record.recordId };
-  const recheck = useControl(recheckRpc, host, record.agentId);
-  const close = useControl(closeRecordRpc, host, record.agentId);
+  const recheck = useControl(recheckRpc, record.agentId, record.epic);
+  const close = useControl(closeRecordRpc, record.agentId, record.epic);
   // F-A8: the impact measurement as one freshness mark — a dot within 10 minutes, its time in the accessibility name.
   const measured: Sourced<null> = { state: v.expired ? "stale" : "fresh", source: "영향 범위 측정", checkedAt: record.impactCheckedAt, value: null };
   const move = (event: "start" | "reject" | "cancel") => setStage((s) => nextStage(s, event));
@@ -164,19 +164,19 @@ function ConfirmCard(props: Common & CardOutcome & { record: ConfirmRecord }) {
  * The confirm and reject stages of one confirm record (R35, R19). The check, the typed word and the reason live
  * here, so leaving the stage (취소) or a new fingerprint (the card's key) drops them. Exported for the render seam.
  */
-export function ConfirmStageBody({ stage, record, host, colors, compact, now, show, onCancel }: {
-  stage: Exclude<ApprovalStage, "idle">; record: ConfirmRecord; host: string; colors: Colors; compact: boolean; now: number;
+export function ConfirmStageBody({ stage, record, colors, compact, now, show, onCancel }: {
+  stage: Exclude<ApprovalStage, "idle">; record: ConfirmRecord; colors: Colors; compact: boolean; now: number;
   show: Show; onCancel(): void;
 }) {
   const [checked, setChecked] = useState(false);
   const [typed, setTyped] = useState("");
   const [reason, setReason] = useState("");
   const [seen] = useState(record.fingerprint);
-  const busy = useBusy(host, record.agentId);
+  const busy = useBusy(record.agentId);
   const v = confirmView(record, { checked, typed, reason, seen, busy }, now);
   const ids = { agentId: record.agentId, recordId: record.recordId, fingerprint: seen };
-  const approve = useControl(approveRpc, host, record.agentId);
-  const reject = useControl(rejectRpc, host, record.agentId);
+  const approve = useControl(approveRpc, record.agentId, record.epic);
+  const reject = useControl(rejectRpc, record.agentId, record.epic);
   const input = { padding: 8, borderRadius: 8, borderWidth: 1, borderColor: colors.border, color: colors.foreground, backgroundColor: colors.surface0 };
   const cancel = <Button label="취소" onPress={onCancel} colors={colors} />;
   if (stage === "reject") {
@@ -206,16 +206,16 @@ export function ConfirmStageBody({ stage, record, host, colors, compact, now, sh
 }
 
 function QuestionCard(props: Common & CardOutcome & { record: QuestionRecord }) {
-  const { host, colors, compact, record, outcome, show } = props;
+  const { colors, compact, record, outcome, show } = props;
   const [optionId, setOptionId] = useState<string | null>(null);
   const [freeText, setFreeText] = useState("");
   const [seen] = useState(record.fingerprint);
-  const busy = useBusy(host, record.agentId);
+  const busy = useBusy(record.agentId);
   const v = questionView(record, { optionId, freeText, seen, busy });
   const choice = v.answer;
   const ids = { agentId: record.agentId, recordId: record.recordId, fingerprint: seen };
-  const answer = useControl(answerRpc, host, record.agentId);
-  const close = useControl(closeRecordRpc, host, record.agentId);
+  const answer = useControl(answerRpc, record.agentId, record.epic);
+  const close = useControl(closeRecordRpc, record.agentId, record.epic);
   return (
     <View style={{ ...frame(colors), borderColor: colors.statusWarning }}>
       <Header {...props} />

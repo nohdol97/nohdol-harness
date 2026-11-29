@@ -84,8 +84,8 @@ export function Body({ colors, children, dim }: { colors: Colors; children: Reac
   return <Text style={{ color: colors.foreground, fontSize: 13, lineHeight: 20, opacity: dim ? 0.55 : 1 }}>{children}</Text>;
 }
 
-export function Muted({ colors, children }: { colors: Colors; children: ReactNode }) {
-  return <Text style={{ color: colors.foregroundMuted, fontSize: 12, lineHeight: 18 }}>{children}</Text>;
+export function Muted({ colors, children, testID }: { colors: Colors; children: ReactNode; testID?: string }) {
+  return <Text testID={testID} style={{ color: colors.foregroundMuted, fontSize: 12, lineHeight: 18 }}>{children}</Text>;
 }
 
 /** A conditional warning line (B2 exception `warn`). */

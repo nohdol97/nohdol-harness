@@ -4,23 +4,18 @@ import type { PluginRpcContract } from "@getpaseo/plugin";
 import { useEffect, useState } from "react";
 import { AppState } from "react-native";
 import type { z } from "zod";
-import { approvalsRpc, epicRpc, overviewRpc } from "../shared/contracts";
+import { approvalsRpc, epicRpc, overviewRpc, type OverviewOutput } from "../shared/contracts";
 import type { controlResult } from "../shared/control-contracts";
-import { refetchInterval } from "./logic/refetch";
+import { keys } from "./logic/keys";
+import { controlMutation, epicQuery, overviewQuery, rereadNow } from "./logic/queries";
+import { REFETCH_MS } from "./logic/refetch";
 
-// Data wiring for the screen (spec R4, R21). The plugin owns its QueryClient so the screen and the
-// sidebar share one cache whether or not the host provides a provider. No automatic retries (R21).
+// Data wiring for the screen (spec R40, R41, R21). The plugin owns its QueryClient so the preload, the screen and
+// the sidebar share one cache whether or not the host provides a provider. No automatic retries (R21).
+// The preload keeps the overview, the approvals and every open epic's detail fresh; components read that cache and
+// read on mount only when a value is missing or older than 10 s. Only queries outside the preload poll themselves.
 
 export const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-
-export const keys = {
-  all: (host: string) => ["relay", host] as const,
-  overview: (host: string) => ["relay", host, "overview"] as const,
-  epic: (host: string, repo: string, issue: number) => ["relay", host, "epic", repo, issue] as const,
-  approvals: (host: string) => ["relay", host, "approvals"] as const,
-  preview: (host: string, repo: string, issue: number) => ["relay", host, "resume-preview", repo, issue] as const,
-  control: (host: string, agentId: string) => ["relay", host, "control", agentId] as const,
-};
 
 function useAppState(): string {
   const [state, setState] = useState<string>(AppState.currentState ?? "active");
@@ -31,46 +26,44 @@ function useAppState(): string {
   return state;
 }
 
-/** A mounted query component is on screen; the app state decides the rest (C37). */
-function usePolling(): number | false {
-  return refetchInterval({ appState: useAppState(), visible: true });
-}
-
-export function useOverview(host: string) {
+export function useOverview() {
   const rpc = useRpc(overviewRpc);
-  return useQuery({ queryKey: keys.overview(host), queryFn: () => rpc({}), refetchInterval: usePolling() });
+  return useQuery(overviewQuery(() => rpc({})));
 }
 
-export function useEpic(host: string, repo: string, issue: number) {
+export function useEpic(repo: string, issue: number) {
   const rpc = useRpc(epicRpc);
-  return useQuery({ queryKey: keys.epic(host, repo, issue), queryFn: () => rpc({ repo, issue }), refetchInterval: usePolling() });
+  const overview = useQueryClient().getQueryData<OverviewOutput>(keys.overview());
+  return useQuery(epicQuery(() => rpc({ repo, issue }), { repo, issue, overview, appState: useAppState() }));
 }
 
-export function useApprovals(host: string) {
+export function useApprovals() {
   const rpc = useRpc(approvalsRpc);
-  return useQuery({ queryKey: keys.approvals(host), queryFn: () => rpc({}), refetchInterval: usePolling() });
+  return useQuery({ queryKey: keys.approvals(), queryFn: () => rpc({}), staleTime: REFETCH_MS });
 }
 
-export function useRefresh(host: string): () => void {
+/** 「지금 다시 읽기」: the overview and the selected epic wait for a new server snapshot (R42 `wait`); the rest re-read. */
+export function useRefresh(selected: { repo: string; issue: number } | null): () => void {
   const client = useQueryClient();
-  return () => void client.invalidateQueries({ queryKey: keys.all(host) });
+  const overview = useRpc(overviewRpc);
+  const epic = useRpc(epicRpc);
+  return () => void rereadNow(client, { overview, epic }, selected);
 }
 
-/** One change RPC aimed at one agent; changes to the same agent run one at a time (R21, D29). */
+/**
+ * One change RPC aimed at one agent; changes to the same agent run one at a time (R21, D29). Afterwards the overview
+ * and the change's epic wait for a new server snapshot, so the change shows at once (R41).
+ */
 export function useControl<In extends z.ZodType>(
-  contract: PluginRpcContract<In, typeof controlResult>,
-  host: string,
-  agentId: string,
+  contract: PluginRpcContract<In, typeof controlResult>, agentId: string, epic: { repo: string; issue: number } | null,
 ) {
   const rpc = useRpc(contract);
   const client = useQueryClient();
-  return useMutation({
-    mutationKey: keys.control(host, agentId),
-    mutationFn: (input: Parameters<typeof rpc>[0]) => rpc(input),
-    onSettled: () => client.invalidateQueries({ queryKey: keys.all(host) }),
-  });
+  const overview = useRpc(overviewRpc);
+  const readEpic = useRpc(epicRpc);
+  return useMutation(controlMutation(client, { overview, epic: readEpic }, (input: Parameters<typeof rpc>[0]) => rpc(input), agentId, epic));
 }
 
-export function useBusy(host: string, agentId: string | null): boolean {
-  return useIsMutating({ mutationKey: keys.control(host, agentId ?? "-") }) > 0;
+export function useBusy(agentId: string | null): boolean {
+  return useIsMutating({ mutationKey: keys.control(agentId ?? "-") }) > 0;
 }

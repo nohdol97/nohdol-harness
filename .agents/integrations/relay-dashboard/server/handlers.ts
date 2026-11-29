@@ -14,7 +14,7 @@ export function registerHandlers(
   server: Pick<PluginServerContext, "handle">,
   { service, control }: { service: ReturnType<typeof createService>; control: Control },
 ): void {
-  server.handle(overviewRpc, () => service.overview());
+  server.handle(overviewRpc, (input) => service.overview(input));
   server.handle(epicRpc, (input) => service.epic(input));
   server.handle(approvalsRpc, () => service.approvals());
   server.handle(resumePreviewRpc, (input) => control.resumePreview(input));

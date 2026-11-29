@@ -1,25 +1,10 @@
-import { NotImplementedError } from "../../shared/not-implemented";
-
-// Query keys without the host id (spec R40, D65): one queryClient per host bundle. #46 T0 stub — T2 moves
-// `keys` here from client/query.ts and drops the host argument.
+// Query keys (spec R40, D65): no host id — each host evaluates its own bundle, so each host has one queryClient.
 
 export const keys = {
-  all(): readonly unknown[] {
-    throw new NotImplementedError("C70");
-  },
-  overview(): readonly unknown[] {
-    throw new NotImplementedError("C70");
-  },
-  epic(repo: string, issue: number): readonly unknown[] {
-    throw new NotImplementedError("C70");
-  },
-  approvals(): readonly unknown[] {
-    throw new NotImplementedError("C70");
-  },
-  preview(repo: string, issue: number): readonly unknown[] {
-    throw new NotImplementedError("C70");
-  },
-  control(agentId: string): readonly unknown[] {
-    throw new NotImplementedError("C70");
-  },
+  all: () => ["relay"] as const,
+  overview: () => ["relay", "overview"] as const,
+  epic: (repo: string, issue: number) => ["relay", "epic", repo, issue] as const,
+  approvals: () => ["relay", "approvals"] as const,
+  preview: (repo: string, issue: number) => ["relay", "resume-preview", repo, issue] as const,
+  control: (agentId: string) => ["relay", "control", agentId] as const,
 };

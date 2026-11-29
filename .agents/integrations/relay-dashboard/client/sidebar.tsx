@@ -16,8 +16,8 @@ export function SidebarItem(props: PluginSidebarItemProps) {
   );
 }
 
-function Item({ host, theme, currentScreen, openScreen }: PluginSidebarItemProps) {
-  const badge = pendingBadge(useApprovals(host.id).data);
+function Item({ theme, currentScreen, openScreen }: PluginSidebarItemProps) {
+  const badge = pendingBadge(useApprovals().data);
   return (
     <SidebarRow
       icon={ACTION_ICON.route.icon}

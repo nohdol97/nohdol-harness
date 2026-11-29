@@ -115,7 +115,7 @@ test("C16: present() — checkedAt always, stale past 10 minutes, unknown carrie
   assert.equal("value" in failed, false);
 });
 
-test("C16: GitHub reads are reused for 60 s; a later failure shows unknown without the last value", async () => {
+test("C16·C75: GitHub reads are reused for 15 s (githubTtlMs of a 3-read cycle); a later failure shows unknown without the last value", async () => {
   const root = harnessRoot();
   const world = new World();
   world.issues[REPO] = [epicIssue(1)];
@@ -123,12 +123,13 @@ test("C16: GitHub reads are reused for 60 s; a later failure shows unknown witho
   const gh = () => calls.filter((c) => c.command === "gh").map((c) => c.args.slice(0, 2).join(" "));
   const first = overviewRpc.output.parse(await service.overview());
   assert.equal(first.cards.length, 1);
-  tick(59_000);
-  await service.overview();
-  assert.deepEqual(gh(), ["repo view", "issue list"], "second call within 60 s ran no gh command");
+  // `wait` rebuilds the snapshot (R42), so only the GitHub reuse decides what runs.
+  tick(14_000);
+  await service.overview({ wait: true });
+  assert.deepEqual(gh(), ["repo view", "issue list"], "second call within 15 s ran no gh command");
   tick(2_000);
   world.failing.add(`gh:${REPO}`);
-  const later = overviewRpc.output.parse(await service.overview());
+  const later = overviewRpc.output.parse(await service.overview({ wait: true }));
   assert.deepEqual(later.cards, []);
   const repos = later.repos;
   assert.ok(repos.state === "fresh");
@@ -336,13 +337,13 @@ test("C14·C15·C13: epic detail from the real #43 shapes — chain, pause marke
   assert.deepEqual(out.pause.state === "fresh" && out.pause.value, { reason: "after-task", requestedAt: ago(NOW, MIN), honored: false });
 
   marker(root, id(2), "after-task", { honoredAt: null });
-  const honored = epicRpc.output.parse(await service.epic({ repo: REPO, issue: 1 }));
+  const honored = epicRpc.output.parse(await service.epic({ repo: REPO, issue: 1, wait: true }));
   assert.equal(honored.state.state === "fresh" && honored.state.value, "종료 · 현재 태스크 뒤 멈춤", "honoredAt is judged by key presence");
   assert.equal(honored.chain.state === "fresh" && honored.chain.value.nodes[1].reason, "현재 태스크 뒤 멈춤");
 
   for (const bad of [{ agentId: id(9) }, { version: 2 }, { reason: "later" }]) {
     marker(root, id(2), "stop", bad);
-    const out2 = epicRpc.output.parse(await service.epic({ repo: REPO, issue: 1 }));
+    const out2 = epicRpc.output.parse(await service.epic({ repo: REPO, issue: 1, wait: true }));
     assert.ok(out2.pause.state === "unknown" && out2.state.state === "unknown", JSON.stringify(bad));
   }
   const other = epicRpc.output.parse(await service.epic({ repo: "x/y", issue: 1 }));

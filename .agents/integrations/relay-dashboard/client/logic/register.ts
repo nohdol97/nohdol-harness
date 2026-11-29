@@ -4,15 +4,20 @@ import type {
   PluginSidebarItemContribution,
 } from "@getpaseo/plugin/client";
 import type { ApprovalsOutput } from "../../shared/contracts";
+import { startPreload } from "./preload";
 
-// Client registration (spec R2, C35). React-free so node:test can load it (D25).
+// Client registration (spec R2, C35) and the preload's start (R40). React-free so node:test can load it (D25):
+// the entry hands in the queryClient and AppState, the context's `rpc` is the default.
 
 export const SCREEN_ID = "relay";
 export const TITLE = "이어달리기 관제";
 
+type PreloadDeps = Parameters<typeof startPreload>[0];
+
 export function registerRelayClient(
-  client: Pick<PluginClientContext, "addScreen" | "addSidebarHeaderItem" | "addCommandCenterItem">,
+  client: Pick<PluginClientContext, "addScreen" | "addSidebarHeaderItem" | "addCommandCenterItem" | "rpc">,
   components: { Screen: PluginScreenContribution["Component"]; SidebarItem: PluginSidebarItemContribution["Component"] },
+  deps: Partial<PreloadDeps> = {},
 ): () => void {
   const cleanups = [
     client.addScreen({ id: SCREEN_ID, title: TITLE, Component: components.Screen }),
@@ -26,6 +31,10 @@ export function registerRelayClient(
       onSelect: (context) => context.openScreen({ screenId: SCREEN_ID }),
     }),
   ];
+  // Without a queryClient or an AppState (a bare registration) there is nothing to preload into.
+  const rpc = ((contract, input) => client.rpc(contract, input)) as PreloadDeps["rpc"];
+  const preload = { rpc, ...deps };
+  if (preload.queryClient && preload.appState) cleanups.push(startPreload(preload as PreloadDeps));
   return () => {
     for (const cleanup of cleanups) cleanup();
   };

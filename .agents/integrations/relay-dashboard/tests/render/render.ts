@@ -88,17 +88,17 @@ export async function renderScreen(input: RenderInput): Promise<Rendered> {
   b.hostState.reset();
   calls.openExternalUrl = b.hostState.externalUrls;
   b.queryClient.clear();
-  if (data.overview) b.queryClient.setQueryData(b.keys.overview(HOST_ID), data.overview);
-  if (data.approvals) b.queryClient.setQueryData(b.keys.approvals(HOST_ID), data.approvals);
-  if (data.epic) b.queryClient.setQueryData(b.keys.epic(HOST_ID, data.epic.repo, data.epic.number), data.epic);
+  if (data.overview) b.queryClient.setQueryData(b.keys.overview(), data.overview);
+  if (data.approvals) b.queryClient.setQueryData(b.keys.approvals(), data.approvals);
+  if (data.epic) b.queryClient.setQueryData(b.keys.epic(data.epic.repo, data.epic.number), data.epic);
   if (data.preview) {
     if (!data.epic) throw new Error("render seam: preview data needs data.epic for its repo and issue");
-    b.queryClient.setQueryData(b.keys.preview(HOST_ID, data.epic.repo, data.epic.number), data.preview);
+    b.queryClient.setQueryData(b.keys.preview(data.epic.repo, data.epic.number), data.preview);
   }
   for (const name of input.fetching ?? []) {
-    const key = name === "overview" ? b.keys.overview(HOST_ID)
-      : name === "approvals" ? b.keys.approvals(HOST_ID)
-      : epicKey ? b.keys.epic(HOST_ID, epicKey.repo, epicKey.issue) : null;
+    const key = name === "overview" ? b.keys.overview()
+      : name === "approvals" ? b.keys.approvals()
+      : epicKey ? b.keys.epic(epicKey.repo, epicKey.issue) : null;
     if (!key) throw new Error("render seam: fetching epic needs data.epic or epicKey");
     b.queryClient.getQueryCache().find({ queryKey: key, exact: true })?.setState({ fetchStatus: "fetching" });
   }
@@ -116,7 +116,7 @@ export async function renderScreen(input: RenderInput): Promise<Rendered> {
       calls.parallel.push({ ...epicKey, task });
     },
   };
-  const base = { host: HOST_ID, colors: THEME.colors, compact, now: nowMs, navigation };
+  const base = { colors: THEME.colors, compact, now: nowMs, navigation };
   const target = input.screen;
   let element;
   if (typeof target === "object") {

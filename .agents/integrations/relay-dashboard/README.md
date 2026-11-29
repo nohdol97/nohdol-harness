@@ -8,13 +8,14 @@
 relay-dashboard/
 ├── paseo-plugin.json      매니페스트 — id nohdol-relay-dashboard, requirements.paseo ">=0.18.1"(상한 없음)
 ├── index.server.ts        서버 입구 — 설정 등록, 실행기·조회 서비스·제어 서비스를 만들어 RPC 등록
-├── index.client.tsx       클라이언트 입구 — 화면 1개·사이드바 항목 등록
+├── index.client.tsx       클라이언트 입구 — 화면 1개·사이드바 항목 등록, 사전 로딩 시작
 ├── server/                플러그인 서버 — 유일한 명령 실행 지점
 │   ├── executor.ts        고정 argv 실행기(shell: false, 시간 제한, 출력 상한, Windows에서는 실행 안 함)
 │   ├── config.ts          설정 4키 검증 — 키마다 따로 검증해 틀린 키는 그 영역만 「설정 필요」
 │   ├── sources.ts         CLI 출력과 하네스 기록 파일(멈춤 표지·대기 기록)을 읽어 검증·가림
 │   ├── model.ts           순수 상태 모델 — 체인 상태 판정, 진행 로그·PR 연결, 신뢰 필터
-│   ├── service.ts         읽기 RPC 처리(전체 현황·에픽 상세·승인 대기함), GitHub 응답 60초 재사용
+│   ├── service.ts         읽기 RPC 처리(전체 현황·에픽 상세·승인 대기함), GitHub 응답 재사용(15초 이상, 읽기 수에 따라 늘어남)
+│   ├── snapshot.ts        응답 스냅숏 — 10초 안이면 그대로, 10분 안이면 옛 값을 주고 뒤에서 새로 만듦
 │   ├── control.ts         제어 RPC 처리(재개·메시지·즉시 중지·멈춤 예약/취소·승인·거절·답변·재확인·기록 닫기)
 │   ├── handlers.ts        읽기 RPC 3개와 제어 RPC 11개 등록
 │   └── epic-label.ts      relay-epic 라벨 값 인코딩(파이썬 쪽 쌍은 session-handoff.py)
@@ -45,7 +46,7 @@ relay-dashboard/
 
 ## 동작 방식
 
-1. **조회**: 화면이 보이는 동안 30초마다(수동 새로고침도 가능) 서버 RPC를 부른다. 서버는 `gh`(읽기 전용)·`paseo ls|inspect`·`session-handoff.py context --agent`·`_workspace/relay/` 파일을 읽어, 값마다 읽은 시각을 붙여 돌려준다. 읽지 못한 값은 마지막 값을 보이지 않고 「확인 안 됨」, 10분 지난 값은 흐리게 표시한다.
+1. **조회**: 앱이 시작되면 클라이언트 등록 함수가 화면과 상관없이 전체 현황·승인 대기함·열린 에픽 상세를 읽어 캐시에 넣고, 앱이 `active`인 동안 10초마다 다시 읽는다(수동 새로고침도 가능). 화면은 그 캐시를 바로 그린다. 서버는 응답 스냅숏을 들고 있다가 10초 안이면 그대로, 10분 안이면 옛 값을 주고 뒤에서 새로 만든다. 서버는 `gh`(읽기 전용)·`paseo ls|inspect`·`session-handoff.py context --agent`·`_workspace/relay/` 파일을 읽어, 값마다 읽은 시각을 붙여 돌려준다. 읽지 못한 값은 마지막 값을 보이지 않고 「확인 안 됨」, 10분 지난 값은 흐리게 표시한다.
 2. **신뢰 필터**: 에픽 이슈와 PR은 작성자 `author.login`이 `trustedLogins`에 든 것만, 진행 로그 코멘트는 `authorAssociation`이 `OWNER`·`MEMBER`·`COLLABORATOR`인 것만 믿는다. 공개 저장소라 누구나 코멘트를 달 수 있기 때문이다. 두 목록은 따로 동작한다 — 진행 로그의 신뢰는 저장소 관계(`authorAssociation`)로만 정하고 `trustedLogins`는 보지 않는다(`server/model.ts` `TRUSTED_ASSOCIATIONS`·`parseComments`). 그래서 재개 프롬프트의 「첫 행동」(최신 신뢰 진행 로그의 「다음」)은 `trustedLogins`를 좁혀도 저장소 협업자(`COLLABORATOR`)·조직 구성원(`MEMBER`)·소유자(`OWNER`) 누구나 정할 수 있다. `trustedLogins`가 막는 것은 에픽 이슈 자체(작성자가 목록 밖이면 재개 미리 보기가 열리지 않는다)와 PR 연결이다. 재개 프롬프트는 사용자가 미리 보고 고칠 수 있고 외부 텍스트 봉투가 붙는다(스펙 R7·R14·D19). `<private>…</private>` 구간은 클라이언트로 보내지 않는다.
 3. **체인 상태**: `paseo ls -a -g --json`에서 같은 `relay-epic` 라벨 세션을 `handoff-from` 라벨로 이어 체인을 만든다. 세션 생사는 Paseo `status`가 아니라 끝남 증거(`closed`·보관)로 정한다 — 일하는 중에도 `idle`로 보이기 때문이다.
 4. **승인 1건**: 에이전트가 `relay-pending.py add`로 대기 기록을 쓰고 채팅으로도 묻는다. 사용자가 승인 대기함에서 「영향 범위와 되돌리는 방법을 확인했습니다」를 체크하고 `confirmWord`를 정확히 입력하면, 서버가 기록을 다시 읽어 지문·입력어·중복 전송 장부를 검증한 뒤 고정 문구를 `paseo send --no-wait --behavior steer`로 보낸다. 에이전트는 `check`로 지문을 대조한 뒤 `resolve`하고 행동한다.

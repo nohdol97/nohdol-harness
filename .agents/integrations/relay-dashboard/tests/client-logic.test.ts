@@ -136,9 +136,9 @@ test("C36 agent link without navigation shows the id, with navigation opens it o
   assert.deepEqual(opened, [{ agentId: ID }]);
 });
 
-test("C37 refetch is 30 s while visible and active, off in background or hidden", () => {
-  assert.equal(refetchInterval({ appState: "active", visible: true }), 30_000);
-  assert.equal(refetchInterval({ appState: "background", visible: true }), false);
-  assert.equal(refetchInterval({ appState: "inactive", visible: true }), false);
-  assert.equal(refetchInterval({ appState: "active", visible: false }), false);
+// #46: C71 replaces C37 — 10 s while active, the 「visible」 condition is gone (D66).
+test("C37·C71 refetch is 10 s while active, off in background or inactive", () => {
+  assert.equal(refetchInterval({ appState: "active" }), 10_000);
+  assert.equal(refetchInterval({ appState: "background" }), false);
+  assert.equal(refetchInterval({ appState: "inactive" }), false);
 });

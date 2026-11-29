@@ -15,6 +15,10 @@ export default function contribute(server: PluginServerContext) {
       return state.status === "ready" ? state.values : {};
     },
   };
-  registerHandlers(server, { service: createService(deps), control: createControl(deps) });
+  // Service and control share one `deps` (one executor): the verdict reads the lanes control just launched (R47).
+  const service = createService(deps);
+  registerHandlers(server, { service, control: createControl(deps) });
+  // R42 warm-up: once at load, unawaited and right away; a failure is dropped and the next request reads again.
+  service.warm().catch(() => {});
   return () => {};
 }

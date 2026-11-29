@@ -16,7 +16,7 @@ import { Button, Data, Freshness, Gauge, Muted, PendingCallout, ProgressBar, Row
 // 에픽 상세 (spec R7, R31, R33, R34; 「화면 충실도」 F-D·F-N): header, resume point + gauge panel, chain, tasks + (message over logs).
 
 interface Props {
-  host: string; repo: string; issue: number; colors: Colors; compact: boolean; now: number;
+  repo: string; issue: number; colors: Colors; compact: boolean; now: number;
   navigation: PluginScreenProps["navigation"];
   /** Opens the 승인 대기함 tab (the callout's 「승인 검토」). */
   onOpenApprovals(): void;
@@ -25,10 +25,10 @@ interface Props {
 type Pass = { epic: EpicOutput; colors: Colors; now: number };
 
 export function EpicDetail(props: Props) {
-  const { host, repo, issue, colors, now, compact } = props;
-  const query = useEpic(host, repo, issue);
-  const approvals = useApprovals(host).data;
-  if (query.isPending) return <Muted colors={colors}>{`${repo} #${issue} 읽는 중…`}</Muted>;
+  const { repo, issue, colors, now, compact } = props;
+  const query = useEpic(repo, issue);
+  const approvals = useApprovals().data;
+  if (query.isPending) return <Muted testID="loading" colors={colors}>{`${repo} #${issue} 읽는 중…`}</Muted>;
   if (query.isError) return <Warn colors={colors}>{requestErrorText(query.error)}</Warn>;
   const pass = { epic: query.data, colors, now };
   return (
@@ -43,7 +43,7 @@ export function EpicDetail(props: Props) {
       <Row compact={compact}>
         <Tasks {...pass} wide={!compact} approvals={approvals} />
         <View style={{ gap: 12, ...(compact ? {} : { flex: 1, minWidth: 320 }) }}>
-          <Message host={host} epic={query.data} colors={colors} compact={compact} />
+          <Message epic={query.data} colors={colors} compact={compact} />
           <Logs {...pass} />
         </View>
       </Row>

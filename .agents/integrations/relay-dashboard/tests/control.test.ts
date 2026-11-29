@@ -788,11 +788,12 @@ test("C87 (R47·R14): lane sessions created after S1·S2 leave the resume previe
 
 test("C82 (R47): a task launched within 2 minutes is held-lane in the detail's verdict and the card count too, for its epic only, until 2 minutes pass", async () => {
   const s = setupControl(parallelWorld());
+  // `wait` rebuilds the snapshots (R42): the test reads the verdict as it is now, not the last snapshot.
   const verdict = async (id: string) => {
-    const detail = await s.service.epic({ repo: REPO, issue: ISSUE });
+    const detail = await s.service.epic({ repo: REPO, issue: ISSUE, wait: true });
     return detail.parallel.state === "fresh" ? detail.parallel.value.find((v) => v.id === id) : undefined;
   };
-  const card = async () => (await s.service.overview()).cards.find((c) => c.number === ISSUE)?.parallel;
+  const card = async () => (await s.service.overview({ wait: true })).cards.find((c) => c.number === ISSUE)?.parallel;
   assert.deepEqual(await verdict("T3"), { id: "T3", candidate: true, reason: null });
   assert.equal(await card(), 2);
   assert.equal(parsed(await s.control.parallel(parallelInput())).status, "accepted");

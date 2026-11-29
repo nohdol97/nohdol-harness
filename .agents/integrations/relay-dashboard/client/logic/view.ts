@@ -1,4 +1,4 @@
-import type { ApprovalsOutput, chainStates, EpicOutput, OverviewOutput, ParallelReason, unknownReasons } from "../../shared/contracts";
+import { STALE_AFTER_MS, type ApprovalsOutput, type chainStates, type EpicOutput, type OverviewOutput, type ParallelReason, type unknownReasons } from "../../shared/contracts";
 import type { ControlResult, RejectReason, StepOutcome } from "../../shared/control-contracts";
 import { delivery } from "../../shared/delivery";
 import { FUTURE_SKEW_MS } from "../../shared/impact";
@@ -37,11 +37,23 @@ export type Shown<T> =
   | { known: true; value: T; dim: boolean; caption: string }
   | { known: false; text: string; caption: string };
 
-/** A sourced value as shown: stale values are dimmed (10 min, decided by the server), unknown ones replaced. */
+/**
+ * Whether a value reads stale as of `now` (R41): a value served `fresh` is stale once its read is 10 minutes old, so a
+ * reused snapshot or a failed re-read that keeps the last value still dims in time. `unknown` is never stale.
+ */
+export function staleAt(value: { state: string; checkedAt: string }, now: number): boolean {
+  return value.state === "stale" || (value.state === "fresh" && now - Date.parse(value.checkedAt) > STALE_AFTER_MS);
+}
+
+function stateAt<T>(value: Sourced<T>, now: number): Sourced<T> {
+  return value.state === "fresh" && staleAt(value, now) ? { ...value, state: "stale" } : value;
+}
+
+/** A sourced value as shown: stale values are dimmed (10 min, re-derived from `checkedAt`), unknown ones replaced. */
 export function shown<T>(value: Sourced<T>, now: number): Shown<T> {
   const caption = `${SOURCE_LABEL[value.source] ?? value.source} · ${ago(value.checkedAt, now)} 확인`;
   if (value.state === "unknown") return { known: false, text: unknownLabel(value.reason), caption };
-  return { known: true, value: value.value, dim: value.state === "stale", caption };
+  return { known: true, value: value.value, dim: stateAt(value, now).state === "stale", caption };
 }
 
 /** `prs.unlinked` is a string inside a fresh value; the truncated case is an unknown, not a fact (T5 DW4). */
@@ -259,7 +271,7 @@ const sourceLabel = (source: string) => SOURCE_LABEL[source] ?? source;
 
 /** The one freshness a card or header shows (B1, D52): the worst value, the older read among equals. */
 export function freshnessOf(values: Sourced<unknown>[], now: number): { state: "fresh" | "stale" | "unknown"; text: string | null; a11y: string } {
-  const worst = values.reduce<Sourced<unknown> | null>((w, v) => {
+  const worst = values.map((v) => stateAt(v, now)).reduce<Sourced<unknown> | null>((w, v) => {
     if (!w || WORST[v.state] > WORST[w.state]) return v;
     return WORST[v.state] === WORST[w.state] && Date.parse(v.checkedAt) < Date.parse(w.checkedAt) ? v : w;
   }, null);

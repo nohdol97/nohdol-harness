@@ -2,7 +2,7 @@ import { Pressable, Text, View } from "react-native";
 import type { OverviewOutput } from "../shared/contracts";
 import { useApprovals, useOverview } from "./query";
 import { ACTION_ICON, RECORD_ICON, STATE_ICON } from "./logic/icons";
-import { ago, overviewGroups, pendingFor, requestErrorText, type Sourced, unknownLabel } from "./logic/view";
+import { ago, overviewGroups, pendingFor, requestErrorText, type Sourced, staleAt, unknownLabel } from "./logic/view";
 import { CountPill, Data, Freshness, Gauge, Muted, PendingCallout, ProgressBar, StateBadge, ToneIcon, Warn, type Colors } from "./ui";
 
 // 전체 현황 (spec R6, R32): 내 응답 필요 · 진행 · 멈춤 · 최근 완료 sections of cards, each in the server's order.
@@ -10,12 +10,12 @@ import { CountPill, Data, Freshness, Gauge, Muted, PendingCallout, ProgressBar, 
 type Card = OverviewOutput["cards"][number];
 type Pending = ReturnType<typeof pendingFor>;
 
-export function Overview({ host, colors, compact, now, onOpen, onOpenApprovals }: {
-  host: string; colors: Colors; compact: boolean; now: number; onOpen(repo: string, issue: number): void; onOpenApprovals(): void;
+export function Overview({ colors, compact, now, onOpen, onOpenApprovals }: {
+  colors: Colors; compact: boolean; now: number; onOpen(repo: string, issue: number): void; onOpenApprovals(): void;
 }) {
-  const query = useOverview(host);
-  const approvals = useApprovals(host).data;
-  if (query.isPending) return <Muted colors={colors}>전체 현황을 읽는 중…</Muted>;
+  const query = useOverview();
+  const approvals = useApprovals().data;
+  if (query.isPending) return <Muted testID="loading" colors={colors}>전체 현황을 읽는 중…</Muted>;
   if (query.isError) return <Warn colors={colors}>{requestErrorText(query.error)}</Warn>;
   const { repos, cards } = query.data;
   // F-H12: no repository section, but an unread repository keeps one line (R4).
@@ -76,7 +76,7 @@ function EpicCard({ card, pending, colors, compact, now, onOpen, onOpenApprovals
   const last = session.state === "unknown" ? null : session.value;
   const ended = chain?.startsWith("종료") ?? false;
   const dim = (stale: boolean) => ({ opacity: stale ? 0.5 : 1 });
-  const github = dim(card.freshness.state === "stale");
+  const github = dim(staleAt(card.freshness, now));
   const values: Sourced<unknown>[] = [{ ...card.freshness, value: null }, card.state, session, ...(last ? [last.context] : [])];
   const activity = ago(card.updatedAt, now);
   const frame = {
@@ -101,7 +101,7 @@ function EpicCard({ card, pending, colors, compact, now, onOpen, onOpenApprovals
       {session.state === "unknown" ? (
         <Data colors={colors} testID="warn" color={colors.foregroundMuted} size={12}>{unknownLabel(session.reason)}</Data>
       ) : last ? (
-        <View style={{ gap: 6, ...dim(session.state === "stale") }}>
+        <View style={{ gap: 6, ...dim(staleAt(session, now)) }}>
           <Data colors={colors} size={12}>{last.model ? `${last.provider} · ${last.model}` : last.provider}</Data>
           <Gauge context={last.context} alive={last.alive} waiting={chain === "응답 대기"} now={now} variant="card" colors={colors} />
         </View>

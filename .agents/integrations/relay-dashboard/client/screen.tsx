@@ -24,15 +24,15 @@ export function Screen(props: PluginScreenProps) {
   );
 }
 
-function RelayScreen({ theme, host, layout, navigation }: PluginScreenProps) {
+function RelayScreen({ theme, layout, navigation }: PluginScreenProps) {
   const colors = theme.colors;
   const [tab, setTab] = useState<Tab>("overview");
   const [selected, setSelected] = useState<{ repo: string; issue: number } | null>(null);
-  const refresh = useRefresh(host.id);
-  const badge = pendingBadge(useApprovals(host.id).data);
-  const overview = useOverview(host.id).data;
+  const refresh = useRefresh(selected);
+  const badge = pendingBadge(useApprovals().data);
+  const overview = useOverview().data;
   const now = Date.now();
-  const common = { host: host.id, colors, compact: layout.compact, now, navigation };
+  const common = { colors, compact: layout.compact, now, navigation };
   // F-H3 (B1): one freshness mark per source, over every value the overview read.
   const values = overview ? overviewValues(overview) : [];
   const marks = (["github", "paseo"] as const).map((source) => values.filter((v) => v.source === source)).filter((v) => v.length > 0);

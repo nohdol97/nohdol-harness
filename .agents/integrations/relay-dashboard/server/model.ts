@@ -1,6 +1,6 @@
+import { STALE_AFTER_MS } from "../shared/contracts";
 // Pure state model (spec R6–R9, R22): GitHub text, Paseo agents and harness records in, screen values out.
 
-export const STALE_AFTER_MS = 10 * 60_000;
 export const RECENT_CLOSED_MS = 7 * 24 * 60 * 60_000;
 export const TRUSTED_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 

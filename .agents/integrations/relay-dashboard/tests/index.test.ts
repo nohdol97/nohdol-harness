@@ -70,3 +70,57 @@ test("U7·R3: the entry loads as Paseo 0.18.1 loads it — esbuild cjs bundle ev
   const out = overviewRpc.output.parse(await handled.get(overviewRpc.name)!({}, {}));
   assert.ok(out.repos.state === "unknown" && out.repos.reason === "설정 필요", JSON.stringify(out.repos));
 });
+
+test("C89 (R41·R42): the read handlers pass the request's wait through to the service", async () => {
+  const seen: [string, unknown][] = [];
+  const service = {
+    overview: async (input: unknown) => void seen.push(["overview", input]),
+    epic: async (input: unknown) => void seen.push(["epic", input]),
+  };
+  const handled = new Map<string, (input: unknown, ctx: unknown) => unknown>();
+  registerHandlers({ handle: ((contract: { name: string }, handler: any) => handled.set(contract.name, handler)) as any }, { service: service as any, control: {} as Control });
+  const overviewInput = overviewRpc.input.parse({ wait: true });
+  const epicInput = epicRpc.input.parse({ repo: "example/tools", issue: 41, wait: true });
+  await handled.get(overviewRpc.name)!(overviewInput, {});
+  await handled.get(epicRpc.name)!(epicInput, {});
+  assert.deepEqual(seen, [["overview", { wait: true }], ["epic", { repo: "example/tools", issue: 41, wait: true }]]);
+});
+
+test("C89 (R47·W1): the server entry gives the service and the control the same executor", async () => {
+  const { build } = await import("esbuild");
+  const { createRequire } = await import("node:module");
+  const { fileURLToPath } = await import("node:url");
+  const entry = fileURLToPath(new URL("../index.server.ts", import.meta.url));
+  const real = (name: string) => fileURLToPath(new URL(`../server/${name}.ts`, import.meta.url));
+  // The entry's ./server/service and ./server/control imports go to spies that record deps.exec and call the real factory.
+  const result = await build({
+    entryPoints: [entry], bundle: true, format: "cjs", platform: "node", target: "node20",
+    external: ["@getpaseo/plugin", "@getpaseo/plugin/*", "zod"], logLevel: "silent", write: false,
+    plugins: [{
+      name: "spy",
+      setup(b) {
+        b.onResolve({ filter: /^\.\/server\/(service|control)$/ }, (a) => (a.importer === entry ? { path: a.path.slice(9), namespace: "spy" } : undefined));
+        b.onLoad({ filter: /.*/, namespace: "spy" }, (a) => {
+          const fn = a.path === "service" ? "createService" : "createControl";
+          return {
+            resolveDir: process.cwd(), loader: "ts",
+            contents: `import { ${fn} as real } from ${JSON.stringify(real(a.path))};\nexport * from ${JSON.stringify(real(a.path))};\nexport function ${fn}(deps: any) { ((globalThis as any).__w1 ??= {})[${JSON.stringify(a.path)}] = deps.exec; return real(deps); }`,
+          };
+        });
+      },
+    }],
+  });
+  const factory = (0, eval)(`(function(require) {\nconst module = { exports: {} };\nconst exports = module.exports;\n${result.outputFiles[0].text}\nreturn module.exports;\n})`);
+  const server = {
+    registerSettings: () => ({ read: async () => ({ status: "ready", revision: "1", values: {} }), subscribe: () => () => {} }),
+    handle: () => {},
+  };
+  try {
+    factory(createRequire(import.meta.url)).default(server);
+    const seen = (globalThis as any).__w1;
+    assert.ok(seen?.service && seen?.control, "both factories were called");
+    assert.equal(seen.service, seen.control, "one executor shared");
+  } finally {
+    delete (globalThis as any).__w1;
+  }
+});

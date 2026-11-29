@@ -14,21 +14,22 @@ import { Button, Data, Lines, Row, Section, Warn, type Colors } from "./ui";
 // 체인 제어 (spec R14–R18). The server (T7) validates and runs; this only offers what chainControls opens.
 
 interface Props {
-  host: string; repo: string; issue: number; colors: Colors; compact: boolean; now: number;
+  repo: string; issue: number; colors: Colors; compact: boolean; now: number;
   navigation: PluginScreenProps["navigation"]; epic: EpicOutput;
 }
 
 type Result = Parameters<typeof controlResultView>[1];
 
 export function Controls(props: Props) {
-  const { host, colors, compact, epic, navigation } = props;
+  const { colors, compact, epic, navigation } = props;
   const target = controlTarget(epic);
-  const busy = useBusy(host, target.lastAgentId);
+  const busy = useBusy(target.lastAgentId);
   const c = chainControls(epic, busy);
   const key = target.lastAgentId ?? "-";
-  const stop = useControl(stopNowRpc, host, key);
-  const pause = useControl(pauseAfterTaskRpc, host, key);
-  const cancel = useControl(cancelPauseRpc, host, key);
+  const at = { repo: props.repo, issue: props.issue };
+  const stop = useControl(stopNowRpc, key, at);
+  const pause = useControl(pauseAfterTaskRpc, key, at);
+  const cancel = useControl(cancelPauseRpc, key, at);
   const [asking, setAsking] = useState<{ agentId: string; label: string } | null>(null);
   const confirming = asking !== null && stopTargetOpen(asking.agentId, c);
   // A confirmation closed by rotation, an ended target or a change in flight is dropped, never shown again unasked.
@@ -76,13 +77,15 @@ export function Controls(props: Props) {
 }
 
 /** The 「메시지」 section (F-M3): the epic detail draws it beside the tasks, above the logs; it opens on the live last session. */
-export function Message({ host, epic, colors, compact }: { host: string; epic: EpicOutput; colors: Colors; compact: boolean }) {
-  const c = chainControls(epic, useBusy(host, controlTarget(epic).lastAgentId));
-  return <MessagePanel host={host} agentId={c.liveAgentId} open={c.message} colors={colors} compact={compact} />;
+export function Message({ epic, colors, compact }: { epic: EpicOutput; colors: Colors; compact: boolean }) {
+  const c = chainControls(epic, useBusy(controlTarget(epic).lastAgentId));
+  return <MessagePanel agentId={c.liveAgentId} at={{ repo: epic.repo, issue: epic.number }} open={c.message} colors={colors} compact={compact} />;
 }
 
-function MessagePanel({ host, agentId, open, colors, compact }: { host: string; agentId: string | null; open: boolean; colors: Colors; compact: boolean }) {
-  const send = useControl(messageRpc, host, agentId ?? "-");
+function MessagePanel({ agentId, at, open, colors, compact }: {
+  agentId: string | null; at: { repo: string; issue: number }; open: boolean; colors: Colors; compact: boolean;
+}) {
+  const send = useControl(messageRpc, agentId ?? "-", at);
   const [draft, setDraft] = useState<MessageDraft>(newMessageDraft());
   const [outcome, setOutcome] = useState<{ tone: "ok" | "warn" | "error"; lines: string[] } | null>(null);
   const submit = () => {

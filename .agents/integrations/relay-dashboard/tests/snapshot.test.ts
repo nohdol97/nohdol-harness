@@ -4,11 +4,11 @@ import { mock, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { SNAPSHOT_FRESH_MS, SNAPSHOT_MAX_SERVE_MS, createSnapshot } from "../server/snapshot";
 import { GITHUB_BUDGET_PER_HOUR, GITHUB_TTL_MIN_MS, INSPECT_CONCURRENCY, OWNER_TTL_MS, githubTtlMs } from "../server/service";
-import { MIN, expectedFailure, fakeRunner, harnessRoot } from "./helpers";
+import { MIN, fakeRunner, harnessRoot } from "./helpers";
 import { NOW, REPO, ServiceWorld, epicIssue, flush, progressLog, settle, settledNow, setupService, sid } from "./service-world";
 
-// #46 T0 scaffold (ADR 067): C73–C76 — server snapshots (R42), the warm-up at load (R42) and read cost (R43).
-// Each test is an expected failure until #46 T2 lands; the two unmarked ones state what already holds and must keep holding.
+// #46 (ADR 067): C73–C76 — server snapshots (R42), the warm-up at load (R42) and read cost (R43).
+// T0 wrote them as expected failures; #46 T2 removed the markers when it landed.
 
 const iso = (ms: number) => new Date(ms).toISOString();
 const BODY = "## 태스크\n- [x] T0 골격\n- [ ] T1 하나\n- [ ] T2 둘\n";
@@ -40,7 +40,7 @@ function deferredLoad() {
 
 // ---- C73 snapshot ----
 
-expectedFailure("C73 (R42): createSnapshot serves within 10 s, serves the old value while one rebuild runs after 10 s, waits past 10 min or on wait", async () => {
+test("C73 (R42): createSnapshot serves within 10 s, serves the old value while one rebuild runs after 10 s, waits past 10 min or on wait", async () => {
   assert.equal(SNAPSHOT_FRESH_MS, 10_000);
   assert.equal(SNAPSHOT_MAX_SERVE_MS, 600_000);
   let clock = NOW;
@@ -80,7 +80,96 @@ expectedFailure("C73 (R42): createSnapshot serves within 10 s, serves the old va
   assert.equal(await tooOld, "v4");
 });
 
-expectedFailure("C73 (R42): overview runs nothing within 10 s, answers from the old snapshot while one rebuild is held, waits past 10 min or on wait", async () => {
+test("C73 (R41·R42): wait: true during a rebuild started before it gets one follow-up build started after that one ends, shared by every wait caller meanwhile", async () => {
+  let clock = NOW;
+  const d = deferredLoad();
+  const snap = createSnapshot(d.load, { now: () => clock });
+  const first = snap.get();
+  d.resolveNext("v1");
+  assert.equal(await first, "v1");
+  clock += 11_000;
+  assert.equal(await snap.get(), "v1", "past 10 s: the old value, rebuild A started");
+  assert.equal(d.calls(), 2);
+  const waited = [snap.get({ wait: true }), snap.get({ wait: true })];
+  assert.equal(await settledNow(waited[0]), false, "wait: true waits");
+  assert.equal(d.calls(), 2, "no second build runs while A is in flight");
+  d.resolveNext("A");
+  await flush();
+  assert.equal(await settledNow(waited[0]), false, "A started before the wait calls: they do not settle on it");
+  assert.equal(d.calls(), 3, "one follow-up build B starts after A ends, shared by both wait calls");
+  d.resolveNext("B");
+  assert.deepEqual(await Promise.all(waited), ["B", "B"]);
+  assert.equal(d.calls(), 3);
+  assert.equal(await snap.get(), "B", "B is the new snapshot");
+
+  // The next round is its own: a wait call during a later rebuild C gets C's follow-up D, not B again.
+  clock += 11_000;
+  assert.equal(await snap.get(), "B", "past 10 s: rebuild C started");
+  const later = snap.get({ wait: true });
+  d.resolveNext("C");
+  await flush();
+  assert.equal(await settledNow(later), false, "the later wait call waits past C");
+  d.resolveNext("D");
+  assert.equal(await later, "D");
+  assert.equal(d.calls(), 5);
+});
+
+test("C73 (R42): a failed build is not kept — the waiting caller gets the failure (also when the in-flight build or its follow-up fails), the next call builds again, the old snapshot stays served, and nothing is left unhandled", async () => {
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => void unhandled.push(reason);
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    let clock = NOW;
+    let fail = true;
+    let calls = 0;
+    const snap = createSnapshot(async () => {
+      calls++;
+      if (fail) throw new Error("down");
+      return `v${calls}`;
+    }, { now: () => clock });
+    await assert.rejects(snap.get(), /down/, "no snapshot: the caller gets the failure");
+    fail = false;
+    assert.equal(await snap.get(), "v2", "the call after a failure builds again");
+
+    clock += 11_000;
+    fail = true;
+    assert.equal(await snap.get(), "v2", "past 10 s with a failing rebuild: the old snapshot is served");
+    await flush();
+    assert.equal(await snap.get(), "v2", "after the failed rebuild the old snapshot is still served");
+    await flush();
+    assert.equal(calls, 4, "each call past 10 s tried one rebuild");
+    await assert.rejects(snap.get({ wait: true }), /down/, "wait: true gets the failure");
+
+    // A failing in-flight build A, then its follow-up B: the wait caller is not left hanging either way.
+    let release = (_ok: boolean) => {};
+    let loads = 0;
+    const held = createSnapshot(() => {
+      loads++;
+      return new Promise<string>((ok, no) => (release = (good) => (good ? ok("held") : no(new Error("down")))));
+    }, { now: () => clock });
+    const cold = held.get();
+    const waitedOnFailing = held.get({ wait: true });
+    release(false);
+    await assert.rejects(cold, /down/, "the caller of A gets A's failure");
+    await flush();
+    assert.equal(loads, 2, "A's failure still starts the follow-up B for the wait caller");
+    release(false);
+    await assert.rejects(waitedOnFailing, /down/, "a failing follow-up B reaches the wait caller");
+    const again = held.get({ wait: true });
+    await flush();
+    release(true);
+    assert.equal(await again, "held", "after failures the next wait call builds and gets its value");
+    fail = false;
+    assert.equal(await snap.get(), "v2", "the next call serves the old snapshot and rebuilds");
+    await flush();
+    assert.equal(await snap.get(), "v6", "the rebuild after the failures is the new snapshot");
+    assert.deepEqual(unhandled, [], "no unhandled rejection");
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+  }
+});
+
+test("C73 (R42): overview runs nothing within 10 s, answers from the old snapshot while one rebuild is held, waits past 10 min or on wait", async () => {
   const t = setupService(world());
   const first = await t.service.overview();
   const built = t.started.length;
@@ -126,7 +215,7 @@ expectedFailure("C73 (R42): overview runs nothing within 10 s, answers from the 
   assert.equal((await late).repos.checkedAt, iso(t.now()));
 });
 
-expectedFailure("C73 (R42): each epic detail has its own snapshot with the same rules", async () => {
+test("C73 (R42): each epic detail has its own snapshot with the same rules", async () => {
   const t = setupService(world());
   const first = await t.service.epic({ repo: REPO, issue: 1 });
   const built = t.started.length;
@@ -174,7 +263,7 @@ expectedFailure("C73 (R42): each epic detail has its own snapshot with the same 
 
 // ---- C74 warm-up at load ----
 
-expectedFailure("C74 (R42): loading the server entry builds the overview once and each open epic's detail once, unasked, then reads nothing for an hour without requests", async () => {
+test("C74 (R42): loading the server entry builds the overview once and each open epic's detail once, unasked, then reads nothing for an hour without requests", async () => {
   const { build } = await import("esbuild");
   const entry = fileURLToPath(new URL("../index.server.ts", import.meta.url));
   // Loaded the way Paseo 0.18.1 loads it (index.test.ts U7), with execCommand replaced by the fake runner.
@@ -218,7 +307,7 @@ expectedFailure("C74 (R42): loading the server entry builds the overview once an
 
 // ---- C75 read cost ----
 
-expectedFailure("C75 (R43): githubTtlMs is max(15 s, cost × 3600 s ÷ 1000)", () => {
+test("C75 (R43): githubTtlMs is max(15 s, cost × 3600 s ÷ 1000)", () => {
   assert.equal(GITHUB_TTL_MIN_MS, 15_000);
   assert.equal(GITHUB_BUDGET_PER_HOUR, 1000);
   assert.equal(OWNER_TTL_MS, 3_600_000);
@@ -226,7 +315,7 @@ expectedFailure("C75 (R43): githubTtlMs is max(15 s, cost × 3600 s ÷ 1000)", (
   assert.equal(githubTtlMs(10), 36_000);
 });
 
-expectedFailure("C75 (R43): the repository owner lookup runs once for two overviews 20 minutes apart", async () => {
+test("C75 (R43): the repository owner lookup runs once for two overviews 20 minutes apart", async () => {
   const t = setupService(world());
   await t.service.overview();
   t.tick(20 * MIN);
@@ -246,9 +335,25 @@ test("C75 (R43): a failed GitHub read runs again on the next call; a successful 
   assert.equal(t.count("repo view"), 1, "the successful owner lookup was reused");
 });
 
+test("C75 (R43): the GitHub reuse time follows the last overview's cycle cost — one repository, five open epics: 1 + 1 + 5 = 7 reads, 25.2 s", async () => {
+  const w = world();
+  w.issues = [1, 2, 3, 4, 5].map((n) => epicIssue(n, BODY, { comments: [progressLog("T1 하나", iso(NOW - 5 * MIN))] }));
+  w.sessions = [];
+  const t = setupService(w);
+  await t.service.overview();
+  assert.equal(t.count("issue list"), 1);
+  assert.equal(githubTtlMs(7), 25_200);
+  t.tick(20_000);
+  await t.service.overview({ wait: true });
+  assert.equal(t.count("issue list"), 1, "20 s later (past the 15 s floor, within 25.2 s) the issue list is reused");
+  t.tick(6_000);
+  await t.service.overview({ wait: true });
+  assert.equal(t.count("issue list"), 2, "26 s later it is read again");
+});
+
 // ---- C76 inspect reuse ----
 
-expectedFailure("C76 (R43): an ended session with an unchanged ls status is not inspected again; live ones every cycle; a changed status is inspected again", async () => {
+test("C76 (R43): an ended session with an unchanged ls status is not inspected again; live ones every cycle; a changed status is inspected again", async () => {
   const w = world();
   w.sessions = [
     { id: sid(1), epic: `${REPO}#1`, alive: false, created: NOW - 90 * MIN },
@@ -279,4 +384,19 @@ test("C76 (R43): reading a ten-member chain never has more than four inspects in
   await t.service.epic({ repo: REPO, issue: 1 });
   assert.deepEqual(t.inspected().sort(), w.sessions.map((s) => s.id).sort(), "every member is inspected once");
   assert.ok(t.inspect.max >= 1 && t.inspect.max <= 4, `max in flight ${t.inspect.max}`);
+});
+
+test("C76 (R43): reading three open epics at once (the warm-up, then concurrent details) never has more than four inspects in flight across them", async () => {
+  const w = world();
+  w.issues.push(epicIssue(3, BODY, { comments: [progressLog("T1 하나", iso(NOW - 5 * MIN))] }));
+  w.sessions = [1, 2, 3].flatMap((e) => Array.from({ length: 5 }, (_, i) => ({
+    id: sid(e * 10 + i), epic: `${REPO}#${e}`, ...(i ? { from: sid(e * 10 + i - 1) } : {}), alive: true, created: NOW - (100 - i) * MIN,
+  })));
+  const t = setupService(w);
+  await (t.service.warm as () => Promise<void>)();
+  assert.ok(t.inspect.max >= 1 && t.inspect.max <= 4, `warm-up: max in flight ${t.inspect.max}`);
+  t.tick(11_000);
+  await Promise.all([1, 2, 3].map((issue) => t.service.epic({ repo: REPO, issue, wait: true })));
+  assert.equal(new Set(t.inspected()).size, 15, "every live member of the three epics is inspected");
+  assert.ok(t.inspect.max >= 1 && t.inspect.max <= 4, `concurrent details: max in flight ${t.inspect.max}`);
 });
