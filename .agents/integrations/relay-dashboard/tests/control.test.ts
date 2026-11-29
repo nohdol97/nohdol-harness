@@ -5,11 +5,13 @@ import { epicLabel } from "../server/epic-label";
 import { approvalsRpc, epicRpc, type ApprovalsOutput, type EpicOutput } from "../shared/contracts";
 import { approveRpc, controlResult, type ControlResult } from "../shared/control-contracts";
 import { delivery } from "../shared/delivery";
+import { cardOutcome, controlResultView, goneRecordKeys, outcomeView } from "../client/logic/view";
 import {
   ControlWorld, ENVELOPE, EPIC, ISSUE, LAST, NEW, NEXT, NOW, OWNER, REPO, SUCC, STOP_TEXT, TITLE,
   markerPath, setupControl, writeMarker, writeRecord,
 } from "./control-world";
-import { MIN, ago, expectedFailure } from "./helpers";
+import { test } from "node:test";
+import { MIN, ago } from "./helpers";
 
 // T7 control service (spec R14–R17, R19–R21, R20a; C24–C27, C43).
 
@@ -35,7 +37,7 @@ function aliveLast() {
 
 // ---- C24 resume ----
 
-expectedFailure("C24 resume refused: alive without marker", async () => {
+test("C24 resume refused: alive without marker", async () => {
   const { control, ran } = setupControl(aliveLast());
   const preview = await control.resumePreview({ repo: REPO, issue: ISSUE });
   assert.equal(preview.open, false);
@@ -44,7 +46,7 @@ expectedFailure("C24 resume refused: alive without marker", async () => {
   assert.equal(ran("run").length, 0);
 });
 
-expectedFailure("C24 resume refused: successor exists", async () => {
+test("C24 resume refused: successor exists", async () => {
   const world = new ControlWorld();
   world.sessions.push({ id: SUCC, alive: true, from: LAST, created: NOW - MIN });
   const { control, ran } = setupControl(world);
@@ -52,7 +54,7 @@ expectedFailure("C24 resume refused: successor exists", async () => {
   assert.equal(ran("run").length, 0);
 });
 
-expectedFailure("C24 resume refused: next changed on re-read", async () => {
+test("C24 resume refused: next changed on re-read", async () => {
   const { control, ran, world } = setupControl();
   const preview = await control.resumePreview({ repo: REPO, issue: ISSUE });
   assert.equal(preview.next, NEXT);
@@ -61,7 +63,7 @@ expectedFailure("C24 resume refused: next changed on re-read", async () => {
   assert.equal(ran("run").length, 0);
 });
 
-expectedFailure("C24 resume refused: prompt over 8 KiB", async () => {
+test("C24 resume refused: prompt over 8 KiB", async () => {
   const { control, ran } = setupControl();
   rejected(await control.resume(resumeInput({ prompt: "가".repeat(2731) })));
   assert.equal(ran("run").length, 0);
@@ -69,7 +71,7 @@ expectedFailure("C24 resume refused: prompt over 8 KiB", async () => {
   assert.equal(ran("run").length, 1);
 });
 
-expectedFailure("C24 honored stop on idle opens resume, unhonored stop closes it", async () => {
+test("C24 honored stop on idle opens resume, unhonored stop closes it", async () => {
   const closed = setupControl(aliveLast());
   writeMarker(closed.root, LAST, "stop");
   rejected(await closed.control.resume(resumeInput()), "before-log");
@@ -84,7 +86,7 @@ expectedFailure("C24 honored stop on idle opens resume, unhonored stop closes it
   assert.equal(open.ran("run").length, 1);
 });
 
-expectedFailure("C24 resume runs the fixed argv then detaches the new id", async () => {
+test("C24 resume runs the fixed argv then detaches the new id", async () => {
   const { control, argv, root } = setupControl();
   const prompt = resumeInput().prompt;
   const out = parsed(await control.resume(resumeInput()));
@@ -103,7 +105,7 @@ expectedFailure("C24 resume runs the fixed argv then detaches the new id", async
   assert.equal(other.ran("run").length, 0);
 });
 
-expectedFailure("C24 provider without modes gets no --mode", async () => {
+test("C24 provider without modes gets no --mode", async () => {
   const { control, ran } = setupControl();
   assert.equal((await control.resume(resumeInput({ provider: "pi", model: null, mode: "auto", thinking: null }))).status, "accepted");
   const [run] = ran("run");
@@ -113,7 +115,7 @@ expectedFailure("C24 provider without modes gets no --mode", async () => {
   assert.deepEqual(run.args.slice(0, 5), ["run", "--no-wait", "--json", "--provider", "pi"]);
 });
 
-expectedFailure("C24 default prompt ends with the envelope line", async () => {
+test("C24 default prompt ends with the envelope line", async () => {
   const { control } = setupControl();
   const preview = await control.resumePreview({ repo: REPO, issue: ISSUE });
   assert.equal(preview.prompt, `이어서 하자 — #${ISSUE} ${TITLE}. 첫 행동: ${NEXT}\n${ENVELOPE}`);
@@ -123,7 +125,7 @@ expectedFailure("C24 default prompt ends with the envelope line", async () => {
 
 // ---- C25 stop / pause ----
 
-expectedFailure("C25 stop writes the marker, then stop, then send interrupt", async () => {
+test("C25 stop writes the marker, then stop, then send interrupt", async () => {
   const world = new ControlWorld();
   let markerAtStop = false;
   const { control, argv, root } = setupControl(world);
@@ -141,7 +143,7 @@ expectedFailure("C25 stop writes the marker, then stop, then send interrupt", as
   assert.ok(out.status === "accepted" && out.steps.every((s) => s.ok));
 });
 
-expectedFailure("C25 marker write failure still stops and sends, with warning", async () => {
+test("C25 marker write failure still stops and sends, with warning", async () => {
   const { control, ran, root } = setupControl();
   const pauseDir = dirname(markerPath(root, OWNER));
   mkdirSync(dirname(pauseDir), { recursive: true });
@@ -154,7 +156,7 @@ expectedFailure("C25 marker write failure still stops and sends, with warning", 
   assert.ok(out.steps.some((s) => s.step === "marker" && !s.ok));
 });
 
-expectedFailure("C25 pause-after-task writes the marker and sends nothing", async () => {
+test("C25 pause-after-task writes the marker and sends nothing", async () => {
   const { control, ran, root } = setupControl();
   const out = parsed(await control.pauseAfterTask({ agentId: OWNER }));
   assert.equal(out.status, "accepted");
@@ -166,7 +168,7 @@ expectedFailure("C25 pause-after-task writes the marker and sends nothing", asyn
   rejected(await control.pauseAfterTask({ agentId: OWNER }), "marker-exists");
 });
 
-expectedFailure("C25 pause notes an existing successor", async () => {
+test("C25 pause notes an existing successor", async () => {
   const world = new ControlWorld();
   world.sessions.push({ id: SUCC, alive: true, from: OWNER, created: NOW - MIN });
   const { control, argv, root } = setupControl(world);
@@ -178,7 +180,7 @@ expectedFailure("C25 pause notes an existing successor", async () => {
   assert.equal(existsSync(markerPath(root, SUCC)), false, "not moved to the successor");
 });
 
-expectedFailure("C25 cancel removes only an unhonored after-task marker", async () => {
+test("C25 cancel removes only an unhonored after-task marker", async () => {
   const { control, root } = setupControl();
   writeMarker(root, OWNER, "after-task");
   assert.equal(parsed(await control.cancelPause({ agentId: OWNER })).status, "accepted");
@@ -219,14 +221,14 @@ function approval(s: ReturnType<typeof setupControl>) {
 }
 
 for (const [name, input, reason] of approveCases) {
-  expectedFailure(`C26 approve refused: ${name}`, async () => {
+  test(`C26 approve refused: ${name}`, async () => {
     const s = setupControl();
     rejected(await s.control.approve(input(s)), reason);
     assert.equal(s.ran("send").length, 0);
   });
 }
 
-expectedFailure("C26 approve sends the fixed text once with steer to the owner", async () => {
+test("C26 approve sends the fixed text once with steer to the owner", async () => {
   const s = setupControl();
   const input = approval(s);
   assert.equal(parsed(await s.control.approve(input)).status, "accepted");
@@ -235,7 +237,7 @@ expectedFailure("C26 approve sends the fixed text once with steer to the owner",
   ]);
 });
 
-expectedFailure("C26 multi-record approval input is rejected by the schema", async () => {
+test("C26 multi-record approval input is rejected by the schema", async () => {
   const s = setupControl();
   const one = approval(s);
   const multi = { ...one, recordId: [one.recordId, "ba9876543210"] };
@@ -247,7 +249,7 @@ expectedFailure("C26 multi-record approval input is rejected by the schema", asy
   assert.equal(approveRpc.input.safeParse(one).success, true);
 });
 
-expectedFailure("C26 reject reason 1001 chars, free answer 2001 chars, unknown option id are rejected", async () => {
+test("C26 reject reason 1001 chars, free answer 2001 chars, unknown option id are rejected", async () => {
   const s = setupControl();
   const c = writeRecord(s.root, OWNER, "confirm");
   const q = writeRecord(s.root, OWNER, "question", {}, "ba9876543210");
@@ -262,7 +264,7 @@ expectedFailure("C26 reject reason 1001 chars, free answer 2001 chars, unknown o
 
 // ---- C27 serialization, ledger, no retry ----
 
-expectedFailure("C27 concurrent changes on one target: one runs, one is busy", async () => {
+test("C27 concurrent changes on one target: one runs, one is busy", async () => {
   const world = new ControlWorld();
   let release!: () => void;
   world.gate = new Promise((r) => (release = r));
@@ -279,7 +281,7 @@ expectedFailure("C27 concurrent changes on one target: one runs, one is busy", a
   assert.equal(s.ran("send").length, 1);
 });
 
-expectedFailure("C27 same record+fingerprint approval is refused until update", async () => {
+test("C27 same record+fingerprint approval is refused until update", async () => {
   const s = setupControl();
   const input = approval(s);
   assert.equal((await s.control.approve(input)).status, "accepted");
@@ -290,7 +292,7 @@ expectedFailure("C27 same record+fingerprint approval is refused until update", 
   assert.equal(s.ran("send").length, 2);
 });
 
-expectedFailure("C27 executor failure is not retried", async () => {
+test("C27 executor failure is not retried", async () => {
   const world = new ControlWorld();
   world.sendReply = { exitCode: 1 };
   const s = setupControl(world);
@@ -339,7 +341,7 @@ function epicWith(pause: { honored: boolean } | null, ownerAlive: boolean): Epic
   });
 }
 
-expectedFailure("C43 send success is 접수됨, not 반영됨", async () => {
+test("C43 send success is 접수됨, not 반영됨", async () => {
   const s = setupControl();
   const approved = parsed(await s.control.approve(approval(s)));
   assert.equal(approved.status === "accepted" && approved.delivery, "접수됨");
@@ -352,7 +354,7 @@ expectedFailure("C43 send success is 접수됨, not 반영됨", async () => {
   assert.equal(delivery({ kind: "message", agentId: OWNER }), "접수됨 — 반영은 Paseo 탭에서 확인");
 });
 
-expectedFailure("C43 a vanished record makes approval 반영됨, honoredAt makes stop 반영됨", async () => {
+test("C43 a vanished record makes approval 반영됨, honoredAt makes stop 반영됨", async () => {
   const s = setupControl();
   const input = approval(s);
   const out = parsed(await s.control.approve(input));
@@ -368,4 +370,186 @@ expectedFailure("C43 a vanished record makes approval 반영됨, honoredAt makes
   assert.equal(delivery(stop, { epic: epicWith({ honored: false }, true) }), "접수됨");
   assert.equal(delivery(stop, { epic: epicWith({ honored: true }, true) }), "반영됨");
   assert.equal(delivery(stop, { epic: epicWith({ honored: false }, false) }), "반영됨");
+});
+
+// ---- added by T7: clauses and decisions the T0 tests left open ----
+
+test("C24 resume refused when the chain's last session is not the one previewed", async () => {
+  const { control, ran } = setupControl();
+  rejected(await control.resume(resumeInput({ lastAgentId: OWNER })), "has-successor");
+  rejected(await control.resume(resumeInput({ lastAgentId: null })), "has-successor");
+  assert.equal(ran("run").length, 0);
+});
+
+test("C25 pause-after-task never downgrades a stop marker", async () => {
+  const { control, root, ran } = setupControl();
+  writeMarker(root, OWNER, "stop");
+  rejected(await control.pauseAfterTask({ agentId: OWNER }), "marker-exists");
+  assert.equal(JSON.parse(readFileSync(markerPath(root, OWNER), "utf8")).reason, "stop");
+  assert.equal(ran("ls").length, 0);
+});
+
+test("C26 reject, answer and recheck send their fixed text with steer to the owner only", async () => {
+  const s = setupControl();
+  const c = writeRecord(s.root, OWNER, "confirm");
+  const q = writeRecord(s.root, OWNER, "question", {}, "ba9876543210");
+  const base = (r: typeof c) => ({ agentId: OWNER, recordId: r.rid, fingerprint: r.fingerprint });
+  assert.equal((await s.control.reject({ ...base(c), reason: null })).status, "accepted");
+  assert.equal((await s.control.answer({ ...base(q), optionId: "yes" })).status, "accepted");
+  const q2 = writeRecord(s.root, OWNER, "question", { what: "둘째" }, "ba9876543211");
+  assert.equal((await s.control.answer({ ...base(q2), freeText: "직접 쓴 답" })).status, "accepted");
+  assert.equal((await s.control.recheck({ agentId: OWNER, recordId: c.rid })).status, "accepted");
+  const steer = (text: string) => ["send", "--no-wait", "--behavior", "steer", OWNER, text];
+  assert.deepEqual(s.ran("send").map((x) => x.args), [
+    steer(`[관제 대시보드] 확인 기록 ${c.rid} (지문 ${c.fingerprint}) — 거절. 사유: 없음`),
+    steer(`[관제 대시보드] 질문 기록 ${q.rid} (지문 ${q.fingerprint}) — 답: 예`),
+    steer(`[관제 대시보드] 질문 기록 ${q2.rid} (지문 ${q2.fingerprint}) — 답: 직접 쓴 답`),
+    steer(`[관제 대시보드] 확인 기록 ${c.rid} — 영향 범위를 다시 측정해 relay-pending.py update로 기록을 갱신해 달라.`),
+  ]);
+});
+
+test("C26 free text is refused when the question does not allow it", async () => {
+  const s = setupControl();
+  const q = writeRecord(s.root, OWNER, "question", { freeText: false });
+  rejected(await s.control.answer({ agentId: OWNER, recordId: q.rid, fingerprint: q.fingerprint, freeText: "아무 말" }), "invalid-input");
+  assert.equal(s.ran("send").length, 0);
+});
+
+test("C26 approve refused when the owner session cannot be read", async () => {
+  const s = setupControl();
+  const input = approval(s);
+  s.world.failing.add("paseo");
+  rejected(await s.control.approve(input), "owner-unknown");
+  assert.equal(s.ran("send").length, 0);
+});
+
+test("C27 a record change in flight makes every other change to that agent busy", async () => {
+  const world = new ControlWorld();
+  let release!: () => void;
+  world.gate = new Promise((r) => (release = r));
+  const s = setupControl(world);
+  const input = approval(s);
+  const rejection = { agentId: OWNER, recordId: input.recordId, fingerprint: input.fingerprint, reason: null };
+  const first = s.control.approve(input);
+  const others = Promise.all([
+    s.control.closeRecord({ agentId: OWNER, recordId: input.recordId }),
+    s.control.reject(rejection),
+    s.control.stopNow({ agentId: OWNER }),
+  ]);
+  // Refusals answer at once; a change that waits on the held send instead shows as a timeout, not a hang.
+  let timer!: NodeJS.Timeout;
+  const outcome = await Promise.race([others, new Promise<null>((r) => (timer = setTimeout(() => r(null), 2000)))]);
+  clearTimeout(timer);
+  release();
+  assert.ok(outcome, "other changes waited on the in-flight send instead of being refused");
+  for (const r of outcome) rejected(r, "busy");
+  assert.equal((await first).status, "accepted");
+  assert.equal(s.ran("send").length, 1);
+  // Released once settled: the next change runs (and the ledger, not busy, refuses the same approval).
+  rejected(await s.control.reject(rejection), "already-sent");
+});
+
+test("C43 an honored marker counts only for the chain's last session", () => {
+  const stopOther = { kind: "stop" as const, agentId: LAST };
+  assert.equal(delivery(stopOther, { epic: epicWith({ honored: true }, true) }), "접수됨");
+  assert.equal(delivery({ kind: "recheck", agentId: OWNER }, { approvals: approvalsWith([]) }), "접수됨 — 반영은 Paseo 탭에서 확인");
+});
+
+test("C43 the shown result line flips from 접수됨 to 반영됨 on later reads", async () => {
+  const s = setupControl();
+  const input = approval(s);
+  const approved = parsed(await s.control.approve(input));
+  const outcome = { action: "approve" as const, result: approved };
+  const key = `${OWNER}/${input.recordId}`;
+  assert.equal(outcomeView(outcome).lines[0], "접수됨");
+  assert.equal(outcomeView(outcome, { approvals: approvalsWith([input.recordId]) }).lines[0], "접수됨");
+  assert.deepEqual(goneRecordKeys([key], approvalsWith([input.recordId])), []);
+  // The record is resolved: its card is gone, the outcome shows apart and reads 반영됨.
+  assert.deepEqual(goneRecordKeys([key], approvalsWith([])), [key]);
+  assert.equal(outcomeView(outcome, { approvals: approvalsWith([]) }).lines[0], "반영됨");
+
+  const stopped = parsed(await s.control.stopNow({ agentId: OWNER }));
+  assert.equal(controlResultView("stop-now", stopped, { epic: epicWith({ honored: false }, true) }).lines[0], "접수됨");
+  assert.equal(controlResultView("stop-now", stopped, { epic: epicWith({ honored: true }, true) }).lines[0], "반영됨");
+  assert.equal(controlResultView("stop-now", stopped, { epic: epicWith({ honored: false }, false) }).lines[0], "반영됨");
+});
+
+// ---- rework round 1 (T7 review F2·F3): guards that decide whether `run` executes ----
+
+/** A world whose answer to one argv is replaced; set before setupControl, which captures `route`. */
+function override(world: ControlWorld, match: (args: string[]) => boolean, reply: object) {
+  const route = world.route;
+  world.route = (command, args) => (command !== "gh" && command !== "python3" && match(args) ? reply : route(command, args));
+  return world;
+}
+
+test("C24 resume refused when the issue author is not trusted", async () => {
+  const world = new ControlWorld();
+  const issue = world.issue.bind(world);
+  world.issue = () => ({ ...issue(), author: { login: "mallory", is_bot: false } });
+  const { control, ran } = setupControl(world);
+  const preview = await control.resumePreview({ repo: REPO, issue: ISSUE });
+  assert.equal(preview.open, false);
+  assert.equal(preview.prompt, "");
+  assert.equal(preview.next, null);
+  rejected(await control.resume(resumeInput()), "settings");
+  assert.equal(ran("run").length, 0);
+});
+
+test("C24 resume refused when a live last session's marker cannot be read", async () => {
+  const { control, ran, root } = setupControl(aliveLast());
+  mkdirSync(dirname(markerPath(root, LAST)), { recursive: true });
+  writeFileSync(markerPath(root, LAST), "{not json");
+  const preview = await control.resumePreview({ repo: REPO, issue: ISSUE });
+  assert.equal(preview.open, false);
+  assert.equal(preview.blocked, "not-ended");
+  rejected(await control.resume(resumeInput()), "not-ended");
+  assert.equal(ran("run").length, 0);
+});
+
+test("C24 resume refused for a repository outside the allow-list", async () => {
+  const { control, ran } = setupControl();
+  rejected(await control.resume(resumeInput({ repo: "o/other" })), "settings");
+  assert.equal((await control.resumePreview({ repo: "o/other", issue: ISSUE })).open, false);
+  assert.equal(ran("run").length, 0);
+});
+
+test("C24 resume does not run when provider ls cannot be read", async () => {
+  const world = override(new ControlWorld(), (a) => a.join(" ") === "provider ls --json", { exitCode: 1 });
+  const { control, ran } = setupControl(world);
+  const out = parsed(await control.resume(resumeInput()));
+  assert.equal(out.status, "failed", JSON.stringify(out));
+  assert.equal(ran("run").length, 0);
+});
+
+test("C24 run without a readable new id is failed and detaches nothing (D41)", async () => {
+  const world = override(new ControlWorld(), (a) => a[0] === "run", { status: "running" });
+  const { control, ran } = setupControl(world);
+  const out = parsed(await control.resume(resumeInput()));
+  assert.equal(out.status, "failed", JSON.stringify(out));
+  assert.deepEqual(out.status === "failed" && out.steps, [{ step: "run", ok: true }]);
+  assert.equal(ran("run").length, 1);
+  assert.equal(ran("agent").length, 0);
+});
+
+test("C25 pause warns when the successor check cannot be read (D42)", async () => {
+  const world = override(new ControlWorld(), (a) => a[0] === "ls" && a.some((x) => x.startsWith("handoff-from=")), { exitCode: 1 });
+  const { control, root } = setupControl(world);
+  const out = parsed(await control.pauseAfterTask({ agentId: OWNER }));
+  assert.equal(out.status, "accepted", JSON.stringify(out));
+  assert.ok(out.status === "accepted" && out.steps.some((x) => x.step === "successors" && !x.ok));
+  assert.ok(out.status === "accepted" && out.warnings.includes("후속 세션 확인 안 됨 — 후속이 있으면 그 세션에는 예약이 적용되지 않음"), JSON.stringify(out));
+  assert.equal(JSON.parse(readFileSync(markerPath(root, OWNER), "utf8")).reason, "after-task");
+});
+
+test("C43 a card shows only the outcome sent for its record version (update starts it fresh)", async () => {
+  const s = setupControl();
+  const input = approval(s);
+  const outcome = { action: "approve" as const, result: parsed(await s.control.approve(input)) };
+  const stored = { fingerprint: input.fingerprint, outcome };
+  assert.equal(cardOutcome(stored, input.fingerprint), outcome);
+  const updated = writeRecord(s.root, OWNER, "confirm", { what: "바뀐 일" });
+  assert.notEqual(updated.fingerprint, input.fingerprint);
+  assert.equal(cardOutcome(stored, updated.fingerprint), null);
+  assert.equal(cardOutcome(undefined, input.fingerprint), null);
 });

@@ -1,7 +1,7 @@
 import { execCommand } from "@getpaseo/plugin/server";
 import { basename, isAbsolute, join } from "node:path";
-import { NotImplementedError } from "../shared/not-implemented";
 import { AGENT_ID, REPO } from "../shared/patterns";
+import { epicLabel } from "./epic-label";
 
 /** The process runner (spec R20): `execCommand` in the plugin, a fake in tests. */
 export type Runner = (
@@ -23,9 +23,10 @@ export type ReadCommand =
   | { kind: "paseo-ls" }
   | { kind: "paseo-inspect"; agentId: string }
   | { kind: "paseo-provider-ls" }
+  | { kind: "paseo-successors"; agentId: string }
   | { kind: "context"; agentId: string };
 
-/** Control commands (spec R14–R17, R19; 「시험 접점 (T0)」); argv built by `controlArgv` (T7). */
+/** Control commands (spec R14–R17, R19; 「시험 접점 (T0)」); argv built by `controlArgv`. */
 export type ControlCommand =
   | { kind: "paseo-run"; provider: string; model: string | null; mode: string | null; thinking: string | null; cwd: string; handoffFrom: string | null; epic: string; prompt: string }
   | { kind: "paseo-send"; agentId: string; behavior: "interrupt" | "steer"; message: string }
@@ -67,17 +68,45 @@ const issue = (value: number) => {
   if (!Number.isSafeInteger(value) || value < 1) throw new Refused("issue number");
   return String(value);
 };
+const FLAG_VALUE = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,39}$/;
+const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/;
+const EPIC = /^([^#]+)#([0-9]+)$/;
+const MAX_TEXT_BYTES = 8192;
+const flagValue = (value: string) => {
+  if (!FLAG_VALUE.test(value)) throw new Refused("flag value");
+  return value;
+};
+const model = (value: string) => {
+  if (!MODEL.test(value)) throw new Refused("model");
+  return value;
+};
+const absolute = (value: string) => {
+  if (!isAbsolute(value)) throw new Refused("cwd");
+  return value;
+};
+const epic = (value: string) => {
+  const m = EPIC.exec(value);
+  if (!m) throw new Refused("epic");
+  return epicLabel(`${repo(m[1])}#${issue(Number(m[2]))}`);
+};
+/** Prompt and message text: a positional argument, so never empty, never `-`-led, at most 8 KiB (R14, R15). */
+export const sendableText = (value: string) => value !== "" && !value.startsWith("-") && Buffer.byteLength(value) <= MAX_TEXT_BYTES;
+const text = (value: string) => {
+  if (!sendableText(value)) throw new Refused("text");
+  return value;
+};
 
 export function validPaseoCli(value: string): boolean {
   return value === "paseo" || (isAbsolute(value) && basename(value) === "paseo");
 }
 
+const paseoArgv = (tools: Tools, args: string[]) => {
+  if (!validPaseoCli(tools.paseoCli)) throw new Refused("paseoCli");
+  return { command: tools.paseoCli, args };
+};
+
 /** The fixed argv of each read; throws when an id, number, repository or tool path is outside its pattern. */
 export function readArgv(cmd: ReadCommand, tools: Tools): { command: string; args: string[] } {
-  const paseo = (args: string[]) => {
-    if (!validPaseoCli(tools.paseoCli)) throw new Refused("paseoCli");
-    return { command: tools.paseoCli, args };
-  };
   switch (cmd.kind) {
     case "gh-issue-list":
       return { command: "gh", args: ["issue", "list", "-R", repo(cmd.repo), "--label", "epic", "--state", "all", "--limit", "100", "--json", ISSUE_FIELDS] };
@@ -88,11 +117,13 @@ export function readArgv(cmd: ReadCommand, tools: Tools): { command: string; arg
     case "gh-repo-owner":
       return { command: "gh", args: ["repo", "view", repo(cmd.repo), "--json", "owner"] };
     case "paseo-ls":
-      return paseo(["ls", "-a", "-g", "--json"]);
+      return paseoArgv(tools, ["ls", "-a", "-g", "--json"]);
     case "paseo-inspect":
-      return paseo(["inspect", agent(cmd.agentId), "--json"]);
+      return paseoArgv(tools, ["inspect", agent(cmd.agentId), "--json"]);
     case "paseo-provider-ls":
-      return paseo(["provider", "ls", "--json"]);
+      return paseoArgv(tools, ["provider", "ls", "--json"]);
+    case "paseo-successors":
+      return paseoArgv(tools, ["ls", "-a", "-g", "--label", `handoff-from=${agent(cmd.agentId)}`, "--json"]);
     case "context":
       if (!isAbsolute(tools.harnessRoot)) throw new Refused("harnessRoot");
       return {
@@ -104,7 +135,25 @@ export function readArgv(cmd: ReadCommand, tools: Tools): { command: string; arg
 
 /** The fixed argv of each control; throws `Refused` (→ "rejected") when a value is outside its form. */
 export function controlArgv(cmd: ControlCommand, tools: Tools): { command: string; args: string[] } {
-  throw new NotImplementedError("C23");
+  switch (cmd.kind) {
+    case "paseo-run": {
+      const provider = flagValue(cmd.provider);
+      const args = ["run", "--no-wait", "--json", "--provider", cmd.model === null ? provider : `${provider}/${model(cmd.model)}`];
+      if (cmd.mode !== null) args.push("--mode", flagValue(cmd.mode));
+      if (cmd.thinking !== null) args.push("--thinking", flagValue(cmd.thinking));
+      args.push("--cwd", absolute(cmd.cwd));
+      if (cmd.handoffFrom !== null) args.push("--label", `handoff-from=${agent(cmd.handoffFrom)}`);
+      args.push("--label", `relay-epic=${epic(cmd.epic)}`, text(cmd.prompt));
+      return paseoArgv(tools, args);
+    }
+    case "paseo-send":
+      if (cmd.behavior !== "interrupt" && cmd.behavior !== "steer") throw new Refused("behavior");
+      return paseoArgv(tools, ["send", "--no-wait", "--behavior", cmd.behavior, agent(cmd.agentId), text(cmd.message)]);
+    case "paseo-stop":
+      return paseoArgv(tools, ["stop", agent(cmd.agentId)]);
+    case "paseo-detach":
+      return paseoArgv(tools, ["agent", "detach", agent(cmd.agentId)]);
+  }
 }
 
 function failure(error: ExecError, exitCode: number | null = null, stdout = ""): ExecOutcome {
@@ -128,7 +177,7 @@ export function createExecutor(run: Runner = execCommand as Runner): Executor {
       const { stdout } = await run(argv.command, argv.args, {
         shell: false,
         env,
-        timeout: TIMEOUT_MS,
+        timeout: cmd.kind === "paseo-run" ? RUN_TIMEOUT_MS : TIMEOUT_MS,
         maxBuffer: MAX_OUTPUT_BYTES,
         encoding: "utf8",
       });

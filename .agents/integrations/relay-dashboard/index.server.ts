@@ -1,23 +1,22 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { fileURLToPath } from "node:url";
-import { approvalsRpc, epicRpc, overviewRpc } from "./shared/contracts";
 import { relaySettings } from "./shared/settings";
+import { createControl } from "./server/control";
 import { createExecutor } from "./server/executor";
+import { registerHandlers } from "./server/handlers";
 import { createService } from "./server/service";
 
-// Read-only in T5: the server writes nothing to disk (spec R5); control RPCs arrive with T7.
+// Disk writes are only pause markers and closing one ended-owner record (spec R5); see server/control.ts.
 export default function contribute(server: PluginServerContext) {
   const settings = server.registerSettings(relaySettings);
-  const service = createService({
+  const deps = {
     exec: createExecutor(),
     readSettings: async () => {
       const state = await settings.read();
       return state.status === "ready" ? state.values : {};
     },
     pluginDir: fileURLToPath(new URL(".", import.meta.url)),
-  });
-  server.handle(overviewRpc, () => service.overview());
-  server.handle(epicRpc, (input) => service.epic(input));
-  server.handle(approvalsRpc, () => service.approvals());
+  };
+  registerHandlers(server, { service: createService(deps), control: createControl(deps) });
   return () => {};
 }

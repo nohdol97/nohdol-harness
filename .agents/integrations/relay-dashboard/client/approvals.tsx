@@ -1,26 +1,38 @@
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
+import type { ControlResult } from "../shared/control-contracts";
 import { useState } from "react";
 import { TextInput, View } from "react-native";
 import { answerRpc, approveRpc, closeRecordRpc, recheckRpc, rejectRpc } from "../shared/control-contracts";
 import { AgentLink } from "./agent-link";
 import { confirmView, ownerText, questionView, type ConfirmRecord, type QuestionRecord } from "./logic/approval";
-import { ago, controlResultView, requestErrorText, shown, type ControlAction } from "./logic/view";
+import { ago, cardOutcome, goneRecordKeys, outcomeView, requestErrorText, shown, type ControlAction, type ControlOutcome, type RecordOutcome } from "./logic/view";
 import { useApprovals, useBusy, useControl } from "./query";
 import { Body, Button, Checkbox, Lines, Muted, Row, Section, Warn, type Colors } from "./ui";
 
 // 승인 대기함 (spec R9, R19): one record at a time; the server re-reads and re-checks before sending (T7).
 
 interface Common { host: string; colors: Colors; compact: boolean; now: number; navigation: PluginScreenProps["navigation"] }
+type Show = (action: ControlAction, p: Promise<ControlResult>) => void;
 type Shown = { tone: "ok" | "warn" | "error"; lines: string[] } | null;
-
-function useOutcome(): [Shown, (action: ControlAction, p: Promise<Parameters<typeof controlResultView>[1]>) => void] {
-  const [outcome, setOutcome] = useState<Shown>(null);
-  return [outcome, (action, p) => void p.then((r) => setOutcome(controlResultView(action, r)), (e) => setOutcome({ tone: "error", lines: [requestErrorText(e)] }))];
-}
+interface CardOutcome { outcome: Shown; show: Show }
 
 export function Approvals(props: Common) {
   const { host, colors, now } = props;
   const query = useApprovals(host);
+  // Outcomes live here, not in the cards: a record that vanishes (resolve) unmounts its card, and its
+  // 「반영됨」 must still show (R20a, C43). Each render recomputes them from the latest inbox read.
+  // Kept with the fingerprint it was sent for, so an updated record's new card never shows the old version's result.
+  const [outcomes, setOutcomes] = useState<Record<string, RecordOutcome>>({});
+  const card = ({ agentId, recordId, fingerprint }: { agentId: string; recordId: string; fingerprint: string }): CardOutcome => {
+    const key = `${agentId}/${recordId}`;
+    const set = (outcome: ControlOutcome) => setOutcomes((all) => ({ ...all, [key]: { fingerprint, outcome } }));
+    const o = cardOutcome(outcomes[key], fingerprint);
+    return {
+      outcome: o ? outcomeView(o, { approvals: query.data }) : null,
+      show: (action, p) => void p.then((result) => set({ action, result }), (error) => set({ error })),
+    };
+  };
+  const gone = goneRecordKeys(Object.keys(outcomes), query.data);
   if (query.isPending) return <Muted colors={colors}>승인 대기함을 읽는 중…</Muted>;
   if (query.isError) return <Warn colors={colors}>{requestErrorText(query.error)}</Warn>;
   const inbox = shown(query.data.inbox, now);
@@ -30,12 +42,20 @@ export function Approvals(props: Common) {
     <View style={{ gap: 12 }}>
       <Section title="사용자 확인 대기" caption={`오래 기다린 순 · ${inbox.caption}`} colors={colors}>
         {confirm.length === 0 ? <Muted colors={colors}>없음</Muted> : null}
-        {confirm.map((r) => <ConfirmCard key={`${r.recordId}:${r.fingerprint}`} {...props} record={r} />)}
+        {confirm.map((r) => <ConfirmCard key={`${r.recordId}:${r.fingerprint}`} {...props} {...card(r)} record={r} />)}
       </Section>
       <Section title="답해야 할 질문" caption="오래 기다린 순" colors={colors}>
         {question.length === 0 ? <Muted colors={colors}>없음</Muted> : null}
-        {question.map((r) => <QuestionCard key={`${r.recordId}:${r.fingerprint}`} {...props} record={r} />)}
+        {question.map((r) => <QuestionCard key={`${r.recordId}:${r.fingerprint}`} {...props} {...card(r)} record={r} />)}
       </Section>
+      {gone.length ? (
+        <Section title="보낸 뒤 사라진 기록" caption="에이전트가 기록을 정리함" colors={colors}>
+          {gone.map((key) => {
+            const view = outcomeView(outcomes[key].outcome, { approvals: query.data });
+            return <Lines key={key} lines={[`기록 ${key.split("/")[1]}`, ...view.lines]} tone={view.tone} colors={colors} />;
+          })}
+        </Section>
+      ) : null}
       {malformed > 0 ? <Warn colors={colors}>{`형식 밖 기록 ${malformed}건 — 표시하지 않음`}</Warn> : null}
     </View>
   );
@@ -56,13 +76,12 @@ function Header({ record, colors, now, navigation }: Common & { record: ConfirmR
   );
 }
 
-function ConfirmCard(props: Common & { record: ConfirmRecord }) {
-  const { host, colors, compact, now, record } = props;
+function ConfirmCard(props: Common & CardOutcome & { record: ConfirmRecord }) {
+  const { host, colors, compact, now, record, outcome, show } = props;
   const [checked, setChecked] = useState(false);
   const [typed, setTyped] = useState("");
   const [reason, setReason] = useState("");
   const [seen] = useState(record.fingerprint);
-  const [outcome, show] = useOutcome();
   const busy = useBusy(host, record.agentId);
   const v = confirmView(record, { checked, typed, reason, seen, busy }, now);
   const ids = { agentId: record.agentId, recordId: record.recordId };
@@ -96,12 +115,11 @@ function ConfirmCard(props: Common & { record: ConfirmRecord }) {
   );
 }
 
-function QuestionCard(props: Common & { record: QuestionRecord }) {
-  const { host, colors, compact, record } = props;
+function QuestionCard(props: Common & CardOutcome & { record: QuestionRecord }) {
+  const { host, colors, compact, record, outcome, show } = props;
   const [optionId, setOptionId] = useState<string | null>(null);
   const [freeText, setFreeText] = useState("");
   const [seen] = useState(record.fingerprint);
-  const [outcome, show] = useOutcome();
   const busy = useBusy(host, record.agentId);
   const v = questionView(record, { optionId, freeText, seen, busy });
   const choice = v.answer;

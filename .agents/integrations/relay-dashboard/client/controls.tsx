@@ -5,7 +5,7 @@ import type { EpicOutput } from "../shared/contracts";
 import { cancelPauseRpc, messageRpc, pauseAfterTaskRpc, stopNowRpc } from "../shared/control-contracts";
 import { AgentLink } from "./agent-link";
 import { MESSAGE_BEHAVIORS, canSendMessage, newMessageDraft, type MessageDraft } from "./logic/message";
-import { chainControls, controlResultView, controlTarget, stopTargetOpen, pauseView, requestErrorText, type ControlAction } from "./logic/view";
+import { chainControls, controlResultView, controlTarget, outcomeView, stopTargetOpen, pauseView, requestErrorText, type ControlAction, type ControlOutcome } from "./logic/view";
 import { useBusy, useControl } from "./query";
 import { ResumePanel } from "./resume";
 import { Body, Button, Lines, Muted, Row, Section, Warn, type Colors } from "./ui";
@@ -18,7 +18,6 @@ interface Props {
 }
 
 type Result = Parameters<typeof controlResultView>[1];
-type Outcome = { action: ControlAction; result: Result } | { error: unknown } | null;
 
 export function Controls(props: Props) {
   const { host, colors, compact, epic, navigation } = props;
@@ -36,14 +35,13 @@ export function Controls(props: Props) {
     if (asking !== null && !confirming) setAsking(null);
   }, [asking, confirming]);
   const [resumeOpen, setResumeOpen] = useState(false);
-  const [outcome, setOutcome] = useState<Outcome>(null);
+  const [outcome, setOutcome] = useState<ControlOutcome | null>(null);
   const run = (action: ControlAction, agentId: string | null, mutate: (input: { agentId: string }) => Promise<Result>) => {
     if (agentId) mutate({ agentId }).then((result) => setOutcome({ action, result }), (error) => setOutcome({ error }));
   };
   const marker = pauseView(epic);
-  const shownOutcome = outcome === null ? null : "error" in outcome
-    ? { tone: "error" as const, lines: [requestErrorText(outcome.error)] }
-    : controlResultView(outcome.action, outcome.result);
+  // Recomputed against each epic read: an honored marker or an ended session makes a stop 「반영됨」 (R20a, C43).
+  const shownOutcome = outcome === null ? null : outcomeView(outcome, { epic });
   return (
     <Section title="체인 제어" caption={c.hint} colors={colors}>
       <Row compact={compact}>

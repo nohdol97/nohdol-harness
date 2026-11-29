@@ -1,13 +1,31 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { NotImplementedError } from "../shared/not-implemented";
+import { approvalsRpc, epicRpc, overviewRpc } from "../shared/contracts";
+import {
+  answerRpc, approveRpc, cancelPauseRpc, closeRecordRpc, messageRpc, pauseAfterTaskRpc, recheckRpc, rejectRpc,
+  resumePreviewRpc, resumeRpc, stopNowRpc,
+} from "../shared/control-contracts";
 import type { Control } from "./control";
 import type { createService } from "./service";
 
-// RPC registration (spec R2, R21): the three read RPCs and the eleven control RPCs.
+// RPC registration (spec R2, R21): the three read RPCs and the eleven control RPCs. The control service
+// parses every input again with the same contract, so a handler is only a pass-through.
 
 export function registerHandlers(
   server: Pick<PluginServerContext, "handle">,
-  deps: { service: ReturnType<typeof createService>; control: Control },
+  { service, control }: { service: ReturnType<typeof createService>; control: Control },
 ): void {
-  throw new NotImplementedError("C38");
+  server.handle(overviewRpc, () => service.overview());
+  server.handle(epicRpc, (input) => service.epic(input));
+  server.handle(approvalsRpc, () => service.approvals());
+  server.handle(resumePreviewRpc, (input) => control.resumePreview(input));
+  server.handle(resumeRpc, (input) => control.resume(input));
+  server.handle(messageRpc, (input) => control.message(input));
+  server.handle(stopNowRpc, (input) => control.stopNow(input));
+  server.handle(pauseAfterTaskRpc, (input) => control.pauseAfterTask(input));
+  server.handle(cancelPauseRpc, (input) => control.cancelPause(input));
+  server.handle(approveRpc, (input) => control.approve(input));
+  server.handle(rejectRpc, (input) => control.reject(input));
+  server.handle(answerRpc, (input) => control.answer(input));
+  server.handle(recheckRpc, (input) => control.recheck(input));
+  server.handle(closeRecordRpc, (input) => control.closeRecord(input));
 }

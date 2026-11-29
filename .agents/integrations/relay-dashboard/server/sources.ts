@@ -153,7 +153,7 @@ const pendingSchema = z.union([
     .refine((r) => r.options.length > 0 || r.freeText)
     .refine((r) => new Set(r.options.map((o) => o.id)).size === r.options.length),
 ]);
-type PendingRecord = z.infer<typeof pendingSchema> & { fingerprint: string };
+export type PendingRecord = z.infer<typeof pendingSchema> & { fingerprint: string };
 
 /** Every pending record under `_workspace/relay/pending/<agentId>/`; dot-prefixed temp files are skipped, bad ones counted. */
 export async function readPending(root: string, checkedAt: number): Promise<Read<{ records: PendingRecord[]; malformed: number }>> {

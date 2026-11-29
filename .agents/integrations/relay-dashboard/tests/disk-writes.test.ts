@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { registerHandlers } from "../server/handlers";
 import { approvalsRpc, epicRpc, overviewRpc } from "../shared/contracts";
 import { controlRpcs } from "../shared/control-contracts";
-import { ControlWorld, ENVELOPE, ISSUE, LAST, NEXT, OWNER, REPO, TITLE, setupControl, writeRecord } from "./control-world";
-import { PLUGIN_DIR, expectedFailure, writeJson } from "./helpers";
+import { ControlWorld, ENVELOPE, ISSUE, LAST, NEXT, OWNER, REPO, TITLE, markerPath, setupControl, writeRecord } from "./control-world";
+import { test } from "node:test";
+import { PLUGIN_DIR, writeJson } from "./helpers";
 
 // R5·R9 disk writes (C38): the server writes only pause markers and closes one ended-owner record.
 
@@ -66,7 +67,7 @@ function withTmpdir<T>(body: (dirs: { tmp: string; home: string }) => Promise<T>
 
 const PAUSE = /^_workspace\/relay\/pause\/[0-9a-f-]{36}\.json$/;
 
-expectedFailure("C38 all RPCs change only pause markers and one closed record", async () => {
+test("C38 all RPCs change only pause markers and one closed record", async () => {
   const world = new ControlWorld();
   const ENDED = "aaaaaaaa-0000-4000-8000-0000000000ee";
   world.sessions.push({ id: ENDED, alive: false, created: Date.parse("2026-11-29T04:00:00Z") });
@@ -129,7 +130,7 @@ const refusals: [string, (s: ReturnType<typeof setupControl>) => Record<string, 
 ];
 
 for (const [name, input] of refusals) {
-  expectedFailure(`C38 close-record refused: ${name}`, async () => {
+  test(`C38 close-record refused: ${name}`, async () => {
     const s = setupControl();
     const value = input(s);
     await withTmpdir(async (dirs) => {
@@ -138,5 +139,33 @@ for (const [name, input] of refusals) {
       assert.equal(out.status, "rejected", JSON.stringify(out));
       assert.deepEqual(changes(), { root: [], plugin: [], tmp: [], home: [] });
     });
+  });
+}
+
+// Security review T7 F1: a symlink planted at pause/<agentId>.json must not redirect the marker write outside the root.
+for (const dangling of [false, true]) {
+  test(`C38 marker writes never follow a planted symlink (${dangling ? "dangling" : "existing"} target)`, async () => {
+    const s = setupControl();
+    const outside = mkdtempSync(join(tmpdir(), "relay-outside-"));
+    const victim = join(outside, "victim.txt");
+    if (!dangling) writeFileSync(victim, "IMPORTANT USER DATA\n");
+    const link = markerPath(s.root, OWNER);
+    mkdirSync(dirname(link), { recursive: true });
+    symlinkSync(victim, link);
+    const outsideState = () => (existsSync(victim) ? readFileSync(victim, "utf8") : null);
+    const before = outsideState();
+
+    const stop = await s.control.stopNow({ agentId: OWNER });
+    assert.equal(stop.status, "accepted", JSON.stringify(stop));
+    assert.ok(stop.status === "accepted" && stop.steps.some((x) => x.step === "marker" && !x.ok), JSON.stringify(stop));
+    assert.ok(stop.status === "accepted" && stop.warnings.includes("후속 세션 차단이 보장되지 않음"));
+    assert.equal(s.ran("stop").length, 1);
+    assert.equal(s.ran("send").length, 1);
+    assert.equal(outsideState(), before, "stop-now changed the file outside the root");
+
+    const pause = await s.control.pauseAfterTask({ agentId: OWNER });
+    assert.notEqual(pause.status, "accepted", JSON.stringify(pause));
+    assert.equal(outsideState(), before, "pause-after-task changed the file outside the root");
+    assert.deepEqual(readdirSync(outside), dangling ? [] : ["victim.txt"]);
   });
 }

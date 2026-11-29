@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { epicLabel } from "../server/epic-label";
 import { MAX_OUTPUT_BYTES, RUN_TIMEOUT_MS, TIMEOUT_MS, controlArgv, createExecutor, type ControlCommand } from "../server/executor";
-import { expectedFailure, fakeRunner } from "./helpers";
+import { test } from "node:test";
+import { fakeRunner } from "./helpers";
 
 // T7 control argv (spec R20, C23; 「시험 접점 (T0)」 고정 argv 표).
 
@@ -15,7 +16,7 @@ const RUN: ControlCommand = {
 };
 const SEND: ControlCommand = { kind: "paseo-send", agentId: ID, behavior: "steer", message: "승인; 계속 | 진행" };
 
-expectedFailure("C23 control argv matches the fixed forms", () => {
+test("C23 control argv matches the fixed forms", () => {
   assert.deepEqual(controlArgv(RUN, TOOLS), {
     command: "paseo",
     args: [
@@ -33,7 +34,7 @@ expectedFailure("C23 control argv matches the fixed forms", () => {
   assert.equal(controlArgv({ kind: "paseo-stop", agentId: ID }, { ...TOOLS, paseoCli: "/opt/bin/paseo" }).command, "/opt/bin/paseo");
 });
 
-expectedFailure("C23 every send carries --no-wait", async () => {
+test("C23 every send carries --no-wait", async () => {
   for (const behavior of ["interrupt", "steer"] as const) {
     assert.ok(controlArgv({ ...SEND, behavior }, TOOLS).args.includes("--no-wait"), behavior);
   }
@@ -46,7 +47,7 @@ expectedFailure("C23 every send carries --no-wait", async () => {
   for (const call of calls) assert.deepEqual(call.args.slice(0, 2), ["send", "--no-wait"]);
 });
 
-expectedFailure("C23 malformed values are refused without running", async () => {
+test("C23 malformed values are refused without running", async () => {
   const bad: [ControlCommand, typeof TOOLS][] = [
     [{ kind: "paseo-stop", agentId: "../x" }, TOOLS],
     [{ kind: "paseo-stop", agentId: ID.toUpperCase() }, TOOLS],
@@ -82,7 +83,7 @@ expectedFailure("C23 malformed values are refused without running", async () => 
   assert.equal(calls.length, 1);
 });
 
-expectedFailure("C23 control child env drops PASEO_AGENT_ID, run gets 30 s", async () => {
+test("C23 control child env drops PASEO_AGENT_ID, run gets 30 s", async () => {
   assert.ok(controlArgv(RUN, TOOLS));
   process.env.PASEO_AGENT_ID = ID;
   try {
@@ -106,7 +107,7 @@ expectedFailure("C23 control child env drops PASEO_AGENT_ID, run gets 30 s", asy
   assert.equal(TIMEOUT_MS, 15_000);
 });
 
-expectedFailure("C23 control timeout and oversize output fail", async () => {
+test("C23 control timeout and oversize output fail", async () => {
   assert.ok(controlArgv({ kind: "paseo-stop", agentId: ID }, TOOLS));
   const cases = [
     [{ fail: "timeout" as const }, "timeout"],
@@ -119,4 +120,24 @@ expectedFailure("C23 control timeout and oversize output fail", async () => {
   }
   const huge = createExecutor(async () => ({ stdout: "x".repeat(MAX_OUTPUT_BYTES + 1), stderr: "" }));
   assert.deepEqual(await huge({ kind: "paseo-stop", agentId: ID }, TOOLS), { ok: false, error: "too-large", exitCode: null, stdout: "" });
+});
+
+test("C23 dash-led model, mode, repository and ids are refused; successors read has the spawn form", async () => {
+  const { run, calls } = fakeRunner(() => "[]");
+  const exec = createExecutor(run);
+  const bad: ControlCommand[] = [
+    { ...RUN, model: "-x" },
+    { ...RUN, mode: "-plan" },
+    { ...RUN, epic: "-o/r#43" },
+    { ...RUN, handoffFrom: `-${FROM.slice(1)}` },
+    { ...SEND, agentId: `-${ID.slice(1)}` },
+  ];
+  for (const cmd of bad) {
+    assert.deepEqual(await exec(cmd, TOOLS), { ok: false, error: "rejected", exitCode: null, stdout: "" }, JSON.stringify(cmd).slice(0, 120));
+  }
+  assert.equal(calls.length, 0);
+  assert.deepEqual(await exec({ kind: "paseo-successors", agentId: ID }, TOOLS), { ok: true, stdout: "[]" });
+  assert.deepEqual(calls[0].args, ["ls", "-a", "-g", "--label", `handoff-from=${ID}`, "--json"]);
+  assert.equal((await exec({ kind: "paseo-successors", agentId: "--all" }, TOOLS)).ok, false);
+  assert.equal(calls.length, 1);
 });

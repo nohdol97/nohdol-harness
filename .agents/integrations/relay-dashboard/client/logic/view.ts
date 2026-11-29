@@ -1,5 +1,6 @@
-import type { EpicOutput, unknownReasons } from "../../shared/contracts";
+import type { ApprovalsOutput, EpicOutput, unknownReasons } from "../../shared/contracts";
 import type { ControlResult, RejectReason, StepOutcome } from "../../shared/control-contracts";
+import { delivery } from "../../shared/delivery";
 
 // Display decisions shared by the screen components (spec R4, R7, R8, R14–R18, R20a, R21; D25):
 // components render what these return and decide nothing themselves.
@@ -173,8 +174,14 @@ export function stopTargetOpen(locked: string | null, controls: ChainControls): 
   return locked !== null && controls.stopNow && controls.liveAgentId === locked;
 }
 
-/** A control's result as shown (R16 per-step with server warnings — C25 owns the marker warning, R17, R20a 「접수됨」, R21 unclear → re-read, keep input). */
-export function controlResultView(action: ControlAction, result: ControlResult): {
+/** Reads taken after a send; they turn 「접수됨」 into 「반영됨」 once they show the effect (R20a, C43). */
+export type Later = { approvals?: ApprovalsOutput; epic?: EpicOutput };
+
+/**
+ * A control's result as shown (R16 per-step with server warnings — C25 owns the marker warning, R17, R20a 「접수됨」,
+ * R21 unclear → re-read, keep input). With `later`, the delivery line is recomputed from those reads.
+ */
+export function controlResultView(action: ControlAction, result: ControlResult, later?: Later): {
   tone: "ok" | "warn" | "error";
   lines: string[];
   keepInput: boolean;
@@ -186,10 +193,36 @@ export function controlResultView(action: ControlAction, result: ControlResult):
   if (result.status === "failed") {
     return { tone: "error", lines: [...steps, ...warnings, result.detail, "결과가 불명확함 — 다시 읽은 뒤 확인"], keepInput: true };
   }
-  const lines = [action === "pause-after-task" ? PAUSE_RECORDED : (result.delivery ?? "처리됨")];
+  const received = result.sent ? delivery(result.sent, later) : result.delivery;
+  const lines = [action === "pause-after-task" ? PAUSE_RECORDED : (received ?? "처리됨")];
   if (result.notice) lines.push(result.notice);
   if (result.newAgentId) lines.push(`새 세션 ${result.newAgentId}`);
   return { tone: warnings.length || stepFailed ? "warn" : "ok", lines: [...lines, ...steps, ...warnings], keepInput: false };
+}
+
+/** What a control button produced: a server result, or a request that threw. */
+export type ControlOutcome = { action: ControlAction; result: ControlResult } | { error: unknown };
+
+export function outcomeView(outcome: ControlOutcome, later?: Later): { tone: "ok" | "warn" | "error"; lines: string[]; keepInput: boolean } {
+  return "error" in outcome
+    ? { tone: "error", lines: [requestErrorText(outcome.error)], keepInput: true }
+    : controlResultView(outcome.action, outcome.result, later);
+}
+
+/** An outcome kept with the version (fingerprint) of the record it was sent for. */
+export interface RecordOutcome { fingerprint: string; outcome: ControlOutcome }
+
+/** What a record card shows: only an outcome sent for the version on screen — after an `update` the card starts fresh (R19). */
+export function cardOutcome(stored: RecordOutcome | undefined, fingerprint: string): ControlOutcome | null {
+  return stored !== undefined && stored.fingerprint === fingerprint ? stored.outcome : null;
+}
+
+/** Keys (`agentId/recordId`) of outcomes whose record left a readable inbox: their card is gone, so the result shows apart. */
+export function goneRecordKeys(keys: string[], approvals: ApprovalsOutput | undefined): string[] {
+  const inbox = approvals?.inbox;
+  if (!inbox || inbox.state === "unknown") return [];
+  const present = new Set([...inbox.value.confirm, ...inbox.value.question].map((r) => `${r.agentId}/${r.recordId}`));
+  return keys.filter((k) => !present.has(k));
 }
 
 /** A request that threw (transport, missing handler, contract mismatch): unclear, so re-read and keep input (R21). */
