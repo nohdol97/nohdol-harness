@@ -46,3 +46,26 @@ test("R21: each control RPC reaches its own control method with its input", asyn
     assert.deepEqual(calls, [[method, input]], name);
   }
 });
+
+test("U7·R3: the entry loads as Paseo 0.18.1 loads it — esbuild cjs bundle evaluated as a factory, where import.meta.url is undefined", async () => {
+  const { build } = await import("esbuild");
+  const { createRequire } = await import("node:module");
+  const { fileURLToPath } = await import("node:url");
+  const entry = fileURLToPath(new URL("../index.server.ts", import.meta.url));
+  // Same options as @getpaseo/server 0.18.1 plugins/compiler-build.js compileTarget(server) and wrapCommonJsBundle.
+  const result = await build({
+    entryPoints: [entry], bundle: true, format: "cjs", platform: "node", target: "node20",
+    external: ["@getpaseo/plugin", "@getpaseo/plugin/*", "zod"], logLevel: "silent", write: false,
+  });
+  const factory = (0, eval)(`(function(require) {\nconst module = { exports: {} };\nconst exports = module.exports;\n${result.outputFiles[0].text}\nreturn module.exports;\n})`);
+  const setup = factory(createRequire(import.meta.url)).default;
+  const handled = new Map<string, (input: unknown, ctx: unknown) => unknown>();
+  const server = {
+    registerSettings: () => ({ read: async () => ({ status: "ready", revision: "1", values: {} }), subscribe: () => () => {} }),
+    handle: (contract: { name: string }, handler: (input: unknown, ctx: unknown) => unknown) => handled.set(contract.name, handler),
+  };
+  assert.equal(typeof setup(server), "function");
+  // No module location in the bundle, so an empty harnessRoot has no default (spec R3, U7 observed in T8a).
+  const out = overviewRpc.output.parse(await handled.get(overviewRpc.name)!({}, {}));
+  assert.ok(out.repos.state === "unknown" && out.repos.reason === "설정 필요", JSON.stringify(out.repos));
+});

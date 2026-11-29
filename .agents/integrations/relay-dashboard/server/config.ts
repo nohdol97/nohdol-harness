@@ -31,15 +31,15 @@ const isHarnessRoot = (path: string) =>
 
 const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every((v) => typeof v === "string");
 
-export function validateConfig(raw: unknown, pluginDir: string): Config {
+export function validateConfig(raw: unknown, pluginDir: string | undefined): Config {
   const settings = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
 
   const rootSetting = settings.harnessRoot;
   let harnessRoot: Check<string>;
   if (rootSetting === undefined || rootSetting === "") {
     // In-place install only (U7): three levels above .agents/integrations/relay-dashboard.
-    const guess = resolve(pluginDir, "..", "..", "..");
-    harnessRoot = isHarnessRoot(guess) ? { ok: true, value: guess } : { ok: false, detail: "harnessRoot 설정 필요" };
+    const guess = pluginDir === undefined ? undefined : resolve(pluginDir, "..", "..", "..");
+    harnessRoot = guess !== undefined && isHarnessRoot(guess) ? { ok: true, value: guess } : { ok: false, detail: "harnessRoot 설정 필요" };
   } else {
     harnessRoot = typeof rootSetting === "string" && isHarnessRoot(rootSetting)
       ? { ok: true, value: rootSetting }

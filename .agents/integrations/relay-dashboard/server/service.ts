@@ -36,8 +36,8 @@ export const GITHUB_CACHE_MS = 60_000;
 export interface ServiceDeps {
   exec: Executor;
   readSettings: () => Promise<unknown>;
-  /** Directory of this plugin; the R3 default harnessRoot is three levels above it. */
-  pluginDir: string;
+  /** Directory of this plugin when the loader exposes it (not inside Paseo 0.18.1 — D45); the R3 default harnessRoot is three levels above it. */
+  pluginDir: string | undefined;
   now?: () => number;
 }
 

@@ -15,7 +15,8 @@ export default function contribute(server: PluginServerContext) {
       const state = await settings.read();
       return state.status === "ready" ? state.values : {};
     },
-    pluginDir: fileURLToPath(new URL(".", import.meta.url)),
+    // Paseo evaluates a cjs bundle where import.meta.url is undefined, so the in-place default (U7) is unavailable there.
+    pluginDir: typeof import.meta.url === "string" ? fileURLToPath(new URL(".", import.meta.url)) : undefined,
   };
   registerHandlers(server, { service: createService(deps), control: createControl(deps) });
   return () => {};
