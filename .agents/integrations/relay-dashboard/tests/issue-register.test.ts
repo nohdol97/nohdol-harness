@@ -207,6 +207,16 @@ test("C91 (R51·D84): through the preview, exit 1 with the measured stderr is no
   assert.equal(registerPreviewOutput.parse(await previewOf(setupRegister(pr))).blocked, "not-issue");
 });
 
+test("C91 (R51·D84): the measured stderr with an exit code other than 1 — exit 2 or a timeout — is github-unknown, not not-found", async () => {
+  for (const exit of [2, "timeout"] as const) {
+    const world = new RegisterWorld();
+    world.viewStderr = STDERR_999999;
+    world.viewExit = exit;
+    const preview = registerPreviewOutput.parse(await previewOf(setupRegister(world), 999999));
+    assert.deepEqual([preview.open, preview.blocked], [false, "github-unknown"], `exit ${exit}`);
+  }
+});
+
 // ---- C92: the preview content (R51·R52·D86·D87·D88·D89) ----
 
 test("C92 (R52·D89): a trusted open issue opens, echoes repo and issue, and the prompt is the two R14 lines — with or without a progress log, like the resume preview", async () => {
@@ -425,13 +435,15 @@ async function registerReady(world = new RegisterWorld()) {
   assert.equal(preview.open, true);
   return { s, input: registerInputFrom(preview) };
 }
+/** A broken lock leaves a gated run waiting forever: the bound turns that hang into a named failure. */
+const LOCK_TIMEOUT_MS = 5000;
 const gate = (w: RegisterWorld) => {
   let release = () => {};
   w.runGate = new Promise<void>((r) => (release = r));
   return release;
 };
 
-test("C97 (R55): two registers of one issue at once — the second is busy and the writes happen once", async () => {
+test("C97 (R55): two registers of one issue at once — the second is busy and the writes happen once", { timeout: LOCK_TIMEOUT_MS }, async () => {
   const { s, input } = await registerReady();
   const open = gate(s.world);
   const first = early(s.control.register(input));
@@ -446,7 +458,7 @@ test("C97 (R55): two registers of one issue at once — the second is busy and t
   assert.deepEqual([s.edits().length, s.runs().length], [1, 1]);
 });
 
-test("C97 (R55): a register in flight makes the same issue's session-less resume and preview busy; another issue is free", async () => {
+test("C97 (R55): a register in flight makes the same issue's session-less resume and preview busy; another issue is free", { timeout: LOCK_TIMEOUT_MS }, async () => {
   const world = new RegisterWorld();
   world.settings.repositories = [REPO, "o/other"];
   const { s, input } = await registerReady(world);
@@ -479,7 +491,7 @@ test("C97 (R55): a register in flight makes the same issue's session-less resume
   }
 });
 
-test("C97 (R55): a session-less resume in flight makes the same issue's register and preview busy", async () => {
+test("C97 (R55): a session-less resume in flight makes the same issue's register and preview busy", { timeout: LOCK_TIMEOUT_MS }, async () => {
   const { s, input } = await registerReady();
   const open = gate(s.world);
   const resume = early(s.control.resume(resumeNone()));
@@ -737,6 +749,16 @@ test("C100 (R50·R52): register inputs outside the contract are invalid-input an
     rejected(await s.control.register({ ...valid, ...patch }), "invalid-input");
   }
   assert.equal(s.calls.length, 0, "nothing was read or run");
+});
+
+test("C100 (R51): a well-formed repository outside the settings' repositories is settings in the preview and the register, and nothing runs", async () => {
+  const s = setupRegister();
+  const foreign = "o/other-not-configured";
+  const preview = registerPreviewOutput.parse(await previewOf(s, ISSUE, foreign));
+  assert.deepEqual([preview.open, preview.blocked, preview.title, preview.prompt], [false, "settings", null, ""]);
+  const input = { repo: foreign, issue: ISSUE, expectedFingerprint: "0123456789abcdef", prompt: "p", provider: "claude", model: null };
+  rejected(await s.control.register(input), "settings");
+  assert.deepEqual(s.calls, [], "no gh repo view, issue view, issue edit or paseo run");
 });
 
 test("C100 (R52): the preview and run results pass the contract", async () => {

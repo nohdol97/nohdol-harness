@@ -16,8 +16,9 @@ relay-dashboard/
 │   ├── model.ts           순수 상태 모델 — 체인 상태 판정, 진행 로그·PR 연결, 신뢰 필터
 │   ├── service.ts         읽기 RPC 처리(전체 현황·에픽 상세·승인 대기함), GitHub 응답 재사용(15초 이상, 읽기 수에 따라 늘어남)
 │   ├── snapshot.ts        응답 스냅숏 — 10초 안이면 그대로, 10분 안이면 옛 값을 주고 뒤에서 새로 만듦
-│   ├── control.ts         제어 RPC 처리(재개·메시지·즉시 중지·멈춤 예약/취소·승인·거절·답변·재확인·기록 닫기)
-│   ├── handlers.ts        읽기 RPC 3개와 제어 RPC 11개 등록
+│   ├── control.ts         제어 RPC 처리(재개·메시지·즉시 중지·멈춤 예약/취소·승인·거절·답변·재확인·기록 닫기·병렬 열기·기존 이슈 등록)
+│   ├── issue-register.ts  기존 이슈 등록의 판정 표·지문(순수 함수)
+│   ├── handlers.ts        읽기 RPC 3개와 제어 RPC 15개 등록
 │   └── epic-label.ts      relay-epic 라벨 값 인코딩(파이썬 쪽 쌍은 session-handoff.py)
 ├── shared/                양쪽이 같이 쓰는 계약
 │   ├── settings.ts        설정 스키마(id relay, scope host)
@@ -52,8 +53,9 @@ relay-dashboard/
 4. **승인 1건**: 에이전트가 `relay-pending.py add`로 대기 기록을 쓰고 채팅으로도 묻는다. 사용자가 승인 대기함에서 「영향 범위와 되돌리는 방법을 확인했습니다」를 체크하고 `confirmWord`를 정확히 입력하면, 서버가 기록을 다시 읽어 지문·입력어·중복 전송 장부를 검증한 뒤 고정 문구를 `paseo send --no-wait --behavior steer`로 보낸다. 에이전트는 `check`로 지문을 대조한 뒤 `resolve`하고 행동한다.
 5. **멈춤**: 「현재 태스크 뒤 멈춤」은 `after-task` 표지만 쓴다(메시지 없음). 즉시 중지는 `stop` 표지 쓰기 → `paseo stop` → 고정 중지 문구(`--behavior interrupt`)를 한 단계가 실패해도 모두 시도한다. 세션은 태스크 경계마다 `paused`를 읽고 멈추며, 진행 로그를 남긴 뒤 `paused --honor`로 `honoredAt`을 기록한다. `spawn`은 표지가 있거나 읽지 못하면 77로 후속을 띄우지 않는다.
 6. **재개**: 체인 마지막 세션이 끝났거나 `honoredAt`이 있는 표지가 있을 때만 열린다. 최신 신뢰 진행 로그의 「다음」으로 만든 프롬프트(외부 텍스트 봉투 포함)를 사용자가 미리 보고 고친 뒤 `paseo run`으로 새 세션을 띄운다.
+7. **기존 이슈 등록**: 전체 현황의 「이슈 등록」에서 설정 `repositories`의 저장소와 이슈 번호를 고르면, 서버가 이슈(열림·작성자가 `trustedLogins`·PR 아님)와 같은 이슈의 `relay-epic` 세션 유무를 읽어 미리 보기를 판정한다. 사용자가 확인하면 서버가 실행 직전에 다시 판정해 미리 보기와 같을 때만 `epic` 라벨을 붙이고(이미 있으면 건너뜀) 재개와 같은 프롬프트로 첫 세션을 띄운다. 라벨이 실패하면 세션을 띄우지 않고, 세션이 실패해도 라벨은 남겨 카드의 「시작/재개…」로 이어 간다(스펙 「기존 이슈 등록」 절, R50~R58).
 
-서버가 디스크에 쓰는 것은 멈춤 표지 쓰기·지우기와 주인 세션이 끝난 대기 기록 1건 지우기뿐이다. GitHub에는 아무것도 쓰지 않는다.
+서버가 디스크에 쓰는 것은 멈춤 표지 쓰기·지우기와 주인 세션이 끝난 대기 기록 1건 지우기뿐이다. GitHub에 쓰는 것은 기존 이슈 등록의 `epic` 라벨 추가 1종뿐이다 — 체크박스·코멘트·본문은 고치지 않고, 붙인 라벨도 지우지 않는다.
 
 ## 참조 상세
 
@@ -146,7 +148,7 @@ orchestrate는 `paused`가 0 + `none`이거나 69일 때만 계속하고, 그 �
 
 ### 서버 실행 경계
 
-서버가 실행하는 프로세스는 고정 argv뿐이다 — `gh issue list|view`·`gh pr list`·`gh repo view --json owner`(읽기 전용), `paseo ls|inspect|provider ls|run|send|stop|agent detach`, `python3 <harnessRoot>/.agents/hooks/session-handoff.py context --agent <id> --json`. `shell: false`, 시간 제한 15초(`run`은 30초), 출력 상한 2 MiB이고, 자식 환경에서 `PASEO_AGENT_ID`를 지워 사람 발신으로 보낸다. `process.platform`이 `win32`이면 아무것도 실행하지 않는다.
+서버가 실행하는 프로세스는 고정 argv뿐이다 — `gh issue list|view`·`gh pr list`·`gh repo view --json owner`(읽기 전용), `gh issue edit <n> --repo <r> --add-label epic`(유일한 GitHub 쓰기, 기존 이슈 등록), `paseo ls|inspect|provider ls|run|send|stop|agent detach`, `python3 <harnessRoot>/.agents/hooks/session-handoff.py context --agent <id> --json`. `shell: false`, 시간 제한 15초(`run`은 30초), 출력 상한 2 MiB이고, 자식 환경에서 `PASEO_AGENT_ID`를 지워 사람 발신으로 보낸다. `process.platform`이 `win32`이면 아무것도 실행하지 않는다.
 
 ### 설치 절차
 

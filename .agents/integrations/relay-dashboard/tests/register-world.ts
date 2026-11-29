@@ -17,8 +17,9 @@ export class RegisterWorld extends ControlWorld {
   providers: { provider: string; modes: string }[] = PROVIDERS.map((p) => ({ ...p }));
   /** Merged over the plugin settings on every read (a test changes them between preview and run). */
   settings: Record<string, unknown> = {};
-  /** When set, `gh issue view` fails with exit 1 and this stderr. */
+  /** When set, `gh issue view` fails with `viewExit` (exit 1 by default, or a timeout) and this stderr. */
   viewStderr: string | null = null;
+  viewExit: number | "timeout" = 1;
   /** Verbs ("issue view", "issue list", "ls", "provider ls") that fail with exit 1. */
   failVerbs = new Set<string>();
   editReply: Reply | null = null;
@@ -35,7 +36,7 @@ export class RegisterWorld extends ControlWorld {
       const key = command === "gh" ? `${args[0]} ${args[1]}` : args[0] === "provider" ? "provider ls" : args[0];
       if (this.failVerbs.has(key)) return { exitCode: 1 };
       if (command === "gh") {
-        if (key === "issue view" && this.viewStderr !== null) return { exitCode: 1 };
+        if (key === "issue view" && this.viewStderr !== null) return this.viewExit === "timeout" ? { fail: "timeout" } : { exitCode: this.viewExit };
         if (key === "issue edit") {
           if (this.editReply) return this.editReply;
           if (!this.labels.includes("epic")) this.labels.push("epic");

@@ -1283,6 +1283,28 @@ test("C102 (R52·D87): 「등록」 is closed with no provider chosen, while bus
   }
 });
 
+const TARGET_MOVED_LINE = "저장소·번호가 미리 보기와 다름";
+const movedLine = (r: Rendered) => texts(r.root).some((t) => t.text.includes(TARGET_MOVED_LINE));
+
+test("C102 (D87): a blocked preview whose number the panel no longer holds shows the target-moved line; the same number does not", async () => {
+  const missing = { ...REG_PREVIEW, open: false, blocked: "not-found", title: null, labeled: null, prompt: "", fingerprint: null, providers: [] };
+  const moved = await regPanel({ preview: missing, initial: { repo: "o/web", issue: "48" } });
+  assert.ok(movedLine(moved), "#47's not-found verdict with 48 in the panel: the line");
+  const same = await regPanel({ preview: missing, initial: { repo: "o/web", issue: "47" } });
+  assert.ok(!movedLine(same), "the preview's own number: no line");
+});
+
+test("C102 (R54·R55): after a result whose run step succeeded 「등록」 stays closed; after a failed one whose run did not, it reopens", async () => {
+  const ready = { repo: "o/web", issue: "47", provider: "claude" };
+  const runOkFailed = { status: "failed", steps: [{ step: "label", ok: true }, { step: "run", ok: true }], warnings: [], detail: "새 세션 id 확인 안 됨 — Paseo에서 확인" };
+  for (const [why, result] of [["accepted", REG_ACCEPTED], ["failed, run ok", runOkFailed]] as const) {
+    const [run] = runButton(await regPanel({ preview: REG_PREVIEW, result, initial: ready }));
+    assert.equal(run.disabled, true, `${why}: 「등록」 closed`);
+  }
+  const [again] = runButton(await regPanel({ preview: REG_PREVIEW, result: REG_RUN_FAILED, initial: ready }));
+  assert.equal(again.disabled, false, "run failed: 「등록」 reopens");
+});
+
 test("C103 (R18·R57): a new session id gives 「탭 열기」 calling onOpenTab once; without navigation the button closes and the id shows", async () => {
   const tabs: string[] = [];
   const r = await regPanel({ preview: REG_PREVIEW, result: REG_ACCEPTED, onOpenTab: (id: string) => tabs.push(id), initial: { repo: "o/web", issue: "47", provider: "claude" } });

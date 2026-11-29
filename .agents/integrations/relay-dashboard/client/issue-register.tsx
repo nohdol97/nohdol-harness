@@ -86,6 +86,7 @@ export function RegisterPanel({ colors, compact = false, repos, preview, result,
       {preview?.blocked ? (
         <View testID="register-verdict"><Tag entry={REGISTER_ICON[preview.blocked]} colors={colors} /></View>
       ) : null}
+      {moved ? <Warn colors={colors}>{TARGET_MOVED}</Warn> : null}
       {preview?.blocked === "has-session" && preview.labeled === false ? <Warn colors={colors}>{UNLABELED_SESSION}</Warn> : null}
       {preview?.open ? (
         <>
@@ -93,7 +94,6 @@ export function RegisterPanel({ colors, compact = false, repos, preview, result,
             {preview.labeled === null ? null : <Tag entry={preview.labeled ? REGISTER_ICON.labeled : REGISTER_ICON.unlabeled} colors={colors} />}
             {preview.warnings.map((w) => <Tag key={w} entry={REGISTER_ICON[w]} colors={colors} />)}
           </Row>
-          {moved ? <Warn colors={colors}>{TARGET_MOVED}</Warn> : null}
           <Muted colors={colors}>제공자</Muted>
           <Row compact={compact}>
             {preview.providers.map(({ provider: p }) => (
