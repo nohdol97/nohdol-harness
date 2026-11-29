@@ -1,7 +1,6 @@
 import { execCommand } from "@getpaseo/plugin/server";
 import { basename, isAbsolute, join } from "node:path";
 import { AGENT_ID, REPO } from "../shared/patterns";
-import { NotImplementedError } from "../shared/not-implemented";
 import { epicLabel } from "./epic-label";
 
 /** The process runner (spec R20): `execCommand` in the plugin, a fake in tests. */
@@ -127,7 +126,7 @@ export function readArgv(cmd: ReadCommand, tools: Tools): { command: string; arg
     case "gh-issue-view":
       return { command: "gh", args: ["issue", "view", issue(cmd.issue), "-R", repo(cmd.repo), "--json", ISSUE_FIELDS] };
     case "gh-issue-labels":
-      throw new NotImplementedError("C90");
+      return { command: "gh", args: ["issue", "view", issue(cmd.issue), "-R", repo(cmd.repo), "--json", `${ISSUE_FIELDS},labels`] };
     case "gh-pr-list":
       return { command: "gh", args: ["pr", "list", "-R", repo(cmd.repo), "--state", "all", "--limit", String(PR_LIMIT), "--json", PR_FIELDS] };
     case "gh-repo-owner":
@@ -172,12 +171,16 @@ export function controlArgv(cmd: ControlCommand, tools: Tools): { command: strin
     case "paseo-detach":
       return paseoArgv(tools, ["agent", "detach", agent(cmd.agentId)]);
     case "gh-add-epic-label":
-      throw new NotImplementedError("C90");
+      // The plugin's one GitHub write (R56, D80): the label name is this constant, never an input.
+      return { command: "gh", args: ["issue", "edit", issue(cmd.issue), "--repo", repo(cmd.repo), "--add-label", EPIC_LABEL] };
   }
 }
 
-function failure(error: ExecError, exitCode: number | null = null, stdout = ""): ExecOutcome {
-  return { ok: false, error, exitCode, stdout };
+/** The child's stderr kept on a failure, server side only (D84): its first 4 KiB. */
+const STDERR_BYTES = 4096;
+
+function failure(error: ExecError, exitCode: number | null = null, stdout = "", stderr = ""): ExecOutcome {
+  return stderr ? { ok: false, error, exitCode, stdout, stderr: Buffer.from(stderr).subarray(0, STDERR_BYTES).toString() } : { ok: false, error, exitCode, stdout };
 }
 
 export function createExecutor(run: Runner = execCommand as Runner): Executor {
@@ -203,12 +206,13 @@ export function createExecutor(run: Runner = execCommand as Runner): Executor {
       });
       return Buffer.byteLength(stdout) > MAX_OUTPUT_BYTES ? failure("too-large") : { ok: true, stdout };
     } catch (e) {
-      const err = e as { code?: unknown; killed?: boolean; signal?: unknown; stdout?: unknown };
+      const err = e as { code?: unknown; killed?: boolean; signal?: unknown; stdout?: unknown; stderr?: unknown };
       if (err.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return failure("too-large");
       if (err.code === "ENOENT") return failure("not-found");
-      if (err.killed || err.signal) return failure("timeout");
+      const stderr = typeof err.stderr === "string" ? err.stderr : "";
+      if (err.killed || err.signal) return failure("timeout", null, "", stderr);
       const stdout = typeof err.stdout === "string" ? err.stdout : "";
-      return failure("failed", typeof err.code === "number" ? err.code : null, stdout);
+      return failure("failed", typeof err.code === "number" ? err.code : null, stdout, stderr);
     }
   };
 }

@@ -7,7 +7,7 @@ import { approvalsRpc, epicRpc, overviewRpc } from "../shared/contracts";
 import { controlRpcs } from "../shared/control-contracts";
 import { relaySettings } from "../shared/settings";
 
-test("R2·R21: the server entry registers the settings and the three read RPCs and the thirteen control RPCs, nothing else", async () => {
+test("R2·R21: the server entry registers the settings and the three read RPCs and the fifteen control RPCs, nothing else", async () => {
   const handled = new Map<string, (input: unknown, ctx: unknown) => unknown>();
   const registered: unknown[] = [];
   const server = {

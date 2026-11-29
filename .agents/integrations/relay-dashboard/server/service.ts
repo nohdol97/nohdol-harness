@@ -26,7 +26,7 @@ import {
   type Read,
   type Source,
 } from "./model";
-import { launchedTasks } from "./control";
+import { labeledAt, launchedTasks } from "./control";
 import { epicVerdict } from "./parallel";
 import { createSnapshot } from "./snapshot";
 import { contextOutput, fromOutcome, ghIssue, ghOwner, ghPr, inspectInfo, lsAgents, parseJson, readPause, readPending } from "./sources";
@@ -80,7 +80,7 @@ const needsSetting = (source: Source, checkedAt: number, check: Check<unknown>):
 export function createService({ exec, readSettings, now = Date.now }: ServiceDeps) {
   // GitHub answers are reused (R43); failures are not cached. Identical concurrent reads share one run (R43).
   const ghCache = new Map<string, { checkedAt: number; stdout: string }>();
-  const ghInFlight = new Map<string, Promise<{ checkedAt: number; outcome: ExecOutcome }>>();
+  const ghInFlight = new Map<string, { checkedAt: number; run: Promise<{ checkedAt: number; outcome: ExecOutcome }> }>();
   /** One cycle's GitHub reads, from the last built overview (R43); 0 until one is built, which gives the 15 s floor. */
   let cycleCost = 0;
   /** An ended session's last inspect and the `ls` status it was read under; reused while that status holds (R43, D69). */
@@ -106,19 +106,26 @@ export function createService({ exec, readSettings, now = Date.now }: ServiceDep
       const key = JSON.stringify(cmd);
       const hit = ghCache.get(key);
       const ttl = cmd.kind === "gh-repo-owner" ? OWNER_TTL_MS : githubTtlMs(cycleCost);
-      if (hit && now() - hit.checkedAt < ttl) return parseJson(hit.stdout, "github", hit.checkedAt, schema, "gh");
-      let run = ghInFlight.get(key);
-      if (!run) {
+      // R56: a list read that started no later than the repository's last label may not show the labeled issue.
+      const labeled = cmd.kind === "gh-issue-list" ? labeledAt(exec, cmd.repo) : null;
+      const beforeLabel = (at: number) => labeled !== null && at <= labeled;
+      if (hit && now() - hit.checkedAt < ttl && !beforeLabel(hit.checkedAt)) return parseJson(hit.stdout, "github", hit.checkedAt, schema, "gh");
+      let flight = ghInFlight.get(key);
+      if (!flight || beforeLabel(flight.checkedAt)) {
         const checkedAt = now();
-        run = exec(cmd, tools)
+        const run: Promise<{ checkedAt: number; outcome: ExecOutcome }> = exec(cmd, tools)
           .then((outcome) => {
             if (outcome.ok) ghCache.set(key, { checkedAt, stdout: outcome.stdout });
             return { checkedAt, outcome };
           })
-          .finally(() => ghInFlight.delete(key));
-        ghInFlight.set(key, run);
+          // Only its own entry: a read dropped by R56 must not remove the read that replaced it.
+          .finally(() => {
+            if (ghInFlight.get(key)?.run === run) ghInFlight.delete(key);
+          });
+        flight = { checkedAt, run };
+        ghInFlight.set(key, flight);
       }
-      const { checkedAt, outcome } = await run;
+      const { checkedAt, outcome } = await flight.run;
       return fromOutcome(outcome, "github", checkedAt, schema, "gh");
     }
 

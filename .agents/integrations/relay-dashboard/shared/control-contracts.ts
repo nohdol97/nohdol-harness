@@ -170,7 +170,7 @@ export const registerRpc = defineRpc({ name: "relay.register", input: registerIn
 
 export const controlRpcs = [
   resumePreviewRpc, resumeRpc, messageRpc, stopNowRpc, pauseAfterTaskRpc, cancelPauseRpc,
-  approveRpc, rejectRpc, answerRpc, recheckRpc, closeRecordRpc, parallelPreviewRpc, parallelRpc,
+  approveRpc, rejectRpc, answerRpc, recheckRpc, closeRecordRpc, parallelPreviewRpc, parallelRpc, registerPreviewRpc, registerRpc,
 ] as const;
 
 export type ResumePreviewOutput = z.infer<typeof resumePreviewOutput>;

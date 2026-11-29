@@ -11,11 +11,11 @@ import { registerHandlers } from "../server/handlers";
 import { controlResult, controlRpcs, registerInput, registerPreviewOutput, registerPreviewRpc, registerRpc, type ControlResult, type RegisterBlocked } from "../shared/control-contracts";
 import { overviewRpc } from "../shared/contracts";
 import { ENVELOPE, EPIC, ISSUE, LAST, NEW, NEXT, NOW, OWNER, REPO, TITLE } from "./control-world";
-import { MIN, expectedFailure, fakeRunner, fixture } from "./helpers";
+import { MIN, fakeRunner, fixture } from "./helpers";
 import { RegisterWorld, previewOf, registerInputFrom, setupRegister, type RegisterSetup } from "./register-world";
 
-// #47 T0 scaffold (ADR 067): C90–C100 — the register server side (spec 「기존 이슈 등록 (#47)」, R50–R56, 「#47 기존 이슈 등록 접점」).
-// Every test names its criterion first. #47 T2 removes the markers as it lands each one.
+// #47 C90–C100 — the register server side (spec 「기존 이슈 등록 (#47)」, R50–R56, 「#47 기존 이슈 등록 접점」).
+// Every test names its criterion first.
 
 const FLUSH = async () => {
   for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
@@ -68,13 +68,13 @@ const CONTROL_SAMPLES: Record<ControlCommand["kind"], ControlCommand> = {
 };
 const TOOLS = { paseoCli: "paseo", harnessRoot: "/h" };
 
-expectedFailure("C90 (R56): gh-add-epic-label builds exactly `gh issue edit <n> --repo <repo> --add-label epic`", () => {
+test("C90 (R56): gh-add-epic-label builds exactly `gh issue edit <n> --repo <repo> --add-label epic`", () => {
   assert.deepEqual(controlArgv({ kind: "gh-add-epic-label", repo: "o/r", issue: 47 }, TOOLS), {
     command: "gh", args: ["issue", "edit", "47", "--repo", "o/r", "--add-label", "epic"],
   });
 });
 
-expectedFailure("C90 (R56·R20): a repository outside REPO or an issue number outside the positive safe integers is rejected without running", async () => {
+test("C90 (R56·R20): a repository outside REPO or an issue number outside the positive safe integers is rejected without running", async () => {
   const bad: ControlCommand[] = [
     { kind: "gh-add-epic-label", repo: "-o/r", issue: 47 }, { kind: "gh-add-epic-label", repo: "o/r;x", issue: 47 },
     { kind: "gh-add-epic-label", repo: "o/r", issue: 0 }, { kind: "gh-add-epic-label", repo: "o/r", issue: -1 }, { kind: "gh-add-epic-label", repo: "o/r", issue: 1.5 },
@@ -91,14 +91,14 @@ expectedFailure("C90 (R56·R20): a repository outside REPO or an issue number ou
   assert.equal(fake.calls[0].options.shell, false);
 });
 
-expectedFailure("C90 (R56): relay.register with a `label` key is invalid-input", async () => {
+test("C90 (R56): relay.register with a `label` key is invalid-input", async () => {
   const s = setupRegister();
   const preview = registerPreviewOutput.parse(await previewOf(s));
   rejected(await s.control.register({ ...registerInputFrom(preview), label: "bug" }), "invalid-input");
   assert.equal(s.writes().length, 0);
 });
 
-expectedFailure("C90 (R56·R20): every executor kind builds its argv, and the only gh writes are the one label edit", () => {
+test("C90 (R56·R20): every executor kind builds its argv, and the only gh writes are the one label edit", () => {
   const kinds = new Set([...Object.keys(READ_SAMPLES), ...Object.keys(CONTROL_SAMPLES)]);
   assert.deepEqual([...kinds].sort(), [...READ_KINDS, ...CONTROL_KINDS].sort(), "the samples cover exactly READ_KINDS ∪ CONTROL_KINDS");
   const READ_VERBS = ["issue list", "issue view", "pr list", "repo view"];
@@ -140,7 +140,7 @@ const clean = (): VerdictInput => ({
 });
 const verdict = (patch: Partial<VerdictInput>) => registerVerdict({ ...clean(), ...patch });
 
-expectedFailure("C91 (R51): each of the nine rows alone gives its reason, and nothing gives null", () => {
+test("C91 (R51): each of the nine rows alone gives its reason, and nothing gives null", () => {
   assert.equal(verdict({}), null);
   const alone: [RegisterBlocked, Partial<VerdictInput>][] = [
     ["settings", { ready: false }],
@@ -160,7 +160,7 @@ expectedFailure("C91 (R51): each of the nine rows alone gives its reason, and no
   assert.equal(verdict({ ls: ok(session(3, { "relay-epic": epicLabel("o/r#44") }), "paseo") }), null, "another issue's session does not count");
 });
 
-expectedFailure("C91 (R51): when two rows hold, the earlier row's reason wins", () => {
+test("C91 (R51): when two rows hold, the earlier row's reason wins", () => {
   const closedPr = issueOf({ url: "https://github.com/o/r/pull/42", state: "MERGED" });
   const pairs: [string, RegisterBlocked, Partial<VerdictInput>][] = [
     ["1·2", "settings", { ready: false, issue: unread("github") }],
@@ -176,14 +176,25 @@ expectedFailure("C91 (R51): when two rows hold, the earlier row's reason wins", 
   for (const [rows, reason, patch] of pairs) assert.equal(verdict(patch), reason, `rows ${rows}`);
 });
 
-// Holds today: the constant is a declaration, not a stub.
 test("C91 (R51·D84): NOT_FOUND_STDERR matches the measured gh stderr only", () => {
   assert.match(STDERR_999999, NOT_FOUND_STDERR);
   assert.doesNotMatch("GraphQL: Something else went wrong", NOT_FOUND_STDERR);
   assert.doesNotMatch("", NOT_FOUND_STDERR);
 });
 
-expectedFailure("C91 (R51·D84): through the preview, exit 1 with the measured stderr is not-found, other stderr is github-unknown, a PR url is not-issue", async () => {
+test("C91 (D84): a failed run keeps the child's stderr, its first 4 KiB, and a clean failure has none", async () => {
+  const long = `${STDERR_999999}\n${"x".repeat(5000)}`;
+  const exec = createExecutor(async () => {
+    throw Object.assign(new Error("Command failed"), { code: 1, stdout: "", stderr: long });
+  });
+  const out = await exec({ kind: "gh-issue-labels", repo: "o/r", issue: 47 }, TOOLS);
+  assert.deepEqual([out.ok, !out.ok && out.error, !out.ok && out.exitCode], [false, "failed", 1]);
+  assert.equal(!out.ok && out.stderr, long.slice(0, 4096));
+  const quiet = await createExecutor(fakeRunner(() => ({ exitCode: 1 })).run)({ kind: "paseo-ls" }, TOOLS);
+  assert.ok(!quiet.ok && !("stderr" in quiet), "an empty stderr adds no field");
+});
+
+test("C91 (R51·D84): through the preview, exit 1 with the measured stderr is not-found, other stderr is github-unknown, a PR url is not-issue", async () => {
   const world = new RegisterWorld();
   world.viewStderr = STDERR_999999;
   const missing = registerPreviewOutput.parse(await previewOf(setupRegister(world), 999999));
@@ -198,7 +209,7 @@ expectedFailure("C91 (R51·D84): through the preview, exit 1 with the measured s
 
 // ---- C92: the preview content (R51·R52·D86·D87·D88·D89) ----
 
-expectedFailure("C92 (R52·D89): a trusted open issue opens, echoes repo and issue, and the prompt is the two R14 lines — with or without a progress log, like the resume preview", async () => {
+test("C92 (R52·D89): a trusted open issue opens, echoes repo and issue, and the prompt is the two R14 lines — with or without a progress log, like the resume preview", async () => {
   const logged = setupRegister();
   const preview = registerPreviewOutput.parse(await previewOf(logged));
   assert.deepEqual([preview.open, preview.blocked, preview.repo, preview.issue, preview.title], [true, null, REPO, ISSUE, TITLE]);
@@ -214,7 +225,7 @@ expectedFailure("C92 (R52·D89): a trusted open issue opens, echoes repo and iss
   assert.equal(empty.prompt, (await bare.control.resumePreview({ repo: REPO, issue: ISSUE })).prompt);
 });
 
-expectedFailure("C92 (R51): no 태스크 section warns no-tasks without closing; a section with items has no warning; labeled follows the epic label", async () => {
+test("C92 (R51): no 태스크 section warns no-tasks without closing; a section with items has no warning; labeled follows the epic label", async () => {
   const world = new RegisterWorld();
   world.body = "설명만 있는 본문\n";
   const none = registerPreviewOutput.parse(await previewOf(setupRegister(world)));
@@ -229,7 +240,7 @@ expectedFailure("C92 (R51): no 태스크 section warns no-tasks without closing;
   assert.deepEqual(registerPreviewOutput.parse(await previewOf(setupRegister(empty))).warnings, ["no-tasks"], "an empty section counts as none");
 });
 
-expectedFailure("C92 (D87): the fingerprint is 16 lowercase hex, stable, and moves with title, 「다음」, task-section presence, issue number and repository only", async () => {
+test("C92 (D87): the fingerprint is 16 lowercase hex, stable, and moves with title, 「다음」, task-section presence, issue number and repository only", async () => {
   const fp = async (change: (w: RegisterWorld) => void = () => {}, issue = ISSUE, repo = REPO) => {
     const w = new RegisterWorld();
     w.body = TASKS;
@@ -251,7 +262,7 @@ expectedFailure("C92 (D87): the fingerprint is 16 lowercase hex, stable, and mov
   assert.equal(await fp((w) => (w.labels = ["epic", "bug"])), base, "labels");
 });
 
-expectedFailure("C92 (R52·D86): an untrusted author gets no title, prompt or fingerprint whether the issue is open or closed; a trusted closed issue shows its title", async () => {
+test("C92 (R52·D86): an untrusted author gets no title, prompt or fingerprint whether the issue is open or closed; a trusted closed issue shows its title", async () => {
   // A closed issue stops at row 5 before the author row, but the text still stays hidden (R52).
   for (const [state, blocked] of [["OPEN", "untrusted"], ["CLOSED", "closed"]]) {
     const w = new RegisterWorld();
@@ -266,7 +277,7 @@ expectedFailure("C92 (R52·D86): an untrusted author gets no title, prompt or fi
   assert.deepEqual([p.open, p.blocked, p.title], [false, "closed", TITLE]);
 });
 
-expectedFailure("C92 (D88): providers come in `provider ls` order and the output has no default field", async () => {
+test("C92 (D88): providers come in `provider ls` order and the output has no default field", async () => {
   const world = new RegisterWorld();
   world.providers = [{ provider: "pi", modes: "" }, { provider: "claude", modes: "Plan Mode" }];
   const p = registerPreviewOutput.parse(await previewOf(setupRegister(world)));
@@ -301,40 +312,44 @@ const REJECTIONS: [string, string, (w: RegisterWorld) => unknown, ((w: RegisterW
   ["issue-changed (task section appeared)", "issue-changed", (w) => (w.body = TASKS), (w) => (w.body = "섹션 없음\n")],
 ];
 for (const [name, reason, change, build] of REJECTIONS) {
-  expectedFailure(`C93 (R53): ${name} after the preview rejects as ${reason} and writes nothing`, async () => {
+  test(`C93 (R53): ${name} after the preview rejects as ${reason} and writes nothing`, async () => {
     const { s, result } = await registerAfter(change, {}, build);
     rejected(result, reason);
     untouched(s);
   });
 }
 
-expectedFailure("C93 (R53): a fingerprint from another issue's preview is issue-changed; a provider outside the list is provider-invalid", async () => {
+test("C93 (R53): a fingerprint from another issue's preview is issue-changed; a provider outside the list is provider-invalid", async () => {
   const world = new RegisterWorld();
   world.body = TASKS;
   world.settings.repositories = [REPO, "o/other"];
   const s = setupRegister(world);
   const here = registerPreviewOutput.parse(await previewOf(s));
   const there = registerPreviewOutput.parse(await previewOf(s, ISSUE, "o/other"));
-  rejected(await s.control.register(registerInputFrom(here, { expectedFingerprint: there.fingerprint })), "issue-changed");
+  const next = registerPreviewOutput.parse(await previewOf(s, ISSUE + 1));
+  for (const [why, other] of [["another repository, same number", there], ["same repository, another number", next]] as const) {
+    assert.match(other.fingerprint ?? "", /^[0-9a-f]{16}$/, `${why}: a real fingerprint`);
+    rejected(await s.control.register(registerInputFrom(here, { expectedFingerprint: other.fingerprint })), "issue-changed");
+  }
   rejected(await s.control.register(registerInputFrom(here, { provider: "codex" })), "provider-invalid");
   untouched(s);
 });
 
-expectedFailure("C93 (R53): a provider that left `provider ls` after the preview is provider-invalid, before any write", async () => {
+test("C93 (R53): a provider that left `provider ls` after the preview is provider-invalid, before any write", async () => {
   const { s, result } = await registerAfter((w) => (w.providers = w.providers.filter((p) => p.provider !== "claude")));
   rejected(result, "provider-invalid");
   untouched(s);
 });
 
 for (const verb of ["issue view", "ls", "provider ls"]) {
-  expectedFailure(`C93 (R53): the re-read of \`${verb}\` failing is failed, and nothing is written`, async () => {
+  test(`C93 (R53): the re-read of \`${verb}\` failing is failed, and nothing is written`, async () => {
     const { s, result } = await registerAfter((w) => w.failVerbs.add(verb));
     failed(result);
     untouched(s);
   });
 }
 
-expectedFailure("C93 (R53): the run re-reads the issue with gh issue view right after the preview (no cache)", async () => {
+test("C93 (R53): the run re-reads the issue with gh issue view right after the preview (no cache)", async () => {
   const { s, result, viewsDuring } = await registerAfter(() => {});
   accepted(result);
   assert.ok(viewsDuring >= 1, `the run read the issue again (${viewsDuring} gh issue view)`);
@@ -343,7 +358,7 @@ expectedFailure("C93 (R53): the run re-reads the issue with gh issue view right 
 
 // ---- C94: the writes, in order, exactly (R54·R20) ----
 
-expectedFailure("C94 (R54·R20): a pass writes the label, runs the first session and detaches it — argv exactly, in that order", async () => {
+test("C94 (R54·R20): a pass writes the label, runs the first session and detaches it — argv exactly, in that order", async () => {
   const { s, result } = await registerAfter(() => {}, { model: MODEL });
   const done = accepted(result);
   assert.deepEqual(s.writes().map((c) => [c.command, ...c.args]), [
@@ -358,7 +373,7 @@ expectedFailure("C94 (R54·R20): a pass writes the label, runs the first session
   assert.equal(done.newAgentId, NEW);
 });
 
-expectedFailure("C94 (R54): an issue that already has the epic label skips the edit, has no label step, and says so", async () => {
+test("C94 (R54): an issue that already has the epic label skips the edit, has no label step, and says so", async () => {
   const { s, result } = await registerAfter(() => {}, {}, (w) => (w.labels = ["epic"]));
   const done = accepted(result);
   assert.equal(s.edits().length, 0, "no gh issue edit");
@@ -370,7 +385,7 @@ expectedFailure("C94 (R54): an issue that already has the epic label skips the e
 // ---- C95: the label step fails (R54) ----
 
 for (const [name, reply] of [["exit 1", { exitCode: 1 }], ["timeout", { fail: "timeout" }]] as const) {
-  expectedFailure(`C95 (R54): a label step ending in ${name} starts no session and reports failed with the label guidance`, async () => {
+  test(`C95 (R54): a label step ending in ${name} starts no session and reports failed with the label guidance`, async () => {
     const { s, result } = await registerAfter((w) => (w.editReply = reply));
     const out = failed(result);
     assert.equal(s.runs().length, 0, "paseo run is not called");
@@ -381,7 +396,7 @@ for (const [name, reply] of [["exit 1", { exitCode: 1 }], ["timeout", { fail: "t
 
 // ---- C96: the session step fails after the label (R54) ----
 
-expectedFailure("C96 (R54): a failed run after the label keeps the label, warns, and the card shows 「세션 없음」 with an open resume preview", async () => {
+test("C96 (R54): a failed run after the label keeps the label, warns, and the card shows 「세션 없음」 with an open resume preview", async () => {
   const { s, result } = await registerAfter((w) => (w.runReply = { exitCode: 1 }));
   const out = failed(result);
   assert.deepEqual(out.steps, [{ step: "label", ok: true }, { step: "run", ok: false }]);
@@ -416,7 +431,7 @@ const gate = (w: RegisterWorld) => {
   return release;
 };
 
-expectedFailure("C97 (R55): two registers of one issue at once — the second is busy and the writes happen once", async () => {
+test("C97 (R55): two registers of one issue at once — the second is busy and the writes happen once", async () => {
   const { s, input } = await registerReady();
   const open = gate(s.world);
   const first = early(s.control.register(input));
@@ -431,30 +446,40 @@ expectedFailure("C97 (R55): two registers of one issue at once — the second is
   assert.deepEqual([s.edits().length, s.runs().length], [1, 1]);
 });
 
-expectedFailure("C97 (R55): a register in flight makes the same issue's session-less resume and preview busy; another issue is free", async () => {
+test("C97 (R55): a register in flight makes the same issue's session-less resume and preview busy; another issue is free", async () => {
   const world = new RegisterWorld();
   world.settings.repositories = [REPO, "o/other"];
   const { s, input } = await registerReady(world);
-  const other = registerPreviewOutput.parse(await previewOf(s, ISSUE, "o/other"));
+  // T0 W1: the same number in another repository, and another number in the same repository — a lock on the repository alone fails the second.
+  const others = [
+    ["another repository, same number", registerPreviewOutput.parse(await previewOf(s, ISSUE, "o/other"))],
+    ["same repository, another number", registerPreviewOutput.parse(await previewOf(s, ISSUE + 1))],
+  ] as const;
+  for (const [why, p] of others) assert.equal(p.open, true, `${why}: registrable before the lock`);
   const open = gate(s.world);
   const first = early(s.control.register(input));
   await FLUSH();
-  let free: Promise<ControlResult> | null = null;
+  const free: [string, Promise<ControlResult>][] = [];
   try {
     rejected(await s.control.resume(resumeNone()), "busy");
     const during = registerPreviewOutput.parse(await previewOf(s));
     assert.deepEqual([during.open, during.blocked], [false, "busy"]);
-    free = early(s.control.register(registerInputFrom(other)));
+    for (const [why, p] of others) {
+      assert.equal(registerPreviewOutput.parse(await previewOf(s, p.issue, p.repo)).blocked, null, `${why}: the preview is not busy`);
+      free.push([why, early(s.control.register(registerInputFrom(p)))]);
+    }
     await FLUSH();
   } finally {
     open();
   }
   accepted(await first);
-  const other_ = await free!;
-  assert.ok(!(other_.status === "rejected" && other_.reason === "busy"), "another repository's register is not locked");
+  for (const [why, result] of free) {
+    const r = await result;
+    assert.equal(r.status, "accepted", `${why}: ${JSON.stringify(r)}`);
+  }
 });
 
-expectedFailure("C97 (R55): a session-less resume in flight makes the same issue's register and preview busy", async () => {
+test("C97 (R55): a session-less resume in flight makes the same issue's register and preview busy", async () => {
   const { s, input } = await registerReady();
   const open = gate(s.world);
   const resume = early(s.control.resume(resumeNone()));
@@ -487,7 +512,7 @@ async function assertHeld(s: RegisterSetup, input: Record<string, unknown>, runs
   assert.equal(s.runs().length, runsBefore, "no further paseo run");
 }
 
-expectedFailure("C98 (R55) ①: after an accepted register, ls still empty — the preview, register and a session-less resume are all has-session", async () => {
+test("C98 (R55) ①: after an accepted register, ls still empty — the preview, register and a session-less resume are all has-session", async () => {
   const { s, input } = await registerReady();
   accepted(await s.control.register(input));
   await assertHeld(s, input, 1);
@@ -495,13 +520,13 @@ expectedFailure("C98 (R55) ①: after an accepted register, ls still empty — t
   assert.equal(s.runs().length, 1);
 });
 
-expectedFailure("C98 (R55) ②: after an accepted session-less resume the register preview and run are has-session", async () => {
+test("C98 (R55) ②: after an accepted session-less resume the register preview and run are has-session", async () => {
   const { s, input } = await registerReady();
   accepted(await s.control.resume(resumeNone()));
   await assertHeld(s, input, 1);
 });
 
-expectedFailure("C98 (R55) ③: after a parallel session of the issue (R47) the register preview and run are has-session", async () => {
+test("C98 (R55) ③: after a parallel session of the issue (R47) the register preview and run are has-session", async () => {
   const world = new RegisterWorld();
   world.body = parallelBody;
   world.next = "T2 사전 로딩";
@@ -512,7 +537,7 @@ expectedFailure("C98 (R55) ③: after a parallel session of the issue (R47) the 
   await assertHeld(s, registerInputFrom(preview), 1);
 });
 
-expectedFailure("C98 (R55) ④: a register whose run timed out holds the issue — a session-less resume is has-session", async () => {
+test("C98 (R55) ④: a register whose run timed out holds the issue — a session-less resume is has-session", async () => {
   const { s, input } = await registerReady();
   s.world.runReply = { fail: "timeout" };
   failed(await s.control.register(input));
@@ -521,7 +546,7 @@ expectedFailure("C98 (R55) ④: a register whose run timed out holds the issue �
   assert.equal(s.runs().length, 1);
 });
 
-expectedFailure("C98 (R55) ⑤: a session-less resume whose run timed out holds the issue — the register is has-session", async () => {
+test("C98 (R55) ⑤: a session-less resume whose run timed out holds the issue — the register is has-session", async () => {
   const { s, input } = await registerReady();
   s.world.runReply = { fail: "timeout" };
   await s.control.resume(resumeNone());
@@ -529,7 +554,7 @@ expectedFailure("C98 (R55) ⑤: a session-less resume whose run timed out holds 
   await assertHeld(s, input, 1);
 });
 
-expectedFailure("C98 (R55) ⑥: a run that exits 0 without a readable id still holds the issue", async () => {
+test("C98 (R55) ⑥: a run that exits 0 without a readable id still holds the issue", async () => {
   const { s, input } = await registerReady();
   s.world.runReply = { status: "running" };
   const out = failed(await s.control.register(input));
@@ -538,7 +563,7 @@ expectedFailure("C98 (R55) ⑥: a run that exits 0 without a readable id still h
   await assertHeld(s, input, 1);
 });
 
-expectedFailure("C98 (R55): a run that exits non-zero holds nothing — the issue is registrable again", async () => {
+test("C98 (R55): a run that exits non-zero holds nothing — the issue is registrable again", async () => {
   const { s, input } = await registerReady();
   s.world.runReply = { exitCode: 1 };
   failed(await s.control.register(input));
@@ -549,7 +574,7 @@ expectedFailure("C98 (R55): a run that exits non-zero holds nothing — the issu
   assert.equal(s.runs().length, 2);
 });
 
-expectedFailure("C98 (R55): a resume from an existing last session holds nothing once ls no longer shows the chain", async () => {
+test("C98 (R55): a resume from an existing last session holds nothing once ls no longer shows the chain", async () => {
   const world = new RegisterWorld();
   world.body = TASKS;
   world.sessions = [
@@ -563,7 +588,7 @@ expectedFailure("C98 (R55): a resume from an existing last session holds nothing
   assert.deepEqual([p.open, p.blocked], [true, null]);
 });
 
-expectedFailure("C98 (R55): the hold ends after 2 minutes", async () => {
+test("C98 (R55): the hold ends after 2 minutes", async () => {
   const { s, input } = await registerReady();
   accepted(await s.control.register(input));
   s.world.clock += 119_000;
@@ -577,7 +602,7 @@ expectedFailure("C98 (R55): the hold ends after 2 minutes", async () => {
 
 const hasCard = (o: unknown) => overviewRpc.output.parse(o).cards.some((c) => c.repo === REPO && c.number === ISSUE);
 
-expectedFailure("C99 (R56) ①: after a label step the next wait overview re-runs that repository's gh issue list inside the reuse window and shows the new card", async () => {
+test("C99 (R56) ①: after a label step the next wait overview re-runs that repository's gh issue list inside the reuse window and shows the new card", async () => {
   const world = new RegisterWorld();
   world.body = TASKS;
   world.settings.repositories = [REPO, "o/other"];
@@ -590,7 +615,7 @@ expectedFailure("C99 (R56) ①: after a label step the next wait overview re-run
   assert.equal(s.lists("o/other").length, 1, "another repository's list is reused");
 });
 
-expectedFailure("C99 (R56) ①: a skipped or failed label step does not discard the reused list", async () => {
+test("C99 (R56) ①: a skipped or failed label step does not discard the reused list", async () => {
   const skipped = new RegisterWorld();
   skipped.labels = ["epic"];
   const a = await registerReady(skipped);
@@ -605,9 +630,16 @@ expectedFailure("C99 (R56) ①: a skipped or failed label step does not discard 
   failed(await b.s.control.register(b.input));
   await b.s.service.overview({ wait: true });
   assert.equal(b.s.lists().length, 1, "label failed: the list is reused");
+  // R56: a timed-out label may have landed, but it is not marked — the list is still reused.
+  const c = await registerReady(new RegisterWorld());
+  await c.s.service.overview({ wait: true });
+  c.s.world.editReply = { fail: "timeout" };
+  failed(await c.s.control.register(c.input));
+  await c.s.service.overview({ wait: true });
+  assert.equal(c.s.lists().length, 1, "label timed out: the list is reused");
 });
 
-expectedFailure("C99 (R42·R56) ②: a wait overview after the label gets a build that started after it, not the one already in flight", async () => {
+test("C99 (R42·R56) ②: a wait overview after the label gets a build that started after it, not the one already in flight", async () => {
   const { s, input } = await registerReady();
   let release = () => {};
   s.world.listGate = new Promise<void>((r) => (release = r));
@@ -622,7 +654,7 @@ expectedFailure("C99 (R42·R56) ②: a wait overview after the label gets a buil
   assert.equal(s.lists().length, 2, "two builds, two list reads");
 });
 
-expectedFailure("C99 (R56) ③: a list read after the label does not join a list read that started before it", async () => {
+test("C99 (R56) ③: a list read after the label does not join a list read that started before it", async () => {
   const { s, input } = await registerReady();
   let release = () => {};
   s.world.listGate = new Promise<void>((r) => (release = r));
@@ -636,6 +668,33 @@ expectedFailure("C99 (R56) ③: a list read after the label does not join a list
   release();
   await inFlight;
   await detail;
+});
+
+test("C99 (R56) ③: a pre-label list read that ends late leaves the read that replaced it shared", async () => {
+  const { s, input } = await registerReady();
+  let releaseOld = () => {};
+  s.world.listGate = new Promise<void>((r) => (releaseOld = r));
+  const old = early(s.service.overview());
+  await FLUSH();
+  accepted(await s.control.register(input));
+  s.world.clock += 1; // the replacing read starts after the label
+  let releaseNew = () => {};
+  s.world.listGate = new Promise<void>((r) => (releaseNew = r));
+  const detail = early(s.service.epic({ repo: REPO, issue: ISSUE }));
+  await FLUSH();
+  assert.equal(s.lists().length, 2, "the read after the label ran its own gh issue list");
+  let again: Promise<unknown> | null = null;
+  try {
+    releaseOld();
+    await old;
+    again = early(s.service.overview({ wait: true }));
+    await FLUSH();
+    assert.equal(s.lists().length, 2, "a later read joins the post-label read still in flight");
+  } finally {
+    releaseNew();
+  }
+  await detail;
+  assert.equal(hasCard(await again), true);
 });
 
 // ---- C100: names, entry and input contracts (R50·R52·R21) ----
@@ -654,7 +713,7 @@ test("C100 (R50·R52): the RPC names fit the pattern and the inputs are strict o
   }
 });
 
-expectedFailure("C100 (R21): the server entry registers both RPCs, so there are 15 control RPCs", async () => {
+test("C100 (R21): the server entry registers both RPCs, so there are 15 control RPCs", async () => {
   assert.equal(controlRpcs.length, 15);
   const names = controlRpcs.map((r) => r.name);
   assert.ok(names.includes("relay.register-preview") && names.includes("relay.register"));
@@ -666,7 +725,7 @@ expectedFailure("C100 (R21): the server entry registers both RPCs, so there are 
   assert.ok(handled.has("relay.register-preview") && handled.has("relay.register"));
 });
 
-expectedFailure("C100 (R50·R52): register inputs outside the contract are invalid-input and run nothing", async () => {
+test("C100 (R50·R52): register inputs outside the contract are invalid-input and run nothing", async () => {
   const s = setupRegister();
   const valid = { repo: REPO, issue: ISSUE, expectedFingerprint: "0123456789abcdef", prompt: "p", provider: "claude", model: null };
   const bad: Record<string, unknown>[] = [
@@ -680,7 +739,7 @@ expectedFailure("C100 (R50·R52): register inputs outside the contract are inval
   assert.equal(s.calls.length, 0, "nothing was read or run");
 });
 
-expectedFailure("C100 (R52): the preview and run results pass the contract", async () => {
+test("C100 (R52): the preview and run results pass the contract", async () => {
   const { s, input } = await registerReady();
   registerPreviewOutput.parse(await previewOf(s));
   controlResult.parse(await s.control.register(input));
