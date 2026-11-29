@@ -217,7 +217,7 @@ function QuestionCard(props: Common & CardOutcome & { record: QuestionRecord }) 
   const answer = useControl(answerRpc, host, record.agentId);
   const close = useControl(closeRecordRpc, host, record.agentId);
   return (
-    <View style={frame(colors)}>
+    <View style={{ ...frame(colors), borderColor: colors.statusWarning }}>
       <Header {...props} />
       <Row compact={compact}>
         {record.options.map((o) => (
@@ -231,7 +231,7 @@ function QuestionCard(props: Common & CardOutcome & { record: QuestionRecord }) 
       {record.freeText ? (
         <TextInput accessibilityLabel="직접 답하기 (2,000자 이하)" multiline value={freeText} onChangeText={(t) => { setOptionId(null); setFreeText(t); }}
           placeholder="직접 답하기" placeholderTextColor={colors.foregroundMuted}
-          style={{ padding: 8, borderRadius: 8, borderWidth: 1, borderColor: colors.border, color: colors.foreground, backgroundColor: colors.surface0 }} />
+          style={{ minHeight: 44, padding: 8, borderRadius: 8, borderWidth: 1, borderColor: colors.border, color: colors.foreground, backgroundColor: colors.surface0 }} />
       ) : null}
       <Row compact={compact}>
         <Button label="답 보내기" active disabled={choice === null} onPress={() => choice && show("answer", answer.mutateAsync({ ...ids, ...choice }))} colors={colors} />

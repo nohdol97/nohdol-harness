@@ -43,6 +43,7 @@ function RelayScreen({ theme, host, layout, navigation }: PluginScreenProps) {
         <Tab entry={ACTION_ICON.overview} active={tab === "overview"} onPress={() => setTab("overview")} colors={colors} />
         <Tab entry={ACTION_ICON.epic} active={tab === "epic"} disabled={!selected} onPress={() => setTab("epic")} colors={colors} />
         <Tab entry={ACTION_ICON.approvals} active={tab === "approvals"} count={badge} onPress={() => setTab("approvals")} colors={colors} />
+        {layout.compact ? null : <View style={{ flex: 1 }} />}
         {marks.map((v) => <Freshness key={v[0].source} values={v} now={now} colors={colors} />)}
         <Pressable
           accessibilityRole="button"

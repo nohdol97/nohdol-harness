@@ -49,33 +49,36 @@ export function Controls(props: Props) {
     ? <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}><Text style={{ color: colors.foregroundMuted, fontSize: 13 }}>→</Text><Data colors={colors}>{c.liveLabel}</Data></View>
     : <Warn colors={colors}>{c.hint}</Warn>;
   return (
-    <>
-      <Section title="체인 제어" extra={heading} colors={colors}>
-        <Row compact={compact}>
-          <Button label="시작/재개…" icon={ACTION_ICON.start} disabled={!c.resume} onPress={() => setResumeOpen(true)} colors={colors} />
-          {c.cancelPause
-            ? <Button label="예약 취소" icon={ACTION_ICON.pause} onPress={() => run("cancel-pause", c.lastAgentId, cancel.mutateAsync)} colors={colors} />
-            : <Button label="현재 태스크 뒤 멈춤" icon={ACTION_ICON.pause} disabled={!c.pauseAfterTask} onPress={() => run("pause-after-task", c.liveAgentId, pause.mutateAsync)} colors={colors} />}
-          <Button label="즉시 중지…" icon={ACTION_ICON.stop} danger disabled={!c.stopNow} onPress={() => c.liveAgentId && setAsking({ agentId: c.liveAgentId, label: c.liveLabel ?? c.liveAgentId })} colors={colors} />
-          {c.lastAgentId ? <AgentLink navigation={navigation} agentId={c.lastAgentId} colors={colors} /> : null}
-        </Row>
-        {marker ? <Data colors={colors} testID="warn" color={colors.foregroundMuted}>{marker}</Data> : null}
-        {confirming ? (
-          <View accessibilityRole="alert" style={{ gap: 8, padding: 10, borderRadius: 8, borderWidth: 1, borderColor: colors.statusDanger }}>
-            <Warn colors={colors} danger>{`${asking.label} (${asking.agentId}) 세션을 즉시 중지할까요?`}</Warn>
-            <Warn colors={colors} danger>멈춤 표지 쓰기, paseo stop, 중지 문구 전송(interrupt)을 차례로 모두 시도합니다. 한 단계가 실패해도 다음 단계를 실행합니다.</Warn>
-            <Row compact={compact}>
-              <Button label="취소" onPress={() => setAsking(null)} colors={colors} />
-              <Button label="중지 보내기" danger onPress={() => { setAsking(null); run("stop-now", asking.agentId, stop.mutateAsync); }} colors={colors} />
-            </Row>
-          </View>
-        ) : null}
-        {shownOutcome ? <Lines lines={shownOutcome.lines} tone={shownOutcome.tone} colors={colors} /> : null}
-        {resumeOpen ? <ResumePanel {...props} onClose={() => setResumeOpen(false)} /> : null}
-      </Section>
-      <MessagePanel host={host} agentId={c.liveAgentId} open={c.message} colors={colors} compact={compact} />
-    </>
+    <Section title="체인 제어" extra={heading} colors={colors}>
+      <Row compact={compact}>
+        <Button label="시작/재개…" icon={ACTION_ICON.start} disabled={!c.resume} onPress={() => setResumeOpen(true)} colors={colors} />
+        {c.cancelPause
+          ? <Button label="예약 취소" icon={ACTION_ICON.pause} onPress={() => run("cancel-pause", c.lastAgentId, cancel.mutateAsync)} colors={colors} />
+          : <Button label="현재 태스크 뒤 멈춤" icon={ACTION_ICON.pause} disabled={!c.pauseAfterTask} onPress={() => run("pause-after-task", c.liveAgentId, pause.mutateAsync)} colors={colors} />}
+        <Button label="즉시 중지…" icon={ACTION_ICON.stop} danger disabled={!c.stopNow} onPress={() => c.liveAgentId && setAsking({ agentId: c.liveAgentId, label: c.liveLabel ?? c.liveAgentId })} colors={colors} />
+        {c.lastAgentId ? <AgentLink navigation={navigation} agentId={c.lastAgentId} colors={colors} /> : null}
+      </Row>
+      {marker ? <Data colors={colors} testID="warn" color={colors.foregroundMuted}>{marker}</Data> : null}
+      {confirming ? (
+        <View accessibilityRole="alert" style={{ gap: 8, padding: 10, borderRadius: 8, borderWidth: 1, borderColor: colors.statusDanger }}>
+          <Warn colors={colors} danger>{`${asking.label} (${asking.agentId}) 세션을 즉시 중지할까요?`}</Warn>
+          <Warn colors={colors} danger>멈춤 표지 쓰기, paseo stop, 중지 문구 전송(interrupt)을 차례로 모두 시도합니다. 한 단계가 실패해도 다음 단계를 실행합니다.</Warn>
+          <Row compact={compact}>
+            <Button label="취소" onPress={() => setAsking(null)} colors={colors} />
+            <Button label="중지 보내기" danger onPress={() => { setAsking(null); run("stop-now", asking.agentId, stop.mutateAsync); }} colors={colors} />
+          </Row>
+        </View>
+      ) : null}
+      {shownOutcome ? <Lines lines={shownOutcome.lines} tone={shownOutcome.tone} colors={colors} /> : null}
+      {resumeOpen ? <ResumePanel {...props} onClose={() => setResumeOpen(false)} /> : null}
+    </Section>
   );
+}
+
+/** The 「메시지」 section (F-M3): the epic detail draws it beside the tasks, above the logs; it opens on the live last session. */
+export function Message({ host, epic, colors, compact }: { host: string; epic: EpicOutput; colors: Colors; compact: boolean }) {
+  const c = chainControls(epic, useBusy(host, controlTarget(epic).lastAgentId));
+  return <MessagePanel host={host} agentId={c.liveAgentId} open={c.message} colors={colors} compact={compact} />;
 }
 
 function MessagePanel({ host, agentId, open, colors, compact }: { host: string; agentId: string | null; open: boolean; colors: Colors; compact: boolean }) {

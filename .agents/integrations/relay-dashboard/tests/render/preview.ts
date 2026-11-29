@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ApprovalsOutput, EpicOutput, OverviewOutput } from "../../shared/contracts";
+import type { ResumePreviewOutput } from "../../shared/control-contracts";
 import { renderScreen, type RenderInput } from "./render";
 import { THEME } from "./theme";
 
@@ -41,15 +42,15 @@ export async function main(argv: string[]): Promise<number> {
     return 2;
   }
 
-  const ui = read("mock-ui.json") as { now: string; data: { overview: OverviewOutput; epics: Record<string, EpicOutput>; approvals: ApprovalsOutput } };
+  const ui = read("mock-ui.json") as { now: string; data: { overview: OverviewOutput; epics: Record<string, EpicOutput>; approvals: ApprovalsOutput; preview30: ResumePreviewOutput } };
   const m30 = read("mock-epic-30.json") as { data: { epic: EpicOutput } };
-  const { overview, approvals, epics } = ui.data;
+  const { overview, approvals, epics, preview30 } = ui.data;
   const confirm = approvals.inbox.state === "unknown" ? undefined : approvals.inbox.value.confirm[0];
   const now30 = "2026-11-28T10:10:00.000Z"; // mock-epic-30.json's own read time
   const screens: [name: string, input: RenderInput][] = [
-    ["home", { screen: "overview", data: { overview }, now: ui.now }],
+    ["home", { screen: "overview", data: { overview, approvals }, now: ui.now }],
     ...(["41", "12"] as const).map((n): [string, RenderInput] => [`epic-${n}`, { screen: "epic", data: { epic: epics[n], ...(n === "12" ? { approvals } : {}) }, now: ui.now }]),
-    ["epic-30", { screen: "epic", data: { epic: m30.data.epic }, now: now30 }],
+    ["epic-30", { screen: "epic", data: { epic: m30.data.epic, preview: preview30 }, now: now30 }],
     ["epic-7", { screen: "epic", data: { epic: epics["7"] }, now: ui.now }],
     ["approvals", { screen: "approvals", data: { approvals }, now: ui.now }],
     ["approval-confirm", { screen: { component: "ConfirmStageBody", props: { stage: "confirm", record: confirm } }, data: {}, now: ui.now }],

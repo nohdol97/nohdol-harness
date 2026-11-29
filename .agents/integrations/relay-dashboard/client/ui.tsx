@@ -29,12 +29,12 @@ export function Button({ label, onPress, colors, disabled, active, danger, icon,
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => ({
-        minHeight: 44, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, borderWidth: 1, justifyContent: "center",
+        minHeight: 44, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, borderWidth: 1, alignSelf: "flex-start", alignItems: "center", justifyContent: "center",
         borderColor: danger ? colors.statusDanger : active ? colors.accent : colors.border,
         backgroundColor: active ? (danger ? colors.statusDanger : colors.accent) : colors.surface1,
         opacity: disabled ? 0.4 : pressed ? 0.7 : 1,
-        ...(icon ? { flexDirection: "row", alignItems: "center", gap: 6 } : {}),
-        ...(iconOnly ? { minWidth: 44, alignItems: "center" } : {}),
+        ...(icon ? { flexDirection: "row", gap: 6 } : {}),
+        ...(iconOnly ? { minWidth: 44 } : {}),
       })}
     >
       {icon ? <ToneIcon entry={icon} colors={colors} /> : null}
@@ -243,7 +243,7 @@ export function PendingCallout({ pending, colors, onReview }: { pending: NonNull
         accessibilityRole="button"
         accessibilityLabel={cta}
         onPress={onReview}
-        style={({ pressed }) => ({ minHeight: 44, paddingHorizontal: 12, borderRadius: 8, justifyContent: "center", backgroundColor: colors.statusWarning, opacity: pressed ? 0.7 : 1 })}
+        style={({ pressed }) => ({ minHeight: 44, paddingHorizontal: 12, borderRadius: 8, alignSelf: "flex-start", alignItems: "center", justifyContent: "center", backgroundColor: colors.statusWarning, opacity: pressed ? 0.7 : 1 })}
       >
         <Text style={{ color: colors.accentForeground, fontSize: 13, fontWeight: "700" }}>{cta}</Text>
       </Pressable>

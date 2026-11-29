@@ -128,8 +128,9 @@ export function chainControls(epic: EpicOutput, busy: boolean): ChainControls {
   const closed = { liveAgentId: null, liveLabel: null, lastAgentId: null, message: false, stopNow: false, pauseAfterTask: false, cancelPause: false, resume: false };
   if (epic.chain.state === "unknown") return { ...closed, hint: "Paseo 확인 안 됨 — 제어를 닫음" };
   const done = epic.state.state !== "unknown" && epic.state.value === "완료";
+  const finished = "에픽 완료 — 제어할 세션 없음";
   const last = epic.chain.value.nodes.at(-1) ?? null;
-  if (!last) return { ...closed, resume: !busy && !done, hint: "체인에 세션 없음 — 재개로 새 세션을 띄웁니다" };
+  if (!last) return { ...closed, resume: !busy && !done, hint: done ? finished : "체인에 세션 없음 — 재개로 새 세션을 띄웁니다" };
   const live = controlTarget(epic).liveAgentId;
   const marker = epic.pause.state === "unknown" ? undefined : epic.pause.value;
   const open = live !== null && !busy;
@@ -142,7 +143,7 @@ export function chainControls(epic: EpicOutput, busy: boolean): ChainControls {
     pauseAfterTask: open && marker === null,
     cancelPause: !busy && marker?.reason === "after-task" && !marker.honored,
     resume: !busy && !done && (!last.alive || marker?.honored === true),
-    hint: busy ? "이 세션에 보낸 변경을 처리하는 중" : live ? null : "실행 중인 세션 없음 — 재개로 새 세션을 띄웁니다",
+    hint: busy ? "이 세션에 보낸 변경을 처리하는 중" : live ? null : done ? finished : "실행 중인 세션 없음 — 재개로 새 세션을 띄웁니다",
   };
 }
 

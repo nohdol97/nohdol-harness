@@ -13,8 +13,8 @@ import { toCss, useRpc } from "./render/host";
 import { renderScreen, type RenderInput, type RNode, type Rendered } from "./render/render";
 import { THEME } from "./render/theme";
 
-// #45 T0 scaffold (ADR 067): one test per criterion C45–C64 of the screen-fidelity revision, each marked as an
-// expected failure until its task (T2–T6) lands. Each test asserts what its criterion says, through the render seam.
+// #45 screen-fidelity revision (ADR 067): one test per criterion C45–C64, each asserting what its criterion says
+// through the render seam. T0 marked them as expected failures; T2–T6 removed every marker as their tasks landed.
 
 const C = THEME.colors;
 const UI = JSON.parse(readFileSync(join(HERE, "fixtures", "mock-ui.json"), "utf8")) as {
@@ -421,8 +421,12 @@ test("C53 (R32): the overview groups cards into 내 응답 필요 · 진행 · �
   assert.equal(grid?.style["flex-direction"], "row");
   assert.equal(grid?.style["flex-wrap"], "wrap");
   assert.equal(within(active, "card")[0].style["min-width"], "360px");
+  for (const card of r.byTestID("card")) {
+    assert.deepEqual([card.style.flex, card.style["max-width"]], ["1", "480px"], "F-H10: cards grow from 360 but a short row stops at 480");
+  }
   const narrow = await render({ screen: "overview", compact: true, data: { overview: UI.data.overview, approvals: UI.data.approvals } });
   assert.equal(parentOf(narrow.root, within(sections(narrow)[1], "card")[0])?.style["flex-direction"], "column");
+  assert.ok(narrow.byTestID("card").every((c) => c.style["max-width"] === undefined), "compact: one full-width column, no cap");
   const noDone = clone(UI.data.overview);
   noDone.cards = noDone.cards.filter((c) => c.number !== 7);
   const sparse = await render({ screen: "overview", data: { overview: noDone, approvals: UI.data.approvals } });
@@ -500,9 +504,22 @@ test("C55 (R29·R32): home cards fit the text budget, cap free text at 2 lines, 
     if (c.session.state !== "unknown" && c.session.value) {
       assert.ok(!card.text.includes(c.session.value.agentId.slice(0, 8)), `#${c.number}: no agent id`);
     }
+    const id = data.find((d) => d.text === `${c.repo} #${c.number}`);
+    assert.ok(id, `#${c.number}: 「repo #n」 is one source text`);
+    const chip = parentOf(r.root, id)!;
+    assert.deepEqual([chip.type, chip.children.length, chip.style["border-width"], chip.style["border-color"], chip.style["padding-left"]], ["View", 1, "1px", C.border, "6px"],
+      `#${c.number}: F-C1 draws 「repo #n」 as one bordered chip`);
   }
   const [refresh] = buttons(r.root).filter((b) => b.label === "지금 다시 읽기");
   assert.ok(refresh && iconNames(refresh).includes("RefreshCw"), "RefreshCw icon button named 「지금 다시 읽기」");
+  const bar = parentOf(r.root, refresh)!;
+  const firstMark = bar.children.findIndex((k) => k.testID === "fresh");
+  const spacer = bar.children[firstMark - 1];
+  assert.deepEqual([spacer?.type, spacer?.style.flex, spacer?.children.length], ["View", "1", 0], "a flex spacer right-aligns the freshness marks and refresh");
+  assert.deepEqual(bar.children.slice(firstMark).map((k) => k.testID ?? k.label), ["fresh", "fresh", "지금 다시 읽기"], "marks then refresh, after the spacer");
+  const narrow = await render({ screen: "screen", compact: true, data: { overview: UI.data.overview, approvals: UI.data.approvals } });
+  const narrowBar = parentOf(narrow.root, buttons(narrow.root).find((b) => b.label === "지금 다시 읽기")!)!;
+  assert.ok(narrowBar.children.every((k) => k.style.flex !== "1"), "compact: no spacer, the marks follow the tabs");
   const tabs = buttons(r.root).filter((b) => /^(전체 현황|에픽 상세|승인 대기함)/.test(b.label ?? b.text));
   assert.equal(tabs.length, 3);
   assert.deepEqual(tabs.map((t) => iconNames(t)[0]), ["LayoutGrid", "FileText", "Inbox"]);
@@ -532,6 +549,12 @@ test("C56 (R33): the hero names the resume point by state, carries the pending c
     const gh = button(r.root, "GitHub");
     assert.ok(gh && iconNames(gh).includes("ExternalLink"), `#${n}: GitHub button with ExternalLink`);
     assert.equal(r.byType("Text").some((t) => t.text === "닫힘"), n === 7, `#${n}: 「닫힘」 chip only when the issue is closed`);
+    const e = epics[n].epic;
+    if (e.state !== "unknown" && e.value.latestNext) {
+      const next = within(hero, "data").find((d) => d.text === e.value.latestNext);
+      assert.ok(next, `#${n}: the hero's 「다음」 is source text`);
+      assert.deepEqual([next.style["font-size"], next.style["font-weight"]], ["20px", "700"], `#${n}: F-D5 — 「다음」 is the panel's headline`);
+    }
   }
   const [callout] = rendered[12].byTestID("callout");
   assert.ok(callout, "#12 callout");
@@ -676,8 +699,19 @@ test("C60 (R33·R29 B7): five logs fold to three plus 「더 보기 2」, the la
   };
   const pairs = (rr: Rendered) => [lca(rr.byTestID("hero")[0], rr.byTestID("gauge")[0], rr.root), lca(rr.byTestID("task")[0], rr.byTestID("log")[0], rr.root)];
   for (const rowish of pairs(r)) assert.equal(rowish?.style["flex-direction"], "row", "wide: hero + gauge, tasks + logs each in one row");
+  const order = (rr: Rendered, ids: string[]) => ids.map((id) => all(rr.root).indexOf(rr.byTestID(id)[0]));
+  const [msg] = r.byTestID("section:message");
+  assert.ok(msg, "section:message on the epic detail");
+  assert.equal(lca(r.byTestID("task")[0], msg, r.root)?.style["flex-direction"], "row", "F-M3: the message sits in the tasks + logs row");
+  const column = lca(msg, r.byTestID("log")[0], r.root);
+  assert.equal(column?.style["flex-direction"], "column", "F-M3: message above the logs in the right column");
+  assert.notEqual(column, lca(r.byTestID("task")[0], r.byTestID("log")[0], r.root), "the right column is its own node");
   const narrow = await render({ screen: "epic", compact: true, data: { epic: five } });
   for (const stacked of pairs(narrow)) assert.equal(stacked?.style["flex-direction"], "column", "compact: one column");
+  for (const [where, rr] of [["wide", r], ["compact", narrow]] as const) {
+    const at = order(rr, ["hero", "gauge", "node", "task", "section:message", "log"]);
+    assert.deepEqual([...at].sort((a, b) => a - b), at, `${where}: hero, gauge, chain, tasks, message, logs in that order`);
+  }
   for (const n of [41, 12, 7, 30]) assertScreenCommon(await renderEpic(n), `C60 #${n}`);
 });
 
@@ -690,7 +724,12 @@ test("C61 (R35): approval cards carry kind and danger badges, one Text per impac
   assert.ok(confirm && confirm.text.includes("확인"), "confirm kind badge");
   const question = kinds.find((k) => iconNames(k).includes("MessageCircleQuestion"));
   assert.ok(question && question.text.includes("질문"), "question kind badge");
-  const danger = r.byType("Text").find((t) => t.text === "복구 불가");
+  const cardAround = (kind: RNode) => [...pathTo(r.root, kind)!].reverse().find((n) => n.style.padding === "12px")!;
+  assert.deepEqual([cardAround(question).style["border-width"], cardAround(question).style["border-color"]], ["1px", C.statusWarning], "F-A14: a question card has the warning outline");
+  assert.equal(cardAround(confirm).style["border-color"], C.border, "an idle confirm card stays neutral");
+  const free = all(cardAround(question)).find((n) => n.type === "TextInput" && n.label?.startsWith("직접 답하기"));
+  assert.equal(free?.style["min-height"], "44px", "the free answer input keeps the 44px touch target");
+  const danger =r.byType("Text").find((t) => t.text === "복구 불가");
   assert.ok(danger, "복구 불가 badge text");
   const badge = parentOf(r.root, danger)!;
   assert.deepEqual([iconNames(badge)[0], icons(badge)[0].attrs["data-color"]], ["ShieldX", C.statusDanger]);
@@ -699,10 +738,18 @@ test("C61 (R35): approval cards carry kind and danger badges, one Text per impac
   assert.ok(!tree.includes(CONFIRM.fingerprint), "no fingerprint anywhere in the tree");
   assert.deepEqual(r.byTestID("count").map((c) => c.text), ["1", "1"], "a count pill per section header");
   assert.doesNotMatch(r.root.text, /일괄 승인|체크\+이름/, "no policy sentence");
+  const labels = all(r.root).map((n) => n.label ?? "").join("\n");
+  assert.doesNotMatch(`${r.root.text}\n${labels}`, /필터|게이트 실패|다른 세션 점유/, "no left kind filter (F-A1)");
   const chip = buttons(r.root).find((b) => b.text.includes("#12"));
   assert.ok(chip, "epic chip");
   r.press(chip);
   assert.deepEqual(r.calls.openEpic, [{ repo: "example/infra", issue: 12 }]);
+  const reversible = clone(UI.data.approvals);
+  if (reversible.inbox.state === "unknown") throw new Error("fixture inbox must be known");
+  reversible.inbox.value.confirm[0].irreversible = false;
+  const rv = await render({ screen: "approvals", data: { approvals: reversible } });
+  assert.ok(rv.byTestID("kind").some((k) => iconNames(k).includes("ShieldAlert")), "reversible confirm keeps its kind badge");
+  assert.equal(rv.byType("Text").filter((t) => t.text === "복구 불가").length, 0, "no 복구 불가 badge on a reversible confirm");
 });
 
 test("C62 (R35·R19): nextStage is the state machine; idle cards offer two decisions, the confirm stage adds affirm, confirm word and a danger approve", async () => {
@@ -777,7 +824,8 @@ test("C63 (R36): Controls draws iconed toolbar buttons, closes 시작/재개… 
   const close = buttons(r30.root).find((b) => b.label === "닫기");
   assert.ok(close && iconNames(close).includes("X"), "the panel's close is an X icon button named 「닫기」");
   for (const gone of ["handoff-from=", "교대 기준", "기본값은"]) assert.ok(!r30.root.text.includes(gone), `no 「${gone}」 in the panel`);
-  const [msg] = r41.byTestID("section:message");
+  assert.equal(r41.byTestID("section:message").length, 0, "the message section is the epic detail's, not the toolbar's (F-M3)");
+  const [msg] = (await renderEpic(41)).byTestID("section:message");
   assert.ok(msg, "section:message");
   assert.ok(button(msg, "끊고 전달") && button(msg, "끼워 넣기"), "delivery buttons 「끊고 전달」「끼워 넣기」");
   assert.equal(button(msg, "보내기")?.disabled, true, "보내기 stays closed until a delivery is chosen");
@@ -788,10 +836,28 @@ test("C64 (R29): approvals, controls, the resume panel and the message panel kee
     ["approvals", await render({ screen: "approvals", data: { approvals: UI.data.approvals } })],
     ["controls #41", await controls(41)],
     ["controls #30 (resume panel open)", await controls(30)],
+    ["epic #41 (message panel)", await renderEpic(41)],
   ];
   for (const [where, r] of shots) {
     assertChunksShort(r, where);
     assertScreenCommon(r, where);
+  }
+});
+
+test("#45 T7 rework (SF4): buttons in a column size to their label and centre it — callout cta, 탭 열기, 보내기", async () => {
+  const home = await render({ screen: "overview", data: { overview: UI.data.overview, approvals: UI.data.approvals } });
+  const r12 = await renderEpic(12);
+  const r41 = await renderEpic(41);
+  const sites: [string, RNode | undefined][] = [
+    ["home #12 callout cta", within(cardOf(home, 12)!, "cta")[0]],
+    ["home #18 callout cta", within(cardOf(home, 18)!, "cta")[0]],
+    ["#12 hero callout cta", button(r12.byTestID("callout")[0], "승인 검토")],
+    ["#41 node 탭 열기", button(r41.byTestID("node")[0], "탭 열기")],
+    ["#41 메시지 보내기", button(r41.byTestID("section:message")[0], "보내기")],
+  ];
+  for (const [where, b] of sites) {
+    assert.ok(b, where);
+    assert.deepEqual([b.style["align-self"], b.style["align-items"], b.style["justify-content"], b.style["min-height"]], ["flex-start", "center", "center", "44px"], where);
   }
 });
 

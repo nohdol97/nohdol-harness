@@ -104,6 +104,20 @@ test("#45 T6 view: 승인 절차 시작 closes on expired impact, an ended owner
   assert.equal(confirmView(confirm(fresh), { ...form, busy: true }, NOW).start, false, "busy");
 });
 
+test("#45 T7 rework view (SF1): a finished epic's hint names the finish instead of inviting the closed 재개", () => {
+  const done = epicRpc.output.parse(fixture("mock-ui.json").epics["7"]);
+  const c = chainControls(done, false);
+  assert.equal(c.resume, false);
+  assert.equal(c.hint, "에픽 완료 — 제어할 세션 없음");
+  assert.equal(chainControls(mock(), false).hint, "실행 중인 세션 없음 — 재개로 새 세션을 띄웁니다", "an ended, unfinished chain still points at 재개");
+  assert.ok(done.chain.state !== "unknown");
+  const empty = chainControls({ ...done, chain: { ...done.chain, value: { nodes: [] } } }, false);
+  assert.deepEqual([empty.resume, empty.hint], [false, "에픽 완료 — 제어할 세션 없음"], "a done epic with no session: the finish wins over 체인에 세션 없음");
+  const fresh = mock();
+  assert.ok(fresh.chain.state !== "unknown");
+  assert.equal(chainControls({ ...fresh, chain: { ...fresh.chain, value: { nodes: [] } } }, false).hint, "체인에 세션 없음 — 재개로 새 세션을 띄웁니다", "an unfinished epic with no session still points at 재개");
+});
+
 test("T6 view: the stop confirmation stays bound to the session it named when opened", () => {
   const live = chainControls(alive(mock(), null), false);
   assert.ok(live.liveAgentId && live.liveLabel, "the live session is named");

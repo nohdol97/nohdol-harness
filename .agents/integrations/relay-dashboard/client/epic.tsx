@@ -4,7 +4,7 @@ import { Fragment, type ReactNode, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { ApprovalsOutput, EpicOutput } from "../shared/contracts";
 import { AgentLink } from "./agent-link";
-import { Controls } from "./controls";
+import { Controls, Message } from "./controls";
 import { useApprovals, useEpic } from "./query";
 import { ACTION_ICON, type IconEntry, NODE_ICON, PR_ICON, REASON_ICON, TASK_ICON, toneColor } from "./logic/icons";
 import {
@@ -13,7 +13,7 @@ import {
 } from "./logic/view";
 import { Button, Data, Freshness, Gauge, Muted, PendingCallout, ProgressBar, Row, StateBadge, Tag, ToneIcon, Warn, type Colors } from "./ui";
 
-// 에픽 상세 (spec R7, R31, R33, R34; 「화면 충실도」 F-D·F-N): header, resume point + gauge panel, chain, tasks + logs.
+// 에픽 상세 (spec R7, R31, R33, R34; 「화면 충실도」 F-D·F-N): header, resume point + gauge panel, chain, tasks + (message over logs).
 
 interface Props {
   host: string; repo: string; issue: number; colors: Colors; compact: boolean; now: number;
@@ -42,7 +42,10 @@ export function EpicDetail(props: Props) {
       <Chain {...pass} compact={compact} navigation={props.navigation} />
       <Row compact={compact}>
         <Tasks {...pass} wide={!compact} approvals={approvals} />
-        <Logs {...pass} wide={!compact} />
+        <View style={{ gap: 12, ...(compact ? {} : { flex: 1, minWidth: 320 }) }}>
+          <Message host={host} epic={query.data} colors={colors} compact={compact} />
+          <Logs {...pass} />
+        </View>
       </Row>
     </View>
   );
@@ -105,7 +108,7 @@ function Hero({ epic, colors, now, wide, approvals, onOpenApprovals }: Pass & { 
       <Text style={{ color: toneColor(colors, hero.tone), fontSize: 13, fontWeight: "700" }}>{hero.label}</Text>
       {!e.known ? <Data colors={colors} testID="warn" color={colors.foregroundMuted}>{e.text}</Data> : (
         <View style={{ gap: 6, opacity: e.dim ? 0.5 : 1 }}>
-          {e.value.latestNext ? <Data colors={colors} lines={4}>{e.value.latestNext}</Data> : null}
+          {e.value.latestNext ? <Data colors={colors} lines={4} size={20} bold>{e.value.latestNext}</Data> : null}
           {isBlocked(blocked) ? <Data colors={colors} testID="warn" color={colors.statusWarning}>{`막힘 · ${blocked}`}</Data> : null}
         </View>
       )}
@@ -276,14 +279,14 @@ function Tasks({ epic, colors, now, wide, approvals }: Pass & { wide: boolean; a
 const SHOWN_LOGS = 3;
 
 /** 진행 로그 (F-D18, B7): the latest three, the rest behind 「더 보기 N」. */
-function Logs({ epic, colors, now, wide }: Pass & { wide: boolean }) {
+function Logs({ epic, colors, now }: Pass) {
   const [all, setAll] = useState(false);
   const e = shown(epic.epic, now);
   if (!e.known) return null;
   const logs = all ? e.value.logs : e.value.logs.slice(0, SHOWN_LOGS);
   const hidden = e.value.logs.length - logs.length;
   return (
-    <Pane title="진행 로그" values={[epic.epic]} colors={colors} now={now} wide={wide}>
+    <Pane title="진행 로그" values={[epic.epic]} colors={colors} now={now} wide={false}>
       {e.value.logs.length === 0 ? <Muted colors={colors}>진행 로그 없음</Muted> : null}
       <View style={{ gap: 10, opacity: e.dim ? 0.5 : 1 }}>
         {logs.map((l) => (

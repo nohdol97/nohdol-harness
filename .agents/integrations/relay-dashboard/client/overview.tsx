@@ -82,12 +82,14 @@ function EpicCard({ card, pending, colors, compact, now, onOpen, onOpenApprovals
   const frame = {
     gap: 12, padding: 16, borderRadius: 10, backgroundColor: colors.surface1,
     borderWidth: chain === "응답 대기" ? 2 : 1, borderColor: chain === "응답 대기" ? colors.statusWarning : colors.border,
-    ...(compact ? {} : { flex: 1, minWidth: 360 }),
+    ...(compact ? {} : { flex: 1, minWidth: 360, maxWidth: 480 }),
   };
   const body = (
     <>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <Data colors={colors} color={colors.foregroundMuted} size={12}>{`${card.repo} #${card.number}`}</Data>
+        <View style={{ paddingHorizontal: 6, borderRadius: 6, borderWidth: 1, borderColor: colors.border }}>
+          <Data colors={colors} color={colors.foregroundMuted} size={12}>{`${card.repo} #${card.number}`}</Data>
+        </View>
         <StateBadge state={state} colors={colors} />
       </View>
       <Data colors={colors} lines={2} size={16} bold>{card.title}</Data>
