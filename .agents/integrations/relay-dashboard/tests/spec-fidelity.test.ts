@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { HERE, PLUGIN_DIR, expectedFailure } from "./helpers";
+import { HERE, PLUGIN_DIR } from "./helpers";
 
 // C44 (R28): the 「화면 충실도」 section of the spec is the one source of the screen's shape — its element tables
 // must hold all 97 ids, each in exactly one row, each with a decision and a reason.
@@ -66,7 +66,7 @@ test("C105 (R58): the spec's icon table has the fifteen rows (3 buttons, 9 verdi
   ]);
 });
 
-expectedFailure("C105 (R30·R58): REGISTER_ICON equals the spec table, ICON_NAMES holds the six new names, and every icon the panel draws is in ICON_NAMES", async () => {
+test("C105 (R30·R58): REGISTER_ICON equals the spec table, ICON_NAMES holds the six new names, and every icon the panel draws is in ICON_NAMES", async () => {
   const { ICON_NAMES, REGISTER_ICON } = await import("../client/logic/icons");
   assert.deepEqual(REGISTER_ICON, registerIconRows());
   for (const name of ["ListPlus", "Search", "SearchX", "CircleSlash", "UserX", "Tag"]) assert.ok(ICON_NAMES.includes(name), `ICON_NAMES has ${name}`);
@@ -90,8 +90,8 @@ expectedFailure("C105 (R30·R58): REGISTER_ICON equals the spec table, ICON_NAME
 // Holds today. Not a C106 test: C106 (independent review + integrity-check) is manual; this guard only keeps the other criteria's tests findable.
 test("T0 guard: every criterion C90–C105 and C108 has a test whose name starts with its number", () => {
   const titles = readdirSync(HERE).filter((f) => f.endsWith(".test.ts")).flatMap((f) =>
-    readFileSync(join(HERE, f), "utf8").split("\n").filter((l) => /^\s*(test|expectedFailure)\(/.test(l)));
+    readFileSync(join(HERE, f), "utf8").split("\n").filter((l) => /^\s*test\(/.test(l)));
   const wanted = [...Array.from({ length: 16 }, (_, i) => 90 + i), 108];
-  const missing = wanted.filter((n) => !titles.some((t) => new RegExp("^\\s*(test|expectedFailure)\\([\"`]C" + n + " ").test(t)));
+  const missing = wanted.filter((n) => !titles.some((t) => new RegExp("^\\s*test\\([\"`]C" + n + " ").test(t)));
   assert.deepEqual(missing, [], "criteria without a test");
 });

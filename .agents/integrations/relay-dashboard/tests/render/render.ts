@@ -4,7 +4,6 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ApprovalsOutput, EpicOutput, OverviewOutput } from "../../shared/contracts";
 import type { ResumePreviewOutput } from "../../shared/control-contracts";
-import { NotImplementedError } from "../../shared/not-implemented";
 import type { hostState } from "./host";
 import { THEME } from "./theme";
 import { parseTree } from "./tree";
@@ -152,10 +151,6 @@ export async function renderScreen(input: RenderInput): Promise<Rendered> {
   let html: string;
   try {
     html = renderToStaticMarkup(createElement(QueryClientProvider, { client: b.queryClient }, element));
-  } catch (e) {
-    // The bundle carries its own copy of shared/not-implemented, so `instanceof` would miss it: hand back the test's class.
-    if (e instanceof Error && e.name === "NotImplementedError") throw new NotImplementedError(e.message.replace(/^not implemented: /, ""));
-    throw e;
   } finally {
     Date.now = realNow;
     if (hadTz) process.env.TZ = realTz;

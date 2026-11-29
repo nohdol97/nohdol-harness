@@ -13,7 +13,7 @@ import { afterRegister, parseIssueNumber, registerRepos, registerRequest, submit
 import { controlResultView } from "../client/logic/view";
 import { controlResult, registerPreviewOutput, rejectReasons, resumePreviewRpc, stepOutcome, type ControlResult, type RegisterPreviewOutput } from "../shared/control-contracts";
 import type { OverviewOutput } from "../shared/contracts";
-import { HERE, PLUGIN_DIR, expectedFailure } from "./helpers";
+import { HERE, PLUGIN_DIR } from "./helpers";
 
 // T6 screen logic (spec R2, R4, R14, R15, R18, R23; C20, C22, C35–C37). Pure modules, no renderer (D25).
 
@@ -148,7 +148,7 @@ test("C37·C71 refetch is 10 s while active, off in background or inactive", () 
 });
 
 // ---- #47 T0 scaffold (ADR 067): C101 logic (R50), C102 request (R52·D87), C103 submit (R57), C108 texts (R55·R58) ----
-// #47 T3 removes the markers as it lands each one.
+// T0 marked them as expected failures; #47 T3 removed the markers as it landed them.
 
 const UI47 = JSON.parse(readFileSync(join(HERE, "fixtures", "mock-ui.json"), "utf8")) as { data: { overview: OverviewOutput } };
 const overviewWith = (repos: string[] | "unknown"): OverviewOutput => {
@@ -160,12 +160,12 @@ const overviewWith = (repos: string[] | "unknown"): OverviewOutput => {
   return o;
 };
 
-expectedFailure("C101 (R50): parseIssueNumber takes only trimmed positive safe integers", () => {
+test("C101 (R50): parseIssueNumber takes only trimmed positive safe integers", () => {
   for (const [text, n] of [["47", 47], [" 47 ", 47], ["1", 1], ["9007199254740991", Number.MAX_SAFE_INTEGER]] as const) assert.equal(parseIssueNumber(text), n, JSON.stringify(text));
   for (const text of ["", "0", "-1", "1.5", "4e1", "047", "9007199254740992", "4 7", "#47", "+47"]) assert.equal(parseIssueNumber(text), null, JSON.stringify(text));
 });
 
-expectedFailure("C101 (R50·D82): registerRepos fixes one repository, keeps several in the overview's order, and offers nothing when unread or empty", () => {
+test("C101 (R50·D82): registerRepos fixes one repository, keeps several in the overview's order, and offers nothing when unread or empty", () => {
   assert.equal(registerRepos(overviewWith(["example/web"])).fixed, "example/web");
   assert.deepEqual(registerRepos(overviewWith(["example/web", "example/infra", "a/b"])), { choices: ["example/web", "example/infra", "a/b"], fixed: null });
   for (const none of [overviewWith("unknown"), overviewWith([]), undefined]) {
@@ -182,7 +182,7 @@ const PREVIEW47: RegisterPreviewOutput = registerPreviewOutput.parse({
 const TARGET47 = { repo: "example/web", issue: 47 };
 const FORM47 = { provider: "claude", model: "", prompt: PREVIEW47.prompt };
 
-expectedFailure("C102 (R52·D87): registerRequest sends the preview's fingerprint only for the previewed target, a listed provider and a sendable prompt", () => {
+test("C102 (R52·D87): registerRequest sends the preview's fingerprint only for the previewed target, a listed provider and a sendable prompt", () => {
   assert.deepEqual(registerRequest(PREVIEW47, TARGET47, FORM47), {
     repo: "example/web", issue: 47, expectedFingerprint: "0123456789abcdef", prompt: PREVIEW47.prompt, provider: "claude", model: null,
   });
@@ -208,11 +208,12 @@ const done47 = (extra: Record<string, unknown> = {}): ControlResult => controlRe
 const failed47 = (steps: { step: string; ok: boolean }[]): ControlResult => controlResult.parse({ status: "failed", steps, warnings: [], detail: "d" });
 const REQUEST47 = { repo: "example/web", issue: 47, expectedFingerprint: "0123456789abcdef", prompt: "p", provider: "claude", model: null };
 
-expectedFailure("C103 (R57·R18): afterRegister re-reads after accepted or a succeeded label/run step, and hands over the new id", () => {
+test("C103 (R57·R18): afterRegister re-reads after accepted or a succeeded label/run step, and hands over the new id", () => {
   const ID = "29a613f7-4c19-4290-8416-8f4a3c2801b4";
   assert.deepEqual(afterRegister(done47()), { reread: true, agentId: ID });
   assert.deepEqual(afterRegister(failed47([{ step: "label", ok: true }, { step: "run", ok: false }])), { reread: true, agentId: null });
   assert.deepEqual(afterRegister(failed47([{ step: "label", ok: true }, { step: "run", ok: true }])), { reread: true, agentId: null }, "run ok, id unreadable");
+  assert.deepEqual(afterRegister(failed47([{ step: "run", ok: true }])), { reread: true, agentId: null }, "label already present (no label step), run ok, id unreadable");
   assert.equal(afterRegister(failed47([{ step: "label", ok: false }])).reread, false);
   assert.equal(afterRegister(failed47([])).reread, false);
   assert.equal(afterRegister({ status: "rejected", reason: "busy" }).reread, false);
@@ -238,7 +239,7 @@ const flush47 = async () => {
   for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
 };
 
-expectedFailure("C103 (R57): after an accepted result submitRegister waits for the overview (wait: true) and the epic (repo, issue, wait: true) before it ends", async () => {
+test("C103 (R57): after an accepted result submitRegister waits for the overview (wait: true) and the epic (repo, issue, wait: true) before it ends", async () => {
   const { rpc, calls, finish } = rpcFake(done47());
   let settled = false;
   const submitted = submitRegister({ rpc, queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }, REQUEST47).then((r) => ((settled = true), r));
@@ -254,11 +255,12 @@ expectedFailure("C103 (R57): after an accepted result submitRegister waits for t
   assert.equal(calls.filter((c) => c.name === "relay.epic").length, 1);
 });
 
-expectedFailure("C103 (R57): a failed result with a succeeded step re-reads the same way; no succeeded step or rejected does not", async () => {
+test("C103 (R57): a failed result with a succeeded step re-reads the same way; no succeeded step or rejected does not", async () => {
   const client = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
   for (const [result, reread] of [
     [failed47([{ step: "label", ok: true }, { step: "run", ok: false }]), true],
     [failed47([{ step: "label", ok: true }, { step: "run", ok: true }]), true],
+    [failed47([{ step: "run", ok: true }]), true],
     [failed47([{ step: "label", ok: false }]), false],
     [failed47([]), false],
     [controlResult.parse({ status: "rejected", reason: "busy" }), false],
@@ -270,7 +272,7 @@ expectedFailure("C103 (R57): a failed result with a succeeded step re-reads the 
   }
 });
 
-expectedFailure("C103 (R57): a failing re-read does not change the returned result", async () => {
+test("C103 (R57): a failing re-read does not change the returned result", async () => {
   const { rpc } = rpcFake(done47(), { overviewFails: true });
   assert.deepEqual(await submitRegister({ rpc, queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }, REQUEST47), done47());
 });
@@ -281,7 +283,7 @@ const REJECT_TEXT: Record<string, string> = {
   "issue-changed": "이슈가 미리 보기 뒤 바뀌었음 — 다시 미리 보기", busy: "같은 대상에 진행 중인 변경이 있음 — 끝난 뒤 다시 시도",
 };
 
-expectedFailure("C108 (R55·R58): every contract reject reason has a non-empty text, and the register reasons read exactly as the spec says", () => {
+test("C108 (R55·R58): every contract reject reason has a non-empty text, and the register reasons read exactly as the spec says", () => {
   for (const reason of Object.keys(REJECT_TEXT)) assert.ok((rejectReasons as readonly string[]).includes(reason), `the contract carries ${reason}`);
   for (const reason of rejectReasons) {
     const { lines } = controlResultView("register", { status: "rejected", reason });
@@ -298,7 +300,7 @@ expectedFailure("C108 (R55·R58): every contract reject reason has a non-empty t
   );
 });
 
-expectedFailure("C108 (R58): every contract step has a failure line `실패 · <text>`, and the label step reads 「epic 라벨 추가」", () => {
+test("C108 (R58): every contract step has a failure line `실패 · <text>`, and the label step reads 「epic 라벨 추가」", () => {
   for (const step of stepOutcome.shape.step.options) {
     const { lines } = controlResultView("register", { status: "failed", steps: [{ step, ok: false }], warnings: [], detail: "d" });
     const line = lines[0];

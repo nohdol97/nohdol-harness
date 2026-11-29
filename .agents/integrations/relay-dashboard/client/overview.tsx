@@ -1,23 +1,34 @@
+import { useRpc, type PluginCommandCapabilities, type PluginScreenProps } from "@getpaseo/plugin/client";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import type { OverviewOutput } from "../shared/contracts";
+import { epicRpc, overviewRpc, type OverviewOutput } from "../shared/contracts";
+import { registerPreviewRpc, registerRpc, type RegisterInput } from "../shared/control-contracts";
+import { RegisterPanel } from "./issue-register";
+import { agentLink } from "./logic/agent-link";
 import { useApprovals, useOverview } from "./query";
-import { ACTION_ICON, type IconEntry, PARALLEL_ICON, RECORD_ICON, STATE_ICON } from "./logic/icons";
+import { ACTION_ICON, type IconEntry, PARALLEL_ICON, RECORD_ICON, REGISTER_ICON, STATE_ICON } from "./logic/icons";
+import { registerRepos, submitRegister } from "./logic/issue-register";
 import { ago, overviewGroups, pendingFor, requestErrorText, type Sourced, staleAt, unknownLabel } from "./logic/view";
-import { CountPill, Data, Freshness, Gauge, Muted, PendingCallout, ProgressBar, StateBadge, ToneIcon, Warn, type Colors } from "./ui";
+import { Button, CountPill, Data, Freshness, Gauge, Muted, PendingCallout, ProgressBar, StateBadge, ToneIcon, Warn, type Colors } from "./ui";
 
-// 전체 현황 (spec R6, R32): 내 응답 필요 · 진행 · 멈춤 · 최근 완료 sections of cards, each in the server's order.
+// 전체 현황 (spec R6, R32): 내 응답 필요 · 진행 · 멈춤 · 최근 완료 sections of cards, each in the server's order;
+// the top row's 「이슈 등록」 opens the register panel in place (R50).
 
 type Card = OverviewOutput["cards"][number];
 type Pending = ReturnType<typeof pendingFor>;
 
-export function Overview({ colors, compact, now, onOpen, onOpenApprovals }: {
-  colors: Colors; compact: boolean; now: number; onOpen(repo: string, issue: number): void; onOpenApprovals(): void;
+export function Overview({ colors, compact, now, navigation, onOpen, onOpenApprovals }: {
+  colors: Colors; compact: boolean; now: number; navigation: PluginScreenProps["navigation"]; onOpen(repo: string, issue: number): void; onOpenApprovals(): void;
 }) {
   const query = useOverview();
   const approvals = useApprovals().data;
+  const [registering, setRegistering] = useState(false);
   if (query.isPending) return <Muted testID="loading" colors={colors}>전체 현황을 읽는 중…</Muted>;
   if (!query.data) return <Warn colors={colors}>{requestErrorText(query.error)}</Warn>;
   const { repos, cards } = query.data;
+  const registerable = registerRepos(query.data);
+  const canRegister = registerable.choices.length > 0;
   // F-H12: no repository section, but an unread repository keeps one line (R4).
   const unread = repos.state === "unknown"
     ? [`저장소 목록 ${unknownLabel(repos.reason)}`]
@@ -26,6 +37,16 @@ export function Overview({ colors, compact, now, onOpen, onOpenApprovals }: {
     c.state.state !== "unknown" && c.state.value === "응답 대기" ? pendingFor(approvals, c.repo, c.number, now) : null;
   return (
     <View style={{ gap: 28 }}>
+      <View style={{ gap: 12 }}>
+        <Button
+          testID="register-open" label={REGISTER_ICON.open.label} icon={REGISTER_ICON.open} active={registering && canRegister} disabled={!canRegister}
+          name={canRegister ? undefined : `${REGISTER_ICON.open.label} · ${REGISTER_ICON.settings.label}`}
+          onPress={() => setRegistering(!registering)} colors={colors}
+        />
+        {registering && canRegister ? (
+          <RegisterSession repos={registerable} colors={colors} compact={compact} navigation={navigation} onClose={() => setRegistering(false)} />
+        ) : null}
+      </View>
       {query.isError ? <Warn colors={colors}>{requestErrorText(query.error)}</Warn> : null}
       {unread.map((line) => (
         <View key={line} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
@@ -159,6 +180,45 @@ function Count({ entry, name, n, dim, colors }: { entry: IconEntry; name: string
     <View accessibilityLabel={`${name} ${n}`} style={{ flexDirection: "row", alignItems: "center", gap: 4, ...dim }}>
       <ToneIcon entry={entry} colors={colors} />
       <Data colors={colors} testID="value" color={colors.foregroundMuted} size={12}>{String(n)}</Data>
+    </View>
+  );
+}
+
+/**
+ * The register panel's wiring (R50–R57): 「미리 보기」 reads `relay.register-preview` afresh on every press (the latest
+ * press wins), 「등록」 runs `submitRegister`, which re-reads like the other controls and stays pending until then.
+ */
+function RegisterSession({ repos, colors, compact, navigation, onClose }: {
+  repos: { choices: string[]; fixed: string | null }; colors: Colors; compact: boolean; navigation: PluginScreenProps["navigation"]; onClose(): void;
+}) {
+  const readPreview = useRpc(registerPreviewRpc);
+  const register = useRpc(registerRpc);
+  const overview = useRpc(overviewRpc);
+  const epic = useRpc(epicRpc);
+  const queryClient = useQueryClient();
+  // submitRegister takes the host's `rpc` shape; a screen has only the per-contract hooks, so this routes by contract.
+  const rpc = ((contract: unknown, input: never) =>
+    (contract === registerRpc ? register : contract === overviewRpc ? overview : epic)(input)) as PluginCommandCapabilities["rpc"];
+  const preview = useMutation({ mutationFn: (target: { repo: string; issue: number }) => readPreview(target) });
+  const send = useMutation({ mutationFn: (input: RegisterInput) => submitRegister({ rpc, queryClient }, input) });
+  return (
+    <View style={{ gap: 8 }}>
+      <RegisterPanel
+        colors={colors} compact={compact} repos={repos} preview={preview.data ?? null} result={send.data ?? null} busy={send.isPending}
+        navigation={navigation} onClose={onClose}
+        onPreview={(target) => {
+          send.reset();
+          preview.mutate(target);
+        }}
+        onRegister={(input) => send.mutate(input)}
+        onOpenTab={(agentId) => {
+          const link = agentLink(navigation, agentId);
+          if (link.enabled) link.press();
+        }}
+      />
+      {preview.isPending ? <Muted colors={colors}>미리 보기를 읽는 중…</Muted> : null}
+      {preview.isError ? <Warn colors={colors}>{requestErrorText(preview.error)}</Warn> : null}
+      {send.isError ? <Warn colors={colors}>{requestErrorText(send.error)}</Warn> : null}
     </View>
   );
 }

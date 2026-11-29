@@ -8,7 +8,7 @@ import { confirmView, nextStage } from "../client/logic/approval";
 import { contextView, type Sourced } from "../client/logic/view";
 import { approvalsRpc, chainStates, epicRpc, overviewRpc, type ApprovalsOutput, type EpicOutput, type OverviewOutput } from "../shared/contracts";
 import { resumePreviewOutput, type ResumePreviewOutput } from "../shared/control-contracts";
-import { expectedFailure, fixture, HERE, MIN, PLUGIN_DIR } from "./helpers";
+import { fixture, HERE, MIN, PLUGIN_DIR } from "./helpers";
 import { toCss, useRpc } from "./render/host";
 import { renderScreen, type RenderInput, type RNode, type Rendered } from "./render/render";
 import { THEME } from "./render/theme";
@@ -358,6 +358,8 @@ const LUCIDE = new Set([
   "ExternalLink", "MessageSquare", "Play", "X", "Send", "LayoutGrid", "FileText", "Inbox", "ArrowRight", "Route",
   // #46 D77: confirmed in the same bundle (「아이콘 집합」 note under the table).
   "GitFork", "Hourglass", "FlaskConical", "Lock", "Flag",
+  // #47 D93: confirmed in the same bundle (「아이콘 집합」 note under the table).
+  "ListPlus", "Search", "SearchX", "CircleSlash", "UserX", "Tag",
 ]);
 
 function clientTsx(): string[] {
@@ -373,8 +375,8 @@ function clientTsx(): string[] {
   return out;
 }
 
-test("C51 (R30): no color literals in client tsx, Lucide names only from the icons table, ICON_NAMES inside the 35 checked names", async () => {
-  assert.equal(LUCIDE.size, 35);
+test("C51 (R30): no color literals in client tsx, Lucide names only from the icons table, ICON_NAMES inside the 41 checked names", async () => {
+  assert.equal(LUCIDE.size, 41);
   for (const file of clientTsx()) {
     const source = readFileSync(file, "utf8");
     const where = file.slice(PLUGIN_DIR.length + 1);
@@ -1153,7 +1155,7 @@ test("C88 (R41): an overview card whose GitHub read or session is fresh but 11 m
 });
 
 // ---- #47 T0 scaffold (ADR 067): C101 (entry and panel), C102 (verdict stages), C103 (panel and 「탭 열기」), C104 (B2 and B5) ----
-// #47 T3 removes the markers as it lands each one. The spec's tables are written here as literals, never read from REGISTER_ICON.
+// T0 marked them as expected failures; #47 T3 removed the markers as it landed them. The spec's tables are written here as literals, never read from REGISTER_ICON.
 
 const NEW_ID = "29a613f7-4c19-4290-8416-8f4a3c2801b4";
 /** 「아이콘과 짧은 문구」: the nine verdict reasons. */
@@ -1193,7 +1195,7 @@ const regOverview = (repos: string[] | "unknown") => {
 };
 const runButton = (r: Rendered) => within(r.root, "register-run");
 
-expectedFailure("C101 (R50): the overview's top row has one 「이슈 등록」 ListPlus button — open with one repository, closed with 「설정 필요」 when the list is unread or empty", async () => {
+test("C101 (R50): the overview's top row has one 「이슈 등록」 ListPlus button — open with one repository, closed with 「설정 필요」 when the list is unread or empty", async () => {
   const one = await render({ screen: "overview", data: { overview: regOverview(["o/web"]) } });
   const [open] = one.byTestID("register-open");
   assert.equal(one.byTestID("register-open").length, 1, "one button");
@@ -1212,7 +1214,7 @@ expectedFailure("C101 (R50): the overview's top row has one 「이슈 등록」 
   }
 });
 
-expectedFailure("C101 (R50·D82): the panel shows one fixed repository as text, several as chips with 「미리 보기」 closed until one is chosen", async () => {
+test("C101 (R50·D82): the panel shows one fixed repository as text, several as chips with 「미리 보기」 closed until one is chosen", async () => {
   const one = await regPanel({ repos: REG_ONE });
   assert.equal(within(one.root, "register-repo").length, 0, "no chips for a fixed repository");
   assert.equal(texts(one.root).filter((t) => t.text === "o/web").length, 1, "the repository once, as text");
@@ -1229,7 +1231,7 @@ expectedFailure("C101 (R50·D82): the panel shows one fixed repository as text, 
   assert.equal(within(noNumber.root, "register-preview")[0].disabled, true, "a number outside the grammar keeps 「미리 보기」 closed");
 });
 
-expectedFailure("C102 (R50·R51·R58): each of the nine verdicts shows its table icon and short phrase once in register-verdict, and 「등록」 is closed or absent", async () => {
+test("C102 (R50·R51·R58): each of the nine verdicts shows its table icon and short phrase once in register-verdict, and 「등록」 is closed or absent", async () => {
   for (const [blocked, [icon, phrase]] of Object.entries(VERDICT_TABLE)) {
     const r = await regPanel({ preview: { ...REG_PREVIEW, open: false, blocked, labeled: true }, initial: { repo: "o/web", issue: "47", provider: "claude" } });
     const [verdict] = r.byTestID("register-verdict");
@@ -1241,7 +1243,7 @@ expectedFailure("C102 (R50·R51·R58): each of the nine verdicts shows its table
   }
 });
 
-expectedFailure("C102 (U32): a has-session verdict with no epic label adds the label warning line; with the label it does not", async () => {
+test("C102 (U32): a has-session verdict with no epic label adds the label warning line; with the label it does not", async () => {
   const props = (labeled: boolean) => ({ preview: { ...REG_PREVIEW, open: false, blocked: "has-session", labeled }, initial: { repo: "o/web", issue: "47", provider: "claude" } });
   const without = await regPanel(props(false));
   assert.ok(texts(without.root).some((t) => t.text.includes(U32_LINE)), "the warning line");
@@ -1249,7 +1251,7 @@ expectedFailure("C102 (U32): a has-session verdict with no epic label adds the l
   assert.ok(!texts(withLabel.root).some((t) => t.text.includes(U32_LINE)), "no warning line with the label");
 });
 
-expectedFailure("C102 (R51·R58): an open preview shows the no-tasks warning and the label state, and 「등록」 sends registerRequest's value once", async () => {
+test("C102 (R51·R58): an open preview shows the no-tasks warning and the label state, and 「등록」 sends registerRequest's value once", async () => {
   const sent: unknown[] = [];
   const ready = { repo: "o/web", issue: "47", provider: "claude" };
   const r = await regPanel({ preview: { ...REG_PREVIEW, warnings: ["no-tasks"] }, initial: ready, onRegister: (i: unknown) => sent.push(i) });
@@ -1264,7 +1266,7 @@ expectedFailure("C102 (R51·R58): an open preview shows the no-tasks warning and
   assert.ok(texts(labeled.root).some((t) => t.text === "라벨 있음") && iconNames(labeled.root).includes("Tag"), "labeled: 「라벨 있음」");
 });
 
-expectedFailure("C102 (R52·D87): 「등록」 is closed with no provider chosen, while busy, and when the panel's number or repository is not the preview's", async () => {
+test("C102 (R52·D87): 「등록」 is closed with no provider chosen, while busy, and when the panel's number or repository is not the preview's", async () => {
   const preview = REG_PREVIEW;
   const ready = { repo: "o/web", issue: "47", provider: "claude" };
   const cases: [string, Record<string, unknown>][] = [
@@ -1281,7 +1283,7 @@ expectedFailure("C102 (R52·D87): 「등록」 is closed with no provider chosen
   }
 });
 
-expectedFailure("C103 (R18·R57): a new session id gives 「탭 열기」 calling onOpenTab once; without navigation the button closes and the id shows", async () => {
+test("C103 (R18·R57): a new session id gives 「탭 열기」 calling onOpenTab once; without navigation the button closes and the id shows", async () => {
   const tabs: string[] = [];
   const r = await regPanel({ preview: REG_PREVIEW, result: REG_ACCEPTED, onOpenTab: (id: string) => tabs.push(id), initial: { repo: "o/web", issue: "47", provider: "claude" } });
   const tab = buttons(r.root).find((b) => b.text.includes("탭 열기"));
@@ -1294,7 +1296,7 @@ expectedFailure("C103 (R18·R57): a new session id gives 「탭 열기」 callin
   assert.ok(texts(bare.root).some((t) => t.text.includes(NEW_ID.slice(0, 8))), "the id is shown");
 });
 
-expectedFailure("C104 (R29): the header button and every panel stage keep fixed text chunks to 12 characters and pass the icon pairing check", async () => {
+test("C104 (R29): the header button and every panel stage keep fixed text chunks to 12 characters and pass the icon pairing check", async () => {
   const header = await render({ screen: "overview", data: { overview: regOverview(["o/web"]) } });
   const [button] = header.byTestID("register-open");
   assert.ok(button, "the header button");
