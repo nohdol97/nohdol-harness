@@ -67,7 +67,7 @@ export const RECORD_ICON: Record<"confirm" | "question" | "irreversible", IconEn
 export const ACTION_ICON = {
   refresh: entry("RefreshCw", "idle", "새로고침"),
   github: entry("ExternalLink", "idle", "GitHub"),
-  agent: entry("MessageSquare", "idle", "Paseo 탭"),
+  agent: entry("MessageSquare", "idle", "탭 열기"),
   start: entry("Play", "idle", "시작"),
   pause: entry("CirclePause", "idle", "멈춤 예약"),
   stop: entry("OctagonX", "danger", "즉시 중지"),

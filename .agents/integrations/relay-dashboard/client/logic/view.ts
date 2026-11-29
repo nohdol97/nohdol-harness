@@ -297,22 +297,86 @@ export function overviewGroups(cards: Card[]): { id: "need" | "active" | "done";
   return GROUPS.map(([id, title]) => ({ id, title, cards: cards.filter((c) => groupOf(c) === id) })).filter((g) => g.cards.length > 0);
 }
 
+// #45 T5 — epic detail and session chain (R31·R33·R34, D14·D53·D54·D60).
+
+const chainState = (epic: EpicOutput): ChainState | null => (epic.state.state === "unknown" ? null : epic.state.value);
+
+/** The resume point's label and outline by chain state (F-D5); idle outlines take the plain `border` token. */
 export function heroView(epic: EpicOutput): { label: string; tone: Tone } {
-  throw new NotImplementedError("C56");
+  const state = chainState(epic);
+  if (state === null) return { label: "확인 안 됨", tone: "idle" };
+  if (state === "진행 중" || state === "멈춤 예약됨") {
+    const n = epic.chain.state === "unknown" ? null : epic.chain.value.nodes.length;
+    return { label: n ? `지금 S${n} 처리 중` : "지금 처리 중", tone: "run" };
+  }
+  if (state === "응답 대기") return { label: "승인 후 이어짐", tone: "warn" };
+  return { label: state === "완료" ? "체인 종료 · 완료" : "다음 세션 첫 행동", tone: "idle" };
 }
 
+/**
+ * Task rows in order (D53): while the chain runs the first open task is current; while it waits the task named by the
+ * pending record (else the first open one) is blocked, with 「확인 대기 · N분째」 only when the record names it.
+ */
 export function taskStatus(epic: EpicOutput, approvals: ApprovalsOutput | undefined, now: number): { status: "done" | "current" | "blocked" | "wait"; note: string | null }[] {
-  throw new NotImplementedError("C59");
+  if (epic.epic.state === "unknown") return [];
+  const tasks = epic.epic.value.tasks;
+  const state = chainState(epic);
+  const open = tasks.findIndex((t) => !t.done);
+  const pending = state === "응답 대기" ? pendingFor(approvals, epic.repo, epic.number, now) : null;
+  const named = pending?.task ? tasks.findIndex((t) => !t.done && t.id === pending.task) : -1;
+  const blocked = state === "응답 대기" ? (named >= 0 ? named : open) : -1;
+  const current = state === "진행 중" || state === "멈춤 예약됨" ? open : -1;
+  return tasks.map((t, i) => {
+    if (t.done) return { status: "done", note: null };
+    if (i === blocked) return { status: "blocked", note: i === named && pending ? `확인 대기 · ${pending.waited}` : null };
+    return { status: i === current ? "current" : "wait", note: null };
+  });
 }
 
+const PLANNED: Record<ChainState, string | null> = {
+  "진행 중": "100k 도달 시 생성",
+  "멈춤 예약됨": "띄우지 않음",
+  "응답 대기": "승인 후 생성",
+  "종료 · 현재 태스크 뒤 멈춤": "재개 대기",
+  "종료 · 사용자 중지": "재개 대기",
+  "종료 · 원인 확인 안 됨": "재개 대기",
+  "세션 없음": null,
+  "완료": null,
+};
+
+/** The dashed display-only node after the chain (D54, F-N5); none when the chain cannot continue or is unread. */
 export function plannedNode(state: ChainState | null): { label: string } | null {
-  throw new NotImplementedError("C58");
+  const label = state === null ? null : PLANNED[state];
+  return label ? { label } : null;
 }
 
+const two = (n: number) => String(n).padStart(2, "0");
+const clock = (d: Date) => `${two(d.getHours())}:${two(d.getMinutes())}`;
+const stamp = (d: Date) => `${two(d.getMonth() + 1)}/${two(d.getDate())} ${clock(d)}`;
+
+/** 「MM/DD HH:mm – HH:mm」 in the device time zone (D60): the end drops its date on the same day, 「진행 중」 while open. */
 export function timeRange(start: string, end: string | null): string {
-  throw new NotImplementedError("C58");
+  const s = new Date(start);
+  const e = end === null ? null : new Date(end);
+  if (Number.isNaN(s.getTime()) || (e && Number.isNaN(e.getTime()))) return "시각 확인 안 됨";
+  if (!e) return `${stamp(s)} – 진행 중`;
+  return `${stamp(s)} – ${e.toDateString() === s.toDateString() ? clock(e) : stamp(e)}`;
 }
 
+/** The four done-epic figures (F-D7): tasks d/t, merged PRs, sessions, and the chain's span from first start to last end. */
 export function doneStats(epic: EpicOutput): { tasks: string; merged: number; sessions: number; span: string | null } {
-  throw new NotImplementedError("C56");
+  const nodes = epic.chain.state === "unknown" ? [] : epic.chain.value.nodes;
+  const first = nodes[0];
+  const last = nodes.at(-1);
+  return {
+    tasks: epic.epic.state === "unknown" ? unknownLabel(epic.epic.reason) : `${epic.epic.value.done}/${epic.epic.value.total}`,
+    merged: epic.prs.state === "unknown" ? 0 : epic.prs.value.links.filter((l) => l.state === "MERGED").length,
+    sessions: nodes.length,
+    span: first && last ? timeRange(first.createdAt, last.endedAt) : null,
+  };
+}
+
+/** A progress-log 「막힘」 that names a real block (F-D8): anything but empty or one starting 「없음」. */
+export function isBlocked(blocked: string | null): blocked is string {
+  return blocked !== null && blocked.trim() !== "" && !blocked.trim().startsWith("없음");
 }

@@ -518,7 +518,7 @@ test("C55 (R29·R32): home cards fit the text budget, cap free text at 2 lines, 
 
 // ---- #45 T5: epic detail and chain ----
 
-expectedFailure("C56 (R33): the hero names the resume point by state, carries the pending callout and the done stats, under a badge/progress/GitHub header", async () => {
+test("C56 (R33): the hero names the resume point by state, carries the pending callout and the done stats, under a badge/progress/GitHub header", async () => {
   const expected: [number, string, string][] = [[41, "지금 S3 처리 중", C.accent], [12, "승인 후 이어짐", C.statusWarning], [30, "다음 세션 첫 행동", C.border], [7, "체인 종료 · 완료", C.border]];
   const rendered: Record<number, Rendered> = {};
   for (const [n, label, border] of expected) {
@@ -545,7 +545,7 @@ expectedFailure("C56 (R33): the hero names the resume point by state, carries th
   assert.ok(stats[0].text.includes("5/5") && stats[1].text.includes("5") && stats[2].text.includes("2") && stats[3].text !== "", "tasks 5/5, 5 merged PRs, 2 sessions, a span");
 });
 
-expectedFailure("C57 (R31·R33): the gauge panel draws 72k on the 0–120k bar, waiting is muted, ended sessions keep a last-measure bar, nodes hold no context", async () => {
+test("C57 (R31·R33): the gauge panel draws 72k on the 0–120k bar, waiting is muted, ended sessions keep a last-measure bar, nodes hold no context", async () => {
   const r41 = await renderEpic(41);
   const [g] = r41.byTestID("gauge");
   assert.ok(g, "#41 gauge panel");
@@ -575,7 +575,7 @@ const withState = (epic: EpicOutput, state: string | null): EpicOutput => {
   return e;
 };
 
-expectedFailure("C58 (R34): arrows between nodes, a dashed planned node by state, accent/border outlines, short times, and a danger icon for 사용자 중지", async () => {
+test("C58 (R34): arrows between nodes, a dashed planned node by state, accent/border outlines, short times, and a danger icon for 사용자 중지", async () => {
   const r41 = await renderEpic(41);
   const nodes = r41.byTestID("node");
   assert.equal(nodes.length, 3, "three chain nodes");
@@ -620,7 +620,7 @@ expectedFailure("C58 (R34): arrows between nodes, a dashed planned node by state
   assert.equal((await renderEpic(30)).byTestID("arrow").length, 2, "an ended chain: 2 nodes → 1 arrow, plus one before the planned node");
 });
 
-expectedFailure("C59 (R33): task rows show done / current / blocked / wait icons and tones, PR chips by state, within the 16-char row budget", async () => {
+test("C59 (R33): task rows show done / current / blocked / wait icons and tones, PR chips by state, within the 16-char row budget", async () => {
   const iconOf = (task: RNode) => ({ name: icons(task)[0]?.attrs["data-icon"], color: icons(task)[0]?.attrs["data-color"] });
   const r41 = await renderEpic(41);
   const rows41 = r41.byTestID("task");
@@ -638,6 +638,13 @@ expectedFailure("C59 (R33): task rows show done / current / blocked / wait icons
   assert.match(rows12[3].text, /확인 대기/);
   assert.match(rows12[3].text, /\d+분째/);
   assert.ok(!rows12[4].text.includes("확인 대기"), "other open tasks carry no pending memo");
+  const renamed = clone(UI.data.approvals);
+  assert.ok(renamed.inbox.state !== "unknown");
+  renamed.inbox.value.confirm[0].task = "I5";
+  const rowsI5 = (await renderEpic(12, { approvals: renamed })).byTestID("task");
+  assert.deepEqual(rowsI5.map(iconOf).map((i) => i.name), ["SquareCheck", "SquareCheck", "SquareCheck", "Square", "TriangleAlert"], "D53: the record's task, not the first open one, is blocked");
+  assert.match(rowsI5[4].text, /확인 대기 · \d+분째/);
+  assert.ok(!rowsI5[3].text.includes("확인 대기"));
   const r30 = await renderEpic(30);
   assert.ok(r30.byTestID("task").every((t) => iconOf(t).name !== "SquareDot"), "an ended chain has no current task");
   const closed = clone(epics[41]);
@@ -652,7 +659,7 @@ expectedFailure("C59 (R33): task rows show done / current / blocked / wait icons
   }
 });
 
-expectedFailure("C60 (R33·R29 B7): five logs fold to three plus 「더 보기 2」, the layout pairs by width, and the common assertions hold on four epics", async () => {
+test("C60 (R33·R29 B7): five logs fold to three plus 「더 보기 2」, the layout pairs by width, and the common assertions hold on four epics", async () => {
   const five = clone(epics[41]);
   assert.ok(five.epic.state !== "unknown");
   const base = five.epic.value.logs;

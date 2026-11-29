@@ -133,12 +133,13 @@ export async function renderScreen(input: RenderInput): Promise<Rendered> {
     else delete process.env.TZ;
   }
   const root = parseTree(html);
+  const handlers = b.hostState.handlers; // this render's own: a later render resets hostState
   return {
     html, root, calls,
     byTestID: (id) => walk(root, (n) => n.testID === id),
     byType: (type) => walk(root, (n) => n.type === type),
     press(node) {
-      const handler = node.key === null ? undefined : b.hostState.handlers.get(node.key);
+      const handler = node.key === null ? undefined : handlers.get(node.key);
       if (!handler) throw new Error("render seam: no onPress on this node");
       handler();
     },

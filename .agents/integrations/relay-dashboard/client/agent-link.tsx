@@ -1,11 +1,12 @@
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import { agentLink } from "./logic/agent-link";
-import { Button, Muted, type Colors } from "./ui";
+import { ACTION_ICON } from "./logic/icons";
+import { Button, Data, type Colors } from "./ui";
 
-// Paseo tab button (spec R18): navigation.openAgent only, otherwise the id as text.
+// Paseo tab button (spec R18, F-N9): the agent icon + 「탭 열기」, named by agentLink's label; without navigation, the id's first 8 chars.
 
 export function AgentLink({ navigation, agentId, colors }: { navigation: PluginScreenProps["navigation"]; agentId: string; colors: Colors }) {
   const link = agentLink(navigation, agentId);
-  if (!link.enabled) return <Muted colors={colors}>{link.label}</Muted>;
-  return <Button label={link.label} onPress={link.press} colors={colors} />;
+  if (!link.enabled) return <Data colors={colors} color={colors.foregroundMuted} size={12}>{agentId.slice(0, 8)}</Data>;
+  return <Button label={ACTION_ICON.agent.label} name={link.label} icon={ACTION_ICON.agent} onPress={link.press} colors={colors} />;
 }

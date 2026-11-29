@@ -12,13 +12,14 @@ import {
 
 export type Colors = PluginHostProps["theme"]["colors"];
 
-export function Button({ label, onPress, colors, disabled, active, danger }: {
-  label: string; onPress(): void; colors: Colors; disabled?: boolean; active?: boolean; danger?: boolean;
+/** `icon` draws a table icon before the label; `name` is a longer accessibility name than the label (F-N9). */
+export function Button({ label, onPress, colors, disabled, active, danger, icon, name }: {
+  label: string; onPress(): void; colors: Colors; disabled?: boolean; active?: boolean; danger?: boolean; icon?: IconEntry; name?: string;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={name ?? label}
       accessibilityState={{ disabled: Boolean(disabled), selected: Boolean(active) }}
       disabled={disabled}
       onPress={onPress}
@@ -27,8 +28,10 @@ export function Button({ label, onPress, colors, disabled, active, danger }: {
         borderColor: danger ? colors.statusDanger : active ? colors.accent : colors.border,
         backgroundColor: active ? colors.accent : colors.surface1,
         opacity: disabled ? 0.4 : pressed ? 0.7 : 1,
+        ...(icon ? { flexDirection: "row", alignItems: "center", gap: 6 } : {}),
       })}
     >
+      {icon ? <ToneIcon entry={icon} colors={colors} /> : null}
       <Text style={{ color: active ? colors.accentForeground : danger ? colors.statusDanger : colors.foreground, fontSize: 13, fontWeight: "600" }}>
         {label}
       </Text>
@@ -130,24 +133,29 @@ export function StateBadge({ state, colors }: { state: ChainState | "unknown"; c
   );
 }
 
-/** The 0–120k context bar with the 80k warning line and the 100k rotation line (R31); the card variant is the small one. */
+/**
+ * The 0–120k context bar with the 80k warning line and the 100k rotation line (R31). `card` is the small bar;
+ * `last` is the same small bar for an ended session in the epic panel, labelled with its scale 「마지막 측정값」 (D14).
+ */
 export function Gauge({ context, alive, waiting, now, variant, colors }: {
   context: SourcedValue<{ tokens: number | null; reason: string | null }>;
-  alive: boolean; waiting: boolean; now: number; variant: "panel" | "card"; colors: Colors;
+  alive: boolean; waiting: boolean; now: number; variant: "panel" | "card" | "last"; colors: Colors;
 }) {
   const v = contextView(context, alive, now, waiting);
   const panel = variant === "panel";
+  const scale = <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>{v.scale}</Text>;
+  const reason = <Data colors={colors} testID="warn" color={colors.foregroundMuted} size={12}>{variant === "card" ? v.text.split(" — ")[0] : v.text}</Data>;
   const at = (tokens: number) => pct(tokens / GAUGE_MAX_TOKENS);
   const tone = toneColor(colors, v.tone);
   return (
     <View testID="gauge" accessibilityLabel={v.fill === null ? v.text : `${v.label} ${v.text}${v.status ? ` · ${v.status}` : ""}`} style={{ gap: 4, opacity: v.dim ? 0.5 : 1 }}>
       {v.fill === null ? (
-        <Data colors={colors} testID="warn" color={colors.foregroundMuted} size={12}>{panel ? v.text : v.text.split(" — ")[0]}</Data>
+        variant === "last" ? <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", gap: 6 }}>{scale}{reason}</View> : reason
       ) : (
         <>
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", gap: 6 }}>
             <Data colors={colors} testID="value" size={panel ? 28 : 12} bold>{v.text}</Data>
-            {panel ? <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>{v.scale}</Text> : null}
+            {variant === "card" ? null : scale}
             {panel && v.status ? <Text style={{ color: tone, fontSize: 12, fontWeight: "600" }}>{v.status}</Text> : null}
           </View>
           <View style={{ height: panel ? 10 : 6, borderRadius: 3, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface2, position: "relative" }}>

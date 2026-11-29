@@ -57,7 +57,7 @@ function RelayScreen({ theme, host, layout, navigation }: PluginScreenProps) {
         </Pressable>
       </View>
       {tab === "overview" ? <Overview {...common} onOpen={(repo, issue) => { setSelected({ repo, issue }); setTab("epic"); }} onOpenApprovals={() => setTab("approvals")} /> : null}
-      {tab === "epic" && selected ? <EpicDetail {...common} repo={selected.repo} issue={selected.issue} /> : null}
+      {tab === "epic" && selected ? <EpicDetail {...common} repo={selected.repo} issue={selected.issue} onOpenApprovals={() => setTab("approvals")} /> : null}
       {tab === "approvals" ? <Approvals {...common} /> : null}
     </ScrollView>
   );
