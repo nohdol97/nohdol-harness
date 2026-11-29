@@ -1,0 +1,115 @@
+import { defineRpc } from "@getpaseo/plugin";
+import { z } from "zod";
+import { AGENT_ID, REPO } from "./patterns";
+
+// Control RPC contracts (spec R14–R17, R19–R21; 「시험 접점 (T0)」). Landed whole by T0 (D26):
+// schemas only, no behavior — the server side is server/control.ts (T7).
+
+const agentId = z.string().regex(AGENT_ID);
+const repo = z.string().regex(REPO);
+const issue = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+const recordId = z.string().regex(/^[0-9a-f]{12}$/);
+const fingerprint = z.string().regex(/^[0-9a-f]{16}$/);
+const token = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/);
+/** Provider, mode and thinking values: never `-`-led, so they cannot become a flag in argv (C23). */
+const flagValue = z.string().regex(/^[A-Za-z0-9_][A-Za-z0-9_-]{0,39}$/);
+const model = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/);
+const text = z.string().max(65_536);
+const target = z.strictObject({ agentId });
+const record = { agentId, recordId, fingerprint };
+
+export const resumeInput = z.strictObject({
+  repo,
+  issue,
+  lastAgentId: agentId.nullable(),
+  expectedNext: text.nullable(),
+  prompt: z.string().min(1).max(8192),
+  provider: flagValue,
+  model: model.nullable(),
+  mode: flagValue.nullable(),
+  thinking: flagValue.nullable(),
+});
+
+export const resumePreviewOutput = z.strictObject({
+  open: z.boolean(),
+  blocked: z.enum(["not-ended", "before-log", "has-successor", "paseo-unknown"]).nullable(),
+  lastAgentId: agentId.nullable(),
+  next: text.nullable(),
+  prompt: text,
+  defaults: z.strictObject({ provider: text, model: text.nullable(), mode: text.nullable(), thinking: text.nullable() }).nullable(),
+  providers: z.array(z.strictObject({ provider: text, hasModes: z.boolean() })),
+});
+
+export const rejectReasons = [
+  "invalid-input", "settings", "unsupported-os", "busy", "already-sent", "record-missing", "fingerprint-changed",
+  "confirm-word", "impact-expired", "owner-ended", "owner-alive", "owner-unknown", "not-ended", "before-log",
+  "has-successor", "next-changed", "provider-invalid", "marker-exists", "not-cancellable",
+] as const;
+
+export const stepOutcome = z.strictObject({
+  step: z.enum(["marker", "stop", "send", "run", "detach", "successors"]),
+  ok: z.boolean(),
+});
+
+export const deliveryValue = z.enum(["접수됨", "반영됨", "접수됨 — 반영은 Paseo 탭에서 확인"]);
+
+export const sentValue = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.enum(["approve", "reject", "answer"]), agentId, recordId }),
+  z.strictObject({ kind: z.literal("stop"), agentId }),
+  z.strictObject({ kind: z.enum(["message", "recheck"]), agentId }),
+]);
+
+export const controlResult = z.discriminatedUnion("status", [
+  z.strictObject({ status: z.literal("rejected"), reason: z.enum(rejectReasons) }),
+  z.strictObject({
+    status: z.literal("accepted"),
+    steps: z.array(stepOutcome),
+    warnings: z.array(text),
+    notice: text.nullable(),
+    newAgentId: agentId.nullable(),
+    delivery: deliveryValue.nullable(),
+    sent: sentValue.nullable(),
+  }),
+  z.strictObject({ status: z.literal("failed"), steps: z.array(stepOutcome), warnings: z.array(text), detail: text }),
+]);
+
+export const resumePreviewRpc = defineRpc({ name: "relay.resume-preview", input: z.strictObject({ repo, issue }), output: resumePreviewOutput });
+export const resumeRpc = defineRpc({ name: "relay.resume", input: resumeInput, output: controlResult });
+export const messageRpc = defineRpc({
+  name: "relay.message",
+  input: z.strictObject({ agentId, behavior: z.enum(["interrupt", "steer"]), text: z.string().min(1).max(8192) }),
+  output: controlResult,
+});
+export const stopNowRpc = defineRpc({ name: "relay.stop-now", input: target, output: controlResult });
+export const pauseAfterTaskRpc = defineRpc({ name: "relay.pause-after-task", input: target, output: controlResult });
+export const cancelPauseRpc = defineRpc({ name: "relay.cancel-pause", input: target, output: controlResult });
+export const approveRpc = defineRpc({
+  name: "relay.approve",
+  input: z.strictObject({ ...record, confirmWord: z.string().min(1).max(80), impactChecked: z.literal(true) }),
+  output: controlResult,
+});
+export const rejectRpc = defineRpc({
+  name: "relay.reject",
+  input: z.strictObject({ ...record, reason: z.string().max(1000).nullable() }),
+  output: controlResult,
+});
+export const answerRpc = defineRpc({
+  name: "relay.answer",
+  input: z.union([
+    z.strictObject({ ...record, optionId: token }),
+    z.strictObject({ ...record, freeText: z.string().min(1).max(2000) }),
+  ]),
+  output: controlResult,
+});
+export const recheckRpc = defineRpc({ name: "relay.recheck", input: z.strictObject({ agentId, recordId }), output: controlResult });
+export const closeRecordRpc = defineRpc({ name: "relay.close-record", input: z.strictObject({ agentId, recordId }), output: controlResult });
+
+export const controlRpcs = [
+  resumePreviewRpc, resumeRpc, messageRpc, stopNowRpc, pauseAfterTaskRpc, cancelPauseRpc,
+  approveRpc, rejectRpc, answerRpc, recheckRpc, closeRecordRpc,
+] as const;
+
+export type ResumePreviewOutput = z.infer<typeof resumePreviewOutput>;
+export type ControlResult = z.infer<typeof controlResult>;
+export type StepOutcome = z.infer<typeof stepOutcome>;
+export type RejectReason = (typeof rejectReasons)[number];

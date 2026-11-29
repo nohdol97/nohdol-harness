@@ -1,0 +1,142 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, relative } from "node:path";
+import { registerHandlers } from "../server/handlers";
+import { approvalsRpc, epicRpc, overviewRpc } from "../shared/contracts";
+import { controlRpcs } from "../shared/control-contracts";
+import { ControlWorld, ENVELOPE, ISSUE, LAST, NEXT, OWNER, REPO, TITLE, setupControl, writeRecord } from "./control-world";
+import { PLUGIN_DIR, expectedFailure, writeJson } from "./helpers";
+
+// R5·R9 disk writes (C38): the server writes only pause markers and closes one ended-owner record.
+
+type Snapshot = Map<string, string>;
+
+function snapshot(dir: string, skip = new Set<string>()): Snapshot {
+  const out: Snapshot = new Map();
+  const walk = (d: string) => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const p = join(d, e.name);
+      if (skip.has(e.name)) continue;
+      if (e.isDirectory()) walk(p);
+      else out.set(relative(dir, p), createHash("sha256").update(readFileSync(p)).digest("hex"));
+    }
+  };
+  walk(dir);
+  return out;
+}
+
+function diff(before: Snapshot, after: Snapshot): string[] {
+  const changed: string[] = [];
+  for (const [k, v] of before) if (after.get(k) !== v) changed.push(after.has(k) ? `changed ${k}` : `removed ${k}`);
+  for (const k of after.keys()) if (!before.has(k)) changed.push(`added ${k}`);
+  return changed.sort();
+}
+
+/** Root, plugin dir (without node_modules), TMPDIR and HOME, taken together. */
+function watch(root: string, dirs: { tmp: string; home: string }) {
+  const take = () => ({
+    root: snapshot(root), plugin: snapshot(PLUGIN_DIR, new Set(["node_modules"])), tmp: snapshot(dirs.tmp), home: snapshot(dirs.home),
+  });
+  const before = take();
+  return () => {
+    const after = take();
+    return {
+      root: diff(before.root, after.root), plugin: diff(before.plugin, after.plugin),
+      tmp: diff(before.tmp, after.tmp), home: diff(before.home, after.home),
+    };
+  };
+}
+
+/** Points TMPDIR and HOME at fresh directories (HOME with an empty ~/.paseo/config.json) for the body. */
+function withTmpdir<T>(body: (dirs: { tmp: string; home: string }) => Promise<T>): Promise<T> {
+  const original = { TMPDIR: process.env.TMPDIR, HOME: process.env.HOME };
+  const dirs = { tmp: mkdtempSync(join(tmpdir(), "relay-tmpdir-")), home: mkdtempSync(join(tmpdir(), "relay-home-")) };
+  writeJson(join(dirs.home, ".paseo/config.json"), { version: 1, pluginsEnabled: true });
+  process.env.TMPDIR = dirs.tmp;
+  process.env.HOME = dirs.home;
+  return body(dirs).finally(() => {
+    for (const [key, value] of Object.entries(original)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+}
+
+const PAUSE = /^_workspace\/relay\/pause\/[0-9a-f-]{36}\.json$/;
+
+expectedFailure("C38 all RPCs change only pause markers and one closed record", async () => {
+  const world = new ControlWorld();
+  const ENDED = "aaaaaaaa-0000-4000-8000-0000000000ee";
+  world.sessions.push({ id: ENDED, alive: false, created: Date.parse("2026-11-29T04:00:00Z") });
+  const s = setupControl(world);
+  const handled = new Map<string, (input: unknown, ctx: unknown) => unknown>();
+  registerHandlers({ handle: ((contract: { name: string }, handler: any) => handled.set(contract.name, handler)) as any }, { service: s.service, control: s.control });
+  assert.deepEqual([...handled.keys()].sort(), [overviewRpc.name, epicRpc.name, approvalsRpc.name, ...controlRpcs.map((c) => c.name)].sort());
+  assert.equal(handled.size, 14);
+
+  const confirm = writeRecord(s.root, OWNER, "confirm");
+  const question = writeRecord(s.root, OWNER, "question", {}, "ba9876543210");
+  const orphan = writeRecord(s.root, ENDED, "confirm", {}, "00000000000e");
+  const rec = (r: typeof confirm, agentId = OWNER) => ({ agentId, recordId: r.rid, fingerprint: r.fingerprint });
+  const inputs: Record<string, unknown> = {
+    "relay.overview": {},
+    "relay.epic": { repo: REPO, issue: ISSUE },
+    "relay.approvals": {},
+    "relay.resume-preview": { repo: REPO, issue: ISSUE },
+    "relay.resume": {
+      repo: REPO, issue: ISSUE, lastAgentId: LAST, expectedNext: NEXT, prompt: `이어서 하자 — #${ISSUE} ${TITLE}. 첫 행동: ${NEXT}\n${ENVELOPE}`,
+      provider: "claude", model: "claude-opus-5-5", mode: null, thinking: null,
+    },
+    "relay.message": { agentId: OWNER, behavior: "steer", text: "확인" },
+    "relay.approve": { ...rec(confirm), confirmWord: "cluster-a", impactChecked: true },
+    "relay.reject": { ...rec(confirm), reason: null },
+    "relay.answer": { ...rec(question), optionId: "yes" },
+    "relay.recheck": { agentId: OWNER, recordId: confirm.rid },
+    "relay.pause-after-task": { agentId: OWNER },
+    "relay.cancel-pause": { agentId: OWNER },
+    "relay.stop-now": { agentId: OWNER },
+    "relay.close-record": { agentId: ENDED, recordId: orphan.rid },
+  };
+  assert.deepEqual(Object.keys(inputs).sort(), [...handled.keys()].sort());
+
+  await withTmpdir(async (dirs) => {
+    const changes = watch(s.root, dirs);
+    for (const [name, input] of Object.entries(inputs)) await handled.get(name)!(input, {});
+    const { root, plugin, tmp: tmpChanges, home } = changes();
+    assert.deepEqual(plugin, []);
+    assert.deepEqual(tmpChanges, []);
+    assert.deepEqual(home, []);
+    const removed = root.filter((c) => c.startsWith("removed _workspace/relay/pending/"));
+    assert.deepEqual(removed, [`removed _workspace/relay/pending/${ENDED}/${orphan.rid}.json`]);
+    const rest = root.filter((c) => !removed.includes(c));
+    for (const c of rest) assert.match(c.split(" ")[1], PAUSE, c);
+    assert.ok(rest.some((c) => c === `added _workspace/relay/pause/${OWNER}.json`), JSON.stringify(root));
+  });
+});
+
+const refusals: [string, (s: ReturnType<typeof setupControl>) => Record<string, unknown>][] = [
+  ["owner alive", (s) => ({ agentId: OWNER, recordId: writeRecord(s.root, OWNER, "confirm").rid })],
+  ["owner unknown", (s) => {
+    s.world.failing.add("paseo");
+    return { agentId: OWNER, recordId: writeRecord(s.root, OWNER, "confirm").rid };
+  }],
+  ["../ in ids", (s) => {
+    writeRecord(s.root, OWNER, "confirm");
+    return { agentId: "../x", recordId: "../../AGENTS" };
+  }],
+];
+
+for (const [name, input] of refusals) {
+  expectedFailure(`C38 close-record refused: ${name}`, async () => {
+    const s = setupControl();
+    const value = input(s);
+    await withTmpdir(async (dirs) => {
+      const changes = watch(s.root, dirs);
+      const out = await s.control.closeRecord(value);
+      assert.equal(out.status, "rejected", JSON.stringify(out));
+      assert.deepEqual(changes(), { root: [], plugin: [], tmp: [], home: [] });
+    });
+  });
+}

@@ -1,8 +1,9 @@
 import { execCommand } from "@getpaseo/plugin/server";
 import { basename, isAbsolute, join } from "node:path";
+import { NotImplementedError } from "../shared/not-implemented";
 import { AGENT_ID, REPO } from "../shared/patterns";
 
-/** The process runner (spec R20): `execCommand` in the plugin, a fake in tests. T7 adds control commands beside `ReadCommand`. */
+/** The process runner (spec R20): `execCommand` in the plugin, a fake in tests. */
 export type Runner = (
   command: string,
   args: string[],
@@ -10,6 +11,8 @@ export type Runner = (
 ) => Promise<{ stdout: string; stderr: string }>;
 
 export const TIMEOUT_MS = 15_000;
+/** `paseo run` only (spec R20). */
+export const RUN_TIMEOUT_MS = 30_000;
 export const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
 
 export type ReadCommand =
@@ -22,6 +25,18 @@ export type ReadCommand =
   | { kind: "paseo-provider-ls" }
   | { kind: "context"; agentId: string };
 
+/** Control commands (spec R14–R17, R19; 「시험 접점 (T0)」); argv built by `controlArgv` (T7). */
+export type ControlCommand =
+  | { kind: "paseo-run"; provider: string; model: string | null; mode: string | null; thinking: string | null; cwd: string; handoffFrom: string | null; epic: string; prompt: string }
+  | { kind: "paseo-send"; agentId: string; behavior: "interrupt" | "steer"; message: string }
+  | { kind: "paseo-stop"; agentId: string }
+  | { kind: "paseo-detach"; agentId: string };
+
+export type Command = ReadCommand | ControlCommand;
+
+const CONTROL_KINDS = new Set<string>(["paseo-run", "paseo-send", "paseo-stop", "paseo-detach"]);
+const isControl = (cmd: Command): cmd is ControlCommand => CONTROL_KINDS.has(cmd.kind);
+
 export interface Tools {
   paseoCli: string;
   harnessRoot: string;
@@ -31,7 +46,7 @@ export type ExecError = "unsupported-os" | "rejected" | "failed" | "timeout" | "
 export type ExecOutcome =
   | { ok: true; stdout: string }
   | { ok: false; error: ExecError; exitCode: number | null; stdout: string };
-export type Executor = (command: ReadCommand, tools: Tools) => Promise<ExecOutcome>;
+export type Executor = (command: Command, tools: Tools) => Promise<ExecOutcome>;
 
 const ISSUE_FIELDS = "number,title,state,author,body,comments,closedAt,updatedAt,url";
 /** `gh pr list` returns at most this many; a full page may hide older PRs. */
@@ -87,6 +102,11 @@ export function readArgv(cmd: ReadCommand, tools: Tools): { command: string; arg
   }
 }
 
+/** The fixed argv of each control; throws `Refused` (→ "rejected") when a value is outside its form. */
+export function controlArgv(cmd: ControlCommand, tools: Tools): { command: string; args: string[] } {
+  throw new NotImplementedError("C23");
+}
+
 function failure(error: ExecError, exitCode: number | null = null, stdout = ""): ExecOutcome {
   return { ok: false, error, exitCode, stdout };
 }
@@ -97,7 +117,7 @@ export function createExecutor(run: Runner = execCommand as Runner): Executor {
     if (process.platform === "win32") return failure("unsupported-os");
     let argv;
     try {
-      argv = readArgv(cmd, tools);
+      argv = isControl(cmd) ? controlArgv(cmd, tools) : readArgv(cmd, tools);
     } catch (e) {
       if (e instanceof Refused) return failure("rejected");
       throw e;

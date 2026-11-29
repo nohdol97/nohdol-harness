@@ -355,7 +355,7 @@ class AgentContext(unittest.TestCase):
         # C34: a measured-shape fixture says which command produced it and when.
         self.assertRegex(paseo_record(AGENT)["_source"], r"measured by `[^`]*~/\.paseo/agents/[^`]+` on \d{4}-\d{2}-\d{2}")
 
-    def test_counts_the_agents_transcript_like_claude_total(self):
+    def test_counts_the_agents_transcript_like_claude_total(self):  # C10 (R12)
         self.put_record(paseo_record(AGENT))
         self.put_transcript(SESSION, [self.usage(1, 1, 1), self.usage(2, 100000, 500),
                                       {**self.usage(9, 9, 9), "isSidechain": True}, self.usage(0, 0, 0)])
@@ -365,7 +365,7 @@ class AgentContext(unittest.TestCase):
         self.assertEqual((code, out), (0, {"agentId": AGENT, "provider": "claude", "tokens": 100502,
                                            "reason": None}))
 
-    def test_each_missing_link_reports_its_reason(self):
+    def test_each_missing_link_reports_its_reason(self):  # C11 (R12)
         other = "11111111-2222-4333-8444-555555555555"
         cases = {
             "no-record": lambda: None,
@@ -409,7 +409,7 @@ class AgentContext(unittest.TestCase):
         code, out = self.ask()
         self.assertEqual((code, out["tokens"], out["reason"]), (3, None, "no-transcript"))
 
-    def test_output_is_utf8_under_non_utf8_locale(self):
+    def test_output_is_utf8_under_non_utf8_locale(self):  # C12
         self.put_record(paseo_record(AGENT, provider="가제"))
         e = {**self.env, "LC_ALL": "ko_KR.CP949", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0",
              "PYTHONIOENCODING": None}

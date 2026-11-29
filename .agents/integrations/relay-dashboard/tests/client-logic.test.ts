@@ -1,0 +1,143 @@
+import assert from "node:assert/strict";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { agentLink } from "../client/logic/agent-link";
+import { canSendMessage, newMessageDraft } from "../client/logic/message";
+import { refetchInterval } from "../client/logic/refetch";
+import { pendingBadge, registerRelayClient } from "../client/logic/register";
+import { resumeModalView } from "../client/logic/resume";
+import { approvalsRpc, type ApprovalsOutput } from "../shared/contracts";
+import { resumePreviewRpc } from "../shared/control-contracts";
+import { PLUGIN_DIR, expectedFailure } from "./helpers";
+
+// T6 screen logic (spec R2, R4, R14, R15, R18, R23; C20, C22, C35–C37). Pure modules, no renderer (D25).
+
+const ID = "29a613f7-4c19-4290-8416-8f4a3c2801b4";
+const AT = "2026-11-29T05:00:00.000Z";
+
+function clientSources(): string[] {
+  const entry = join(PLUGIN_DIR, "index.client.tsx");
+  assert.ok(existsSync(entry), "index.client.tsx exists");
+  const files = [entry];
+  const walk = (d: string) => {
+    for (const name of readdirSync(d)) {
+      const p = join(d, name);
+      if (statSync(p).isDirectory()) walk(p);
+      else if (/\.tsx?$/.test(name)) files.push(p);
+    }
+  };
+  walk(join(PLUGIN_DIR, "client"));
+  return files;
+}
+
+expectedFailure("C20 send stays closed until interrupt/steer is chosen", () => {
+  const draft = newMessageDraft();
+  assert.deepEqual(draft, { behavior: null, text: "" });
+  assert.equal(canSendMessage({ ...draft, text: "안녕" }), false);
+  assert.equal(canSendMessage({ behavior: "interrupt", text: "안녕" }), true);
+  assert.equal(canSendMessage({ behavior: "steer", text: "안녕" }), true);
+  assert.equal(canSendMessage({ behavior: "steer", text: "" }), false);
+  assert.equal(canSendMessage({ behavior: "steer", text: "a".repeat(8192) }), true);
+  assert.equal(canSendMessage({ behavior: "steer", text: "a".repeat(8193) }), false);
+  assert.equal(canSendMessage({ behavior: "steer", text: "가".repeat(2731) }), false, "8,192 bytes, not characters");
+  assert.equal(canSendMessage({ behavior: "steer", text: "-x" }), false);
+});
+
+expectedFailure("C20 no client string promises delivery after the turn", () => {
+  const files = clientSources();
+  assert.ok(files.some((f) => f.endsWith(".tsx") && !f.endsWith("index.client.tsx")), "client components exist");
+  for (const f of files) assert.equal(readFileSync(f, "utf8").includes("현재 턴이 끝나면 전달됩니다"), false, f);
+});
+
+const preview = (defaults: unknown) => resumePreviewRpc.output.parse({
+  open: true, blocked: null, lastAgentId: ID, next: "T4 화면", prompt: "이어서 하자",
+  defaults,
+  providers: [{ provider: "claude", hasModes: true }, { provider: "pi", hasModes: false }, { provider: "codex", hasModes: true }],
+});
+
+expectedFailure("C22 resume modal offers providers, notes manual-only, defaults to last session", () => {
+  const view = resumeModalView(preview({ provider: "pi", model: "pi-large", mode: null, thinking: "high" }));
+  assert.deepEqual(view.providerChoices, ["claude", "pi", "codex"]);
+  assert.deepEqual(view.selected, { provider: "pi", model: "pi-large" });
+  assert.ok(view.note.includes("수동 재개에서만 바꿀 수 있음"), view.note);
+  assert.equal(resumeModalView(preview(null)).selected, null);
+});
+
+expectedFailure("C35 registerRelayClient registers one screen, sidebar item and command item", async () => {
+  const added: Record<string, any[]> = { screen: [], sidebar: [], command: [] };
+  const cleaned: string[] = [];
+  const client = {
+    addScreen: (c: any) => (added.screen.push(c), () => cleaned.push("screen")),
+    addSidebarHeaderItem: (c: any) => (added.sidebar.push(c), () => cleaned.push("sidebar")),
+    addCommandCenterItem: (c: any) => (added.command.push(c), () => cleaned.push("command")),
+  };
+  const Screen = () => null;
+  const SidebarItem = () => null;
+  const cleanup = registerRelayClient(client as any, { Screen, SidebarItem });
+  assert.deepEqual(Object.values(added).map((a) => a.length), [1, 1, 1]);
+  const [screen] = added.screen;
+  assert.equal(screen.id, "relay");
+  assert.equal(screen.title, "이어달리기 관제");
+  assert.equal(screen.Component, Screen);
+  const [sidebar] = added.sidebar;
+  assert.equal(sidebar.id, "relay-sidebar");
+  assert.equal(sidebar.Component, SidebarItem);
+  const [command] = added.command;
+  assert.equal(command.id, "relay-open");
+  assert.equal(command.context, "global");
+  const opened: unknown[] = [];
+  await command.onSelect({ context: "global", openScreen: (input: unknown) => opened.push(input) });
+  assert.deepEqual(opened, [{ screenId: "relay" }]);
+  assert.equal(cleaned.length, 0);
+  cleanup();
+  assert.deepEqual(cleaned.sort(), ["command", "screen", "sidebar"]);
+});
+
+function inbox(confirm: number, question: number): ApprovalsOutput {
+  const base = (i: number) => ({
+    recordId: `00000000000${i}`, fingerprint: "0123456789abcdef", agentId: ID, epic: null, task: null, what: "무엇", why: "왜",
+    createdAt: AT, owner: { state: "fresh", source: "paseo", checkedAt: AT, value: { ended: false } },
+  });
+  return approvalsRpc.output.parse({
+    inbox: {
+      state: "fresh", source: "harness", checkedAt: AT,
+      value: {
+        confirm: Array.from({ length: confirm }, (_, i) => ({
+          ...base(i), kind: "confirm", impact: ["a"], impactCheckedAt: AT, undo: "u", irreversible: false, confirmWord: "w",
+        })),
+        question: Array.from({ length: question }, (_, i) => ({
+          ...base(i + 5), kind: "question", options: [{ id: "y", label: "예", suggested: true }], freeText: false,
+        })),
+        malformed: 0,
+      },
+    },
+  });
+}
+
+expectedFailure("C35 pendingBadge counts pending records", () => {
+  assert.equal(pendingBadge(inbox(2, 1)), "3");
+  assert.equal(pendingBadge(inbox(0, 0)), null);
+  assert.equal(pendingBadge(undefined), null);
+  const unknown = approvalsRpc.output.parse({ inbox: { state: "unknown", source: "harness", checkedAt: AT, reason: "확인 안 됨", detail: "" } });
+  assert.equal(pendingBadge(unknown), "?");
+});
+
+expectedFailure("C36 agent link without navigation shows the id, with navigation opens it once", () => {
+  const closed = agentLink(undefined, ID);
+  assert.equal(closed.enabled, false);
+  assert.ok(closed.label.includes(ID), closed.label);
+  const opened: unknown[] = [];
+  const navigation = { openAgent: (input: unknown) => opened.push(input), openWorkspace: () => {} };
+  const link = agentLink(navigation as any, ID);
+  assert.equal(link.enabled, true);
+  assert.deepEqual(opened, [], "nothing opens before press");
+  if (link.enabled) link.press();
+  assert.deepEqual(opened, [{ agentId: ID }]);
+});
+
+expectedFailure("C37 refetch is 30 s while visible and active, off in background or hidden", () => {
+  assert.equal(refetchInterval({ appState: "active", visible: true }), 30_000);
+  assert.equal(refetchInterval({ appState: "background", visible: true }), false);
+  assert.equal(refetchInterval({ appState: "inactive", visible: true }), false);
+  assert.equal(refetchInterval({ appState: "active", visible: false }), false);
+});

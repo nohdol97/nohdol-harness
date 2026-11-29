@@ -1,8 +1,11 @@
+import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import type { Runner } from "../server/executor";
+import { NotImplementedError } from "../shared/not-implemented";
 
 export const HERE = dirname(fileURLToPath(import.meta.url));
 export const PLUGIN_DIR = dirname(HERE);
@@ -59,3 +62,23 @@ export function writeJson(path: string, value: unknown): Buffer {
 export const ago = (now: number, ms: number) => new Date(now - ms).toISOString();
 export const MIN = 60_000;
 export const DAY = 24 * 60 * MIN;
+
+/**
+ * The body of an expected-failure test (ADR 067 T0): resolves only when `fn` fails at an assertion or a
+ * stub's NotImplementedError, rethrows any other error, and fails once `fn` passes.
+ */
+export async function runExpectedFailure(name: string, fn: () => unknown | Promise<unknown>): Promise<void> {
+  try {
+    await fn();
+  } catch (e) {
+    if (e instanceof assert.AssertionError || e instanceof NotImplementedError) return;
+    throw e;
+  }
+  assert.fail(`${name}: now passes — remove marker`);
+}
+
+/** A test that must fail until its task lands; RELAY_T0_RUNXFAIL=1 registers it unmarked (like pytest --runxfail). */
+export function expectedFailure(name: string, fn: () => unknown | Promise<unknown>): void {
+  if (process.env.RELAY_T0_RUNXFAIL === "1") test(name, async () => { await fn(); });
+  else test(name, () => runExpectedFailure(name, fn));
+}

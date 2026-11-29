@@ -1,0 +1,122 @@
+import assert from "node:assert/strict";
+import { epicLabel } from "../server/epic-label";
+import { MAX_OUTPUT_BYTES, RUN_TIMEOUT_MS, TIMEOUT_MS, controlArgv, createExecutor, type ControlCommand } from "../server/executor";
+import { expectedFailure, fakeRunner } from "./helpers";
+
+// T7 control argv (spec R20, C23; 「시험 접점 (T0)」 고정 argv 표).
+
+const ID = "29a613f7-4c19-4290-8416-8f4a3c2801b4";
+const FROM = "0100b437-bb5e-4d6b-a7a9-28c16c796288";
+const TOOLS = { paseoCli: "paseo", harnessRoot: "/h" };
+const LABEL = epicLabel("o/r#43");
+const RUN: ControlCommand = {
+  kind: "paseo-run", provider: "claude", model: "claude-opus-5-5", mode: "plan", thinking: "medium",
+  cwd: "/h", handoffFrom: FROM, epic: "o/r#43", prompt: "이어서 하자 — #43 제목. 첫 행동: T4",
+};
+const SEND: ControlCommand = { kind: "paseo-send", agentId: ID, behavior: "steer", message: "승인; 계속 | 진행" };
+
+expectedFailure("C23 control argv matches the fixed forms", () => {
+  assert.deepEqual(controlArgv(RUN, TOOLS), {
+    command: "paseo",
+    args: [
+      "run", "--no-wait", "--json", "--provider", "claude/claude-opus-5-5", "--mode", "plan", "--thinking", "medium",
+      "--cwd", "/h", "--label", `handoff-from=${FROM}`, "--label", `relay-epic=${LABEL}`, "이어서 하자 — #43 제목. 첫 행동: T4",
+    ],
+  });
+  assert.deepEqual(controlArgv({ ...RUN, model: null, mode: null, thinking: null, handoffFrom: null }, TOOLS), {
+    command: "paseo",
+    args: ["run", "--no-wait", "--json", "--provider", "claude", "--cwd", "/h", "--label", `relay-epic=${LABEL}`, "이어서 하자 — #43 제목. 첫 행동: T4"],
+  });
+  assert.deepEqual(controlArgv(SEND, TOOLS), { command: "paseo", args: ["send", "--no-wait", "--behavior", "steer", ID, "승인; 계속 | 진행"] });
+  assert.deepEqual(controlArgv({ kind: "paseo-stop", agentId: ID }, TOOLS), { command: "paseo", args: ["stop", ID] });
+  assert.deepEqual(controlArgv({ kind: "paseo-detach", agentId: ID }, TOOLS), { command: "paseo", args: ["agent", "detach", ID] });
+  assert.equal(controlArgv({ kind: "paseo-stop", agentId: ID }, { ...TOOLS, paseoCli: "/opt/bin/paseo" }).command, "/opt/bin/paseo");
+});
+
+expectedFailure("C23 every send carries --no-wait", async () => {
+  for (const behavior of ["interrupt", "steer"] as const) {
+    assert.ok(controlArgv({ ...SEND, behavior }, TOOLS).args.includes("--no-wait"), behavior);
+  }
+  const { run, calls } = fakeRunner(() => "");
+  const exec = createExecutor(run);
+  for (const behavior of ["interrupt", "steer"] as const) {
+    assert.deepEqual(await exec({ ...SEND, behavior }, TOOLS), { ok: true, stdout: "" });
+  }
+  assert.equal(calls.length, 2);
+  for (const call of calls) assert.deepEqual(call.args.slice(0, 2), ["send", "--no-wait"]);
+});
+
+expectedFailure("C23 malformed values are refused without running", async () => {
+  const bad: [ControlCommand, typeof TOOLS][] = [
+    [{ kind: "paseo-stop", agentId: "../x" }, TOOLS],
+    [{ kind: "paseo-stop", agentId: ID.toUpperCase() }, TOOLS],
+    [{ kind: "paseo-detach", agentId: `${ID};rm` }, TOOLS],
+    [{ ...SEND, agentId: "--all" }, TOOLS],
+    [{ ...SEND, message: "-x" }, TOOLS],
+    [{ ...SEND, message: "" }, TOOLS],
+    [{ ...SEND, message: "a".repeat(8193) }, TOOLS],
+    [{ ...RUN, provider: "claude;rm" }, TOOLS],
+    [{ ...RUN, provider: "-x" }, TOOLS],
+    [{ ...RUN, model: "a b" }, TOOLS],
+    [{ ...RUN, model: "$(id)" }, TOOLS],
+    [{ ...RUN, mode: "plan|x" }, TOOLS],
+    [{ ...RUN, thinking: "--x" }, TOOLS],
+    [{ ...RUN, cwd: "relative" }, TOOLS],
+    [{ ...RUN, handoffFrom: "../x" }, TOOLS],
+    [{ ...RUN, epic: "o/r;x#43" }, TOOLS],
+    [{ ...RUN, epic: "o/r#0" }, TOOLS],
+    [{ ...RUN, prompt: "-x" }, TOOLS],
+    [{ ...RUN, prompt: "" }, TOOLS],
+    [{ ...RUN, prompt: "가".repeat(2731) }, TOOLS],
+    [{ kind: "paseo-stop", agentId: ID }, { ...TOOLS, paseoCli: "/bin/sh" }],
+  ];
+  assert.ok(controlArgv(SEND, TOOLS));
+  const { run, calls } = fakeRunner(() => "");
+  const exec = createExecutor(run);
+  for (const [cmd, tools] of bad) {
+    assert.deepEqual(await exec(cmd, tools), { ok: false, error: "rejected", exitCode: null, stdout: "" }, JSON.stringify(cmd).slice(0, 120));
+  }
+  assert.equal(calls.length, 0);
+  // Free text may hold shell characters: argv has no shell (C23 wording, R15).
+  assert.deepEqual(await exec(SEND, TOOLS), { ok: true, stdout: "" });
+  assert.equal(calls.length, 1);
+});
+
+expectedFailure("C23 control child env drops PASEO_AGENT_ID, run gets 30 s", async () => {
+  assert.ok(controlArgv(RUN, TOOLS));
+  process.env.PASEO_AGENT_ID = ID;
+  try {
+    const { run, calls } = fakeRunner((_c, args) => (args[0] === "run" ? { agentId: FROM, status: "running" } : ""));
+    const exec = createExecutor(run);
+    for (const cmd of [RUN, SEND, { kind: "paseo-stop", agentId: ID }, { kind: "paseo-detach", agentId: ID }] as ControlCommand[]) {
+      assert.equal((await exec(cmd, TOOLS)).ok, true, cmd.kind);
+    }
+    assert.equal(calls.length, 4);
+    for (const call of calls) {
+      assert.equal(call.options.shell, false);
+      assert.equal((call.options.env as NodeJS.ProcessEnv).PASEO_AGENT_ID, undefined);
+      assert.equal(call.options.maxBuffer, MAX_OUTPUT_BYTES);
+      assert.equal(call.options.timeout, call.args[0] === "run" ? 30_000 : 15_000, call.args[0]);
+    }
+    assert.equal(process.env.PASEO_AGENT_ID, ID);
+  } finally {
+    delete process.env.PASEO_AGENT_ID;
+  }
+  assert.equal(RUN_TIMEOUT_MS, 30_000);
+  assert.equal(TIMEOUT_MS, 15_000);
+});
+
+expectedFailure("C23 control timeout and oversize output fail", async () => {
+  assert.ok(controlArgv({ kind: "paseo-stop", agentId: ID }, TOOLS));
+  const cases = [
+    [{ fail: "timeout" as const }, "timeout"],
+    [{ fail: "maxbuffer" as const }, "too-large"],
+  ] as const;
+  for (const [reply, error] of cases) {
+    const exec = createExecutor(fakeRunner(() => reply).run);
+    assert.deepEqual(await exec(RUN, TOOLS), { ok: false, error, exitCode: null, stdout: "" }, error);
+    assert.deepEqual(await exec(SEND, TOOLS), { ok: false, error, exitCode: null, stdout: "" }, error);
+  }
+  const huge = createExecutor(async () => ({ stdout: "x".repeat(MAX_OUTPUT_BYTES + 1), stderr: "" }));
+  assert.deepEqual(await huge({ kind: "paseo-stop", agentId: ID }, TOOLS), { ok: false, error: "too-large", exitCode: null, stdout: "" });
+});
