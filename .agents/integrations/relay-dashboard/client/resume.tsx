@@ -1,0 +1,80 @@
+import { useRpc } from "@getpaseo/plugin/client";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { TextInput, View } from "react-native";
+import { resumePreviewRpc, resumeRpc, type ResumePreviewOutput } from "../shared/control-contracts";
+import { resumeBlockedText, resumeDrift, resumeModalView, resumeRequest } from "./logic/resume";
+import { controlResultView, requestErrorText } from "./logic/view";
+import { keys, useControl } from "./query";
+import { Body, Button, Lines, Muted, Row, Warn, type Colors } from "./ui";
+
+// 재개 모달 (spec R14, R23 ③): server preview, editable prompt, provider choice with the manual-only note.
+
+interface Props { host: string; repo: string; issue: number; colors: Colors; compact: boolean; onClose(): void }
+
+export function ResumePanel(props: Props) {
+  const { host, repo, issue, colors } = props;
+  const rpc = useRpc(resumePreviewRpc);
+  const preview = useQuery({ queryKey: keys.preview(host, repo, issue), queryFn: () => rpc({ repo, issue }), refetchInterval: false });
+  return (
+    <View style={{ gap: 8, padding: 10, borderRadius: 8, borderWidth: 1, borderColor: colors.accent }}>
+      <Body colors={colors}>새 세션 띄우기 — 프롬프트 미리 보기</Body>
+      {preview.isPending ? <Muted colors={colors}>미리 보기를 읽는 중…</Muted> : null}
+      {preview.isError ? <Warn colors={colors}>{requestErrorText(preview.error)}</Warn> : null}
+      {preview.data ? <ResumeForm {...props} preview={preview.data} reread={() => void preview.refetch()} /> : null}
+      <Button label="닫기" onPress={props.onClose} colors={colors} />
+    </View>
+  );
+}
+
+function ResumeForm({ host, repo, issue, colors, compact, preview, reread }: Props & { preview: ResumePreviewOutput; reread(): void }) {
+  const view = resumeModalView(preview);
+  const blocked = resumeBlockedText(preview);
+  const [provider, setProvider] = useState<string | null>(view.selected?.provider ?? null);
+  const [model, setModel] = useState(view.selected?.model ?? "");
+  // The text and the 「다음」 it was built from move together; a refetch never rewrites what the user edits (R14).
+  const [draft, setDraft] = useState({ prompt: preview.prompt, basedOnNext: preview.next });
+  const drift = resumeDrift(preview, draft.basedOnNext);
+  const [outcome, setOutcome] = useState<{ tone: "ok" | "warn" | "error"; lines: string[] } | null>(null);
+  const send = useControl(resumeRpc, host, preview.lastAgentId ?? "-");
+  const request = resumeRequest(preview, { repo, issue }, { provider, model, ...draft });
+  const submit = () => {
+    if (request) send.mutateAsync(request).then((r) => setOutcome(controlResultView("resume", r)), (e) => setOutcome({ tone: "error", lines: [requestErrorText(e)] }));
+  };
+  return (
+    <View style={{ gap: 8 }}>
+      {blocked ? <Warn colors={colors}>{blocked}</Warn> : null}
+      {drift ? <Warn colors={colors}>{drift}</Warn> : null}
+      {preview.lastAgentId ? <Muted colors={colors}>{`handoff-from=${preview.lastAgentId} 라벨이 붙습니다`}</Muted> : null}
+      <Muted colors={colors}>제공자</Muted>
+      <Row compact={compact}>
+        {view.providerChoices.map((p) => (
+          <Button key={p} label={p === view.selected?.provider ? `${p} (이전 세션과 같음)` : p} active={provider === p} onPress={() => setProvider(p)} colors={colors} />
+        ))}
+      </Row>
+      <TextInput
+        accessibilityLabel="모델"
+        value={model}
+        onChangeText={setModel}
+        placeholder="모델 (비우면 제공자 기본값)"
+        placeholderTextColor={colors.foregroundMuted}
+        style={{ minHeight: 44, padding: 8, borderRadius: 8, borderWidth: 1, borderColor: colors.border, color: colors.foreground, backgroundColor: colors.surface0 }}
+      />
+      <Muted colors={colors}>{view.note}</Muted>
+      <Muted colors={colors}>보낼 프롬프트 (편집 가능) — 기본값은 이어서 하자 — #번호 제목. 첫 행동: 최신 신뢰 진행 로그의 「다음」</Muted>
+      <TextInput
+        accessibilityLabel="보낼 프롬프트"
+        multiline
+        value={draft.prompt}
+        onChangeText={(text) => setDraft({ ...draft, prompt: text })}
+        style={{ minHeight: 96, padding: 8, borderRadius: 8, borderWidth: 1, borderColor: colors.border, color: colors.foreground, backgroundColor: colors.surface0 }}
+      />
+      <Row compact={compact}>
+        <Button label="기본 프롬프트로" onPress={() => setDraft({ prompt: preview.prompt, basedOnNext: preview.next })} colors={colors} />
+        <Button label="이슈 다시 읽기" onPress={reread} colors={colors} />
+        <Button label="Paseo에 새 세션 띄우기" active disabled={request === null || send.isPending} onPress={submit} colors={colors} />
+      </Row>
+      {outcome ? <Lines lines={outcome.lines} tone={outcome.tone} colors={colors} /> : null}
+    </View>
+  );
+}

@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
-import { PLUGIN_DIR, expectedFailure } from "./helpers";
+import { test } from "node:test";
+import { PLUGIN_DIR } from "./helpers";
 
 // T6 client bundle boundary (spec R1, C19).
 
@@ -41,7 +42,7 @@ function imports(source: string): { spec: string; typeOnly: boolean }[] {
   return out;
 }
 
-expectedFailure("C19 typecheck passes and covers index.client.tsx", () => {
+test("C19 typecheck passes and covers index.client.tsx", () => {
   assert.ok(existsSync(ENTRY), "index.client.tsx exists");
   const check = tsc("--noEmit");
   assert.equal(check.status, 0, check.stdout + check.stderr);
@@ -50,7 +51,7 @@ expectedFailure("C19 typecheck passes and covers index.client.tsx", () => {
   assert.ok(list.stdout.split("\n").some((l) => resolve(l.trim()) === ENTRY), "tsc file list includes index.client.tsx");
 });
 
-expectedFailure("C19 client imports stay in the allowlist and client/logic stays renderer-free", () => {
+test("C19 client imports stay in the allowlist and client/logic stays renderer-free", () => {
   assert.ok(existsSync(ENTRY), "index.client.tsx exists");
   const files = sources();
   assert.ok(files.some((f) => f.endsWith(".tsx") && f !== ENTRY), "client components exist");

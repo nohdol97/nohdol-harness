@@ -1,0 +1,199 @@
+import type { EpicOutput, unknownReasons } from "../../shared/contracts";
+import type { ControlResult, RejectReason, StepOutcome } from "../../shared/control-contracts";
+
+// Display decisions shared by the screen components (spec R4, R7, R8, R14–R18, R20a, R21; D25):
+// components render what these return and decide nothing themselves.
+
+export type UnknownReason = (typeof unknownReasons)[number];
+export type Sourced<T> =
+  | { state: "fresh" | "stale"; source: string; checkedAt: string; value: T }
+  | { state: "unknown"; source: string; checkedAt: string; reason: UnknownReason; detail: string };
+
+const SOURCE_LABEL: Record<string, string> = { github: "GitHub", paseo: "Paseo", harness: "하네스 기록", context: "컨텍스트" };
+
+/** An unknown value never shows a last value (R4); every label contains 「확인 안 됨」 except an untrusted author. */
+export function unknownLabel(reason: UnknownReason): string {
+  if (reason === "확인 안 됨" || reason === "신뢰 안 됨") return reason;
+  return `확인 안 됨 — ${reason}`;
+}
+
+export function ago(checkedAt: string, now: number): string {
+  const at = Date.parse(checkedAt);
+  if (Number.isNaN(at)) return "시각 확인 안 됨";
+  const minutes = Math.floor(Math.max(0, now - at) / 60_000);
+  if (minutes < 1) return "방금";
+  if (minutes < 60) return `${minutes}분 전`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 24 ? `${hours}시간 전` : `${Math.floor(hours / 24)}일 전`;
+}
+
+export type Shown<T> =
+  | { known: true; value: T; dim: boolean; caption: string }
+  | { known: false; text: string; caption: string };
+
+/** A sourced value as shown: stale values are dimmed (10 min, decided by the server), unknown ones replaced. */
+export function shown<T>(value: Sourced<T>, now: number): Shown<T> {
+  const caption = `${SOURCE_LABEL[value.source] ?? value.source} · ${ago(value.checkedAt, now)} 확인`;
+  if (value.state === "unknown") return { known: false, text: unknownLabel(value.reason), caption };
+  return { known: true, value: value.value, dim: value.state === "stale", caption };
+}
+
+/** `prs.unlinked` is a string inside a fresh value; the truncated case is an unknown, not a fact (T5 DW4). */
+export function unlinkedView(unlinked: "연결된 PR 없음" | "확인 안 됨 — 목록 잘림"): { text: string; unknown: boolean } {
+  return { text: unlinked, unknown: unlinked !== "연결된 PR 없음" };
+}
+
+type PrLinks = Extract<EpicOutput["prs"], { state: "fresh" | "stale" }>["value"]["links"];
+
+/** PRs whose title names the task, and PRs tied to the epic without naming any task. */
+export function prsByTask(links: PrLinks, taskId: string | null): PrLinks {
+  return taskId === null ? [] : links.filter((l) => l.taskIds.includes(taskId));
+}
+
+export function epicWidePrs(links: PrLinks): PrLinks {
+  return links.filter((l) => l.taskIds.length === 0);
+}
+
+/** Only GitHub https links open externally; anything else is shown as text. */
+export function githubUrl(url: string): string | null {
+  return /^https:\/\/github\.com\/[^\s]*$/.test(url) ? url : null;
+}
+
+export const ROTATE_AT_TOKENS = 100_000;
+
+const CONTEXT_REASON: Record<string, string> = {
+  "no-record": "확인 안 됨 — Paseo 레코드 없음",
+  "unsupported-provider": "확인 안 됨 — 이 제공자는 산출하지 않음",
+  "no-transcript": "확인 안 됨 — transcript 없음",
+  "no-usage": "확인 안 됨 — 사용량 기록 없음",
+};
+
+/** Context gauge (R7 ⑤, D14): live sessions against the 100k rotation line, ended ones as the last measurement. */
+export function contextView(
+  context: Sourced<{ tokens: number | null; reason: string | null }>,
+  alive: boolean,
+  now: number,
+): { label: string; text: string; ratio: number | null; dim: boolean; caption: string } {
+  const label = alive ? "컨텍스트 / 100k 교대선" : "마지막 측정값";
+  const s = shown(context, now);
+  if (!s.known) return { label, text: s.text, ratio: null, dim: false, caption: s.caption };
+  const { tokens, reason } = s.value;
+  if (tokens === null) return { label, text: (reason && CONTEXT_REASON[reason]) ?? "확인 안 됨", ratio: null, dim: s.dim, caption: s.caption };
+  return { label, text: `${Math.round(tokens / 1000)}k`, ratio: Math.min(1, tokens / ROTATE_AT_TOKENS), dim: s.dim, caption: s.caption };
+}
+
+export interface ChainControls {
+  /** The last session when it is alive: the one message, stop and pause act on. */
+  liveAgentId: string | null;
+  /** How the live session is named in the stop confirmation. */
+  liveLabel: string | null;
+  /** The last session, alive or not: the tab to open. */
+  lastAgentId: string | null;
+  message: boolean;
+  stopNow: boolean;
+  pauseAfterTask: boolean;
+  cancelPause: boolean;
+  hint: string;
+}
+
+/** The chain's last session (the tab to open, the marker's owner) and, when it is alive, the one controls act on. */
+export function controlTarget(epic: EpicOutput): { liveAgentId: string | null; lastAgentId: string | null } {
+  const last = epic.chain.state === "unknown" ? undefined : epic.chain.value.nodes.at(-1);
+  return { liveAgentId: last?.alive ? last.agentId : null, lastAgentId: last?.agentId ?? null };
+}
+
+/** Which controls open (R14–R17, R21, D28). `busy` = a change to this agent is in flight. */
+export function chainControls(epic: EpicOutput, busy: boolean): ChainControls {
+  const closed = { liveAgentId: null, liveLabel: null, lastAgentId: null, message: false, stopNow: false, pauseAfterTask: false, cancelPause: false };
+  if (epic.chain.state === "unknown") return { ...closed, hint: "Paseo 확인 안 됨 — 제어를 닫음" };
+  const last = epic.chain.value.nodes.at(-1) ?? null;
+  if (!last) return { ...closed, hint: "체인에 세션 없음 — 재개로 새 세션을 띄웁니다" };
+  const live = controlTarget(epic).liveAgentId;
+  const marker = epic.pause.state === "unknown" ? undefined : epic.pause.value;
+  const open = live !== null && !busy;
+  return {
+    liveAgentId: live,
+    liveLabel: live ? last.name || live : null,
+    lastAgentId: last.agentId,
+    message: open,
+    stopNow: open,
+    pauseAfterTask: open && marker === null,
+    cancelPause: !busy && marker?.reason === "after-task" && !marker.honored,
+    hint: busy
+      ? "이 세션에 보낸 변경을 처리하는 중"
+      : live
+        ? `→ ${last.name || live} (${last.status})`
+        : "실행 중인 세션 없음 — 재개로 새 세션을 띄웁니다",
+  };
+}
+
+/** The pause marker as a status line, or null when there is none. */
+export function pauseView(epic: EpicOutput): string | null {
+  if (epic.pause.state === "unknown") return `멈춤 표지 ${unknownLabel(epic.pause.reason)}`;
+  const m = epic.pause.value;
+  if (!m) return null;
+  if (m.reason === "stop") return m.honored ? "즉시 중지 반영됨 — 세션이 진행 로그를 남김" : "즉시 중지 요청됨 — 세션이 진행 로그를 남기기 전";
+  return m.honored ? "현재 태스크 뒤 멈춤 — 세션이 바통을 넘김" : "멈춤 예약됨 — 세션이 태스크 경계에서 읽습니다";
+}
+
+export type ControlAction =
+  | "resume" | "message" | "stop-now" | "pause-after-task" | "cancel-pause"
+  | "approve" | "reject" | "answer" | "recheck" | "close-record";
+
+const REJECTED: Record<RejectReason, string> = {
+  "invalid-input": "입력이 형식에 맞지 않음",
+  settings: "설정 필요",
+  "unsupported-os": "미지원 OS",
+  busy: "같은 세션에 진행 중인 변경이 있음 — 끝난 뒤 다시 시도",
+  "already-sent": "이 기록에는 이미 보냈음",
+  "record-missing": "기록이 없음 — 다시 읽기",
+  "fingerprint-changed": "기록이 바뀌었음 — 다시 읽은 뒤 확인",
+  "confirm-word": "대상 이름이 기록과 다름",
+  "impact-expired": "영향 범위 근거가 10분을 넘음 — 다시 확인 요청",
+  "owner-ended": "주인 세션 종료",
+  "owner-alive": "주인 세션이 살아 있어 기록을 닫을 수 없음",
+  "owner-unknown": "주인 세션 확인 안 됨",
+  "not-ended": "마지막 세션이 아직 살아 있음",
+  "before-log": "세션이 진행 로그를 남기기 전",
+  "has-successor": "이미 후속 세션이 있음",
+  "next-changed": "이슈의 「다음」이 바뀌었음 — 다시 읽기",
+  "provider-invalid": "제공자·모델 값이 목록에 없음",
+  "marker-exists": "이미 멈춤 표지가 있음",
+  "not-cancellable": "취소할 수 있는 예약이 아님",
+};
+
+const STEP: Record<StepOutcome["step"], string> = {
+  marker: "멈춤 표지 쓰기", stop: "paseo stop", send: "메시지 전송", run: "새 세션 띄우기", detach: "탭 분리", successors: "후속 세션 확인",
+};
+
+export const PAUSE_RECORDED = "예약 기록됨 — 세션이 태스크 경계에서 읽습니다";
+
+/** The stop confirmation opened for `locked`; it stays open only while that session is still the stoppable one (R16). */
+export function stopTargetOpen(locked: string | null, controls: ChainControls): boolean {
+  return locked !== null && controls.stopNow && controls.liveAgentId === locked;
+}
+
+/** A control's result as shown (R16 per-step with server warnings — C25 owns the marker warning, R17, R20a 「접수됨」, R21 unclear → re-read, keep input). */
+export function controlResultView(action: ControlAction, result: ControlResult): {
+  tone: "ok" | "warn" | "error";
+  lines: string[];
+  keepInput: boolean;
+} {
+  if (result.status === "rejected") return { tone: "error", lines: [`거절됨 — ${REJECTED[result.reason]}`], keepInput: true };
+  const steps = result.steps.map((s) => `${s.ok ? "성공" : "실패"} · ${STEP[s.step]}`);
+  const stepFailed = result.steps.some((s) => !s.ok);
+  const warnings = result.warnings;
+  if (result.status === "failed") {
+    return { tone: "error", lines: [...steps, ...warnings, result.detail, "결과가 불명확함 — 다시 읽은 뒤 확인"], keepInput: true };
+  }
+  const lines = [action === "pause-after-task" ? PAUSE_RECORDED : (result.delivery ?? "처리됨")];
+  if (result.notice) lines.push(result.notice);
+  if (result.newAgentId) lines.push(`새 세션 ${result.newAgentId}`);
+  return { tone: warnings.length || stepFailed ? "warn" : "ok", lines: [...lines, ...steps, ...warnings], keepInput: false };
+}
+
+/** A request that threw (transport, missing handler, contract mismatch): unclear, so re-read and keep input (R21). */
+export function requestErrorText(error: unknown): string {
+  const detail = error instanceof Error ? error.message.slice(0, 200) : "";
+  return `요청 결과 확인 안 됨 — 다시 읽은 뒤 확인${detail ? ` (${detail})` : ""}`;
+}

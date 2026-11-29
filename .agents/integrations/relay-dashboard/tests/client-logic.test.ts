@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { test } from "node:test";
 import { agentLink } from "../client/logic/agent-link";
 import { canSendMessage, newMessageDraft } from "../client/logic/message";
 import { refetchInterval } from "../client/logic/refetch";
@@ -8,7 +9,7 @@ import { pendingBadge, registerRelayClient } from "../client/logic/register";
 import { resumeModalView } from "../client/logic/resume";
 import { approvalsRpc, type ApprovalsOutput } from "../shared/contracts";
 import { resumePreviewRpc } from "../shared/control-contracts";
-import { PLUGIN_DIR, expectedFailure } from "./helpers";
+import { PLUGIN_DIR } from "./helpers";
 
 // T6 screen logic (spec R2, R4, R14, R15, R18, R23; C20, C22, C35–C37). Pure modules, no renderer (D25).
 
@@ -30,7 +31,7 @@ function clientSources(): string[] {
   return files;
 }
 
-expectedFailure("C20 send stays closed until interrupt/steer is chosen", () => {
+test("C20 send stays closed until interrupt/steer is chosen", () => {
   const draft = newMessageDraft();
   assert.deepEqual(draft, { behavior: null, text: "" });
   assert.equal(canSendMessage({ ...draft, text: "안녕" }), false);
@@ -43,7 +44,7 @@ expectedFailure("C20 send stays closed until interrupt/steer is chosen", () => {
   assert.equal(canSendMessage({ behavior: "steer", text: "-x" }), false);
 });
 
-expectedFailure("C20 no client string promises delivery after the turn", () => {
+test("C20 no client string promises delivery after the turn", () => {
   const files = clientSources();
   assert.ok(files.some((f) => f.endsWith(".tsx") && !f.endsWith("index.client.tsx")), "client components exist");
   for (const f of files) assert.equal(readFileSync(f, "utf8").includes("현재 턴이 끝나면 전달됩니다"), false, f);
@@ -55,7 +56,7 @@ const preview = (defaults: unknown) => resumePreviewRpc.output.parse({
   providers: [{ provider: "claude", hasModes: true }, { provider: "pi", hasModes: false }, { provider: "codex", hasModes: true }],
 });
 
-expectedFailure("C22 resume modal offers providers, notes manual-only, defaults to last session", () => {
+test("C22 resume modal offers providers, notes manual-only, defaults to last session", () => {
   const view = resumeModalView(preview({ provider: "pi", model: "pi-large", mode: null, thinking: "high" }));
   assert.deepEqual(view.providerChoices, ["claude", "pi", "codex"]);
   assert.deepEqual(view.selected, { provider: "pi", model: "pi-large" });
@@ -63,7 +64,7 @@ expectedFailure("C22 resume modal offers providers, notes manual-only, defaults 
   assert.equal(resumeModalView(preview(null)).selected, null);
 });
 
-expectedFailure("C35 registerRelayClient registers one screen, sidebar item and command item", async () => {
+test("C35 registerRelayClient registers one screen, sidebar item and command item", async () => {
   const added: Record<string, any[]> = { screen: [], sidebar: [], command: [] };
   const cleaned: string[] = [];
   const client = {
@@ -114,7 +115,7 @@ function inbox(confirm: number, question: number): ApprovalsOutput {
   });
 }
 
-expectedFailure("C35 pendingBadge counts pending records", () => {
+test("C35 pendingBadge counts pending records", () => {
   assert.equal(pendingBadge(inbox(2, 1)), "3");
   assert.equal(pendingBadge(inbox(0, 0)), null);
   assert.equal(pendingBadge(undefined), null);
@@ -122,7 +123,7 @@ expectedFailure("C35 pendingBadge counts pending records", () => {
   assert.equal(pendingBadge(unknown), "?");
 });
 
-expectedFailure("C36 agent link without navigation shows the id, with navigation opens it once", () => {
+test("C36 agent link without navigation shows the id, with navigation opens it once", () => {
   const closed = agentLink(undefined, ID);
   assert.equal(closed.enabled, false);
   assert.ok(closed.label.includes(ID), closed.label);
@@ -135,7 +136,7 @@ expectedFailure("C36 agent link without navigation shows the id, with navigation
   assert.deepEqual(opened, [{ agentId: ID }]);
 });
 
-expectedFailure("C37 refetch is 30 s while visible and active, off in background or hidden", () => {
+test("C37 refetch is 30 s while visible and active, off in background or hidden", () => {
   assert.equal(refetchInterval({ appState: "active", visible: true }), 30_000);
   assert.equal(refetchInterval({ appState: "background", visible: true }), false);
   assert.equal(refetchInterval({ appState: "inactive", visible: true }), false);

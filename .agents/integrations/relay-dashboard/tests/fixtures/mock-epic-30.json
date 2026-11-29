@@ -1,0 +1,258 @@
+{
+  "_source": {
+    "command": "Claude Design 목업 EpicDetail #30 (R23 수정)",
+    "measuredAt": "2026-11-29",
+    "note": "Hand-written from _workspace/relay-dashboard/design/EpicDetail.dc.html variant 'ended' (untracked). R23 ② fixes: all six tasks T1–T6; S2 end reason, card/epic state and the latest log's 「막힘」 all say 현재 태스크 뒤 멈춤 (mockup had 사용자 중지 / 사용자 요청으로 멈춤); latest 「다음」 = first open task T4. Agent ids, repo and author are placeholders; Codex context is unsupported-provider per spec non-goals (mockup showed 95k/61k)."
+  },
+  "data": {
+    "overview": {
+      "repos": {
+        "state": "fresh",
+        "source": "github",
+        "checkedAt": "2026-11-28T09:44:00.000Z",
+        "value": [
+          {
+            "repo": "example/tools",
+            "read": {
+              "state": "stale",
+              "source": "github",
+              "checkedAt": "2026-11-28T09:44:00.000Z",
+              "value": 1
+            }
+          }
+        ]
+      },
+      "cards": [
+        {
+          "repo": "example/tools",
+          "number": 30,
+          "title": "CLI 플래그 정리",
+          "url": "https://github.com/example/tools/issues/30",
+          "issueState": "OPEN",
+          "closedAt": null,
+          "updatedAt": "2026-11-28T09:40:00.000Z",
+          "done": 3,
+          "total": 6,
+          "latestNext": "T4 --json 출력 스키마 고정",
+          "freshness": {
+            "state": "stale",
+            "source": "github",
+            "checkedAt": "2026-11-28T09:44:00.000Z"
+          },
+          "state": {
+            "state": "fresh",
+            "source": "paseo",
+            "checkedAt": "2026-11-28T10:09:48.000Z",
+            "value": "종료 · 현재 태스크 뒤 멈춤"
+          },
+          "session": {
+            "state": "fresh",
+            "source": "paseo",
+            "checkedAt": "2026-11-28T10:09:48.000Z",
+            "value": {
+              "agentId": "8b5d0c4e-7a2f-4c19-b6e8-3d9f1a2b7c62",
+              "provider": "codex",
+              "model": "gpt-5-codex",
+              "status": "closed",
+              "alive": false,
+              "context": {
+                "state": "fresh",
+                "source": "context",
+                "checkedAt": "2026-11-28T10:09:48.000Z",
+                "value": {
+                  "tokens": null,
+                  "reason": "unsupported-provider"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "epic": {
+      "repo": "example/tools",
+      "number": 30,
+      "epic": {
+        "state": "stale",
+        "source": "github",
+        "checkedAt": "2026-11-28T09:44:00.000Z",
+        "value": {
+          "title": "CLI 플래그 정리",
+          "url": "https://github.com/example/tools/issues/30",
+          "issueState": "OPEN",
+          "closedAt": null,
+          "done": 3,
+          "total": 6,
+          "tasks": [
+            {
+              "ordinal": 1,
+              "id": "T1",
+              "title": "플래그 이름 규칙 문서화",
+              "done": true
+            },
+            {
+              "ordinal": 2,
+              "id": "T2",
+              "title": "중복 플래그 별칭 통합",
+              "done": true
+            },
+            {
+              "ordinal": 3,
+              "id": "T3",
+              "title": "deprecated 플래그 경고 출력",
+              "done": true
+            },
+            {
+              "ordinal": 4,
+              "id": "T4",
+              "title": "--json 출력 스키마 고정",
+              "done": false
+            },
+            {
+              "ordinal": 5,
+              "id": "T5",
+              "title": "셸 자동완성 스크립트 갱신",
+              "done": false
+            },
+            {
+              "ordinal": 6,
+              "id": "T6",
+              "title": "구 플래그 제거",
+              "done": false
+            }
+          ],
+          "taskOutOfFormat": [],
+          "logs": [
+            {
+              "date": "2026-11-28",
+              "createdAt": "2026-11-28T09:40:00.000Z",
+              "author": "example-owner",
+              "done": "T3 deprecated 플래그 경고 출력 (PR #307 머지)",
+              "next": "T4 --json 출력 스키마 고정",
+              "blocked": "없음 — 「현재 태스크 뒤 멈춤」 요청으로 종료",
+              "extra": null
+            },
+            {
+              "date": "2026-11-28",
+              "createdAt": "2026-11-28T06:02:00.000Z",
+              "author": "example-owner",
+              "done": "T1, T2 (PR #301, #304 머지)",
+              "next": "T3 deprecated 플래그 경고 출력",
+              "blocked": "없음",
+              "extra": null
+            }
+          ],
+          "untrusted": [],
+          "outOfFormat": [],
+          "latestNext": "T4 --json 출력 스키마 고정"
+        }
+      },
+      "prs": {
+        "state": "stale",
+        "source": "github",
+        "checkedAt": "2026-11-28T09:44:00.000Z",
+        "value": {
+          "links": [
+            {
+              "number": 301,
+              "title": "T1 플래그 이름 규칙 문서화",
+              "url": "https://github.com/example/tools/pull/301",
+              "state": "MERGED",
+              "taskIds": [
+                "T1"
+              ]
+            },
+            {
+              "number": 304,
+              "title": "T2 중복 플래그 별칭 통합",
+              "url": "https://github.com/example/tools/pull/304",
+              "state": "MERGED",
+              "taskIds": [
+                "T2"
+              ]
+            },
+            {
+              "number": 307,
+              "title": "T3 deprecated 플래그 경고 출력",
+              "url": "https://github.com/example/tools/pull/307",
+              "state": "MERGED",
+              "taskIds": [
+                "T3"
+              ]
+            }
+          ],
+          "unlinked": "연결된 PR 없음"
+        }
+      },
+      "chain": {
+        "state": "fresh",
+        "source": "paseo",
+        "checkedAt": "2026-11-28T10:09:48.000Z",
+        "value": {
+          "nodes": [
+            {
+              "agentId": "4f0e3c2a-1b7d-4e5a-9c3b-0a1d2e3f4a51",
+              "name": "이어서 하자 — #30 CLI 플래그 정리",
+              "provider": "codex",
+              "model": "gpt-5-codex",
+              "status": "closed",
+              "alive": false,
+              "createdAt": "2026-11-28T04:10:00.000Z",
+              "endedAt": "2026-11-28T06:02:00.000Z",
+              "predecessorId": null,
+              "successorId": "8b5d0c4e-7a2f-4c19-b6e8-3d9f1a2b7c62",
+              "reason": "후속 세션으로 교대",
+              "context": {
+                "state": "fresh",
+                "source": "context",
+                "checkedAt": "2026-11-28T10:09:48.000Z",
+                "value": {
+                  "tokens": null,
+                  "reason": "unsupported-provider"
+                }
+              }
+            },
+            {
+              "agentId": "8b5d0c4e-7a2f-4c19-b6e8-3d9f1a2b7c62",
+              "name": "이어서 하자 — #30 CLI 플래그 정리. 첫 행동: T3",
+              "provider": "codex",
+              "model": "gpt-5-codex",
+              "status": "closed",
+              "alive": false,
+              "createdAt": "2026-11-28T06:03:00.000Z",
+              "endedAt": "2026-11-28T09:40:00.000Z",
+              "predecessorId": "4f0e3c2a-1b7d-4e5a-9c3b-0a1d2e3f4a51",
+              "successorId": null,
+              "reason": "현재 태스크 뒤 멈춤",
+              "context": {
+                "state": "fresh",
+                "source": "context",
+                "checkedAt": "2026-11-28T10:09:48.000Z",
+                "value": {
+                  "tokens": null,
+                  "reason": "unsupported-provider"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "state": {
+        "state": "fresh",
+        "source": "paseo",
+        "checkedAt": "2026-11-28T10:09:48.000Z",
+        "value": "종료 · 현재 태스크 뒤 멈춤"
+      },
+      "pause": {
+        "state": "fresh",
+        "source": "harness",
+        "checkedAt": "2026-11-28T10:09:48.000Z",
+        "value": {
+          "reason": "after-task",
+          "requestedAt": "2026-11-28T08:55:00.000Z",
+          "honored": true
+        }
+      }
+    }
+  }
+}

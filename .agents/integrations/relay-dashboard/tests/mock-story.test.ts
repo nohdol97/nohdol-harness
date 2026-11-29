@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { test } from "node:test";
 import { epicRpc, overviewRpc } from "../shared/contracts";
-import { HERE, expectedFailure } from "./helpers";
+import { HERE } from "./helpers";
 
 // Mockup #30 as corrected by R23 (C21, D27): one consistent after-task story in contract shape.
 
 const FIXTURE = join(HERE, "fixtures", "mock-epic-30.json");
 const AFTER_TASK = "현재 태스크 뒤 멈춤";
 
-expectedFailure("C21 mock epic #30 tells one after-task story", () => {
+test("C21 mock epic #30 tells one after-task story", () => {
   assert.ok(existsSync(FIXTURE), "tests/fixtures/mock-epic-30.json exists");
   const file = JSON.parse(readFileSync(FIXTURE, "utf8"));
   assert.ok(file._source, "_source");
