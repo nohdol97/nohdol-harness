@@ -4,6 +4,7 @@
 Every case runs a copy of the helper inside a temporary harness root, with cwd set to a
 different directory, so writes must land under <temp root>/_workspace/relay/ only.
 """
+import datetime
 import hashlib
 import json
 import os
@@ -171,6 +172,11 @@ class RelayPending(unittest.TestCase):
                                                          for i in range(7)]),
             "non-bool irreversible": confirm_record(irreversible="no"),
             "naive impactCheckedAt": confirm_record(impactCheckedAt="2026-11-29T10:00:00"),
+            # Forms Python's fromisoformat takes but the dashboard reader does not (T8b correctness F2).
+            "impactCheckedAt offset without colon": confirm_record(impactCheckedAt="2026-11-29T06:16:19+0000"),
+            "impactCheckedAt with a space separator": confirm_record(impactCheckedAt="2026-11-29 06:16:19+00:00"),
+            "impactCheckedAt in compact form": confirm_record(impactCheckedAt="20261129T061619+0000"),
+            "impactCheckedAt with non-ASCII digits": confirm_record(impactCheckedAt="２026-11-29T06:16:19+00:00"),
             "helper-owned field supplied": confirm_record(id="0123456789ab"),
             "unknown kind": confirm_record(kind="notice"),
             "task with two suffix letters": confirm_record(task="T8ab"),
@@ -181,6 +187,21 @@ class RelayPending(unittest.TestCase):
         for name, rec in cases.items():
             with self.subTest(name):
                 self.assert_rejected(rec)
+
+    def test_rejects_impact_time_more_than_60_s_in_the_future(self):
+        # A local time labelled UTC on a +09:00 machine reads 9 h ahead; the dashboard would keep approval open.
+        ahead = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=9)
+        self.assert_rejected(confirm_record(impactCheckedAt=ahead.isoformat(timespec="seconds")))
+        # Just past the bound: 90 s ahead leaves room for the time the subprocess takes to start.
+        just_past = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=90)
+        self.assert_rejected(confirm_record(impactCheckedAt=just_past.isoformat(timespec="seconds")))
+
+    def test_accepts_impact_time_within_clock_skew_and_the_reader_forms(self):
+        now = datetime.datetime.now(datetime.timezone.utc)
+        for value in ((now + datetime.timedelta(seconds=30)).isoformat(timespec="seconds"),
+                      "2026-11-29T06:16:19Z", "2026-11-29T06:16:19.123+09:00", "2026-11-29T06:16+09:00"):
+            with self.subTest(value):
+                self.add(confirm_record(impactCheckedAt=value))
 
     # C3
     def test_missing_or_malformed_agent_id_exits_69_and_creates_nothing(self):

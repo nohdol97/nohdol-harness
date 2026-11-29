@@ -1,6 +1,6 @@
 # 스펙: 이어달리기 관제 대시보드 (Paseo 연계)
 
-- 날짜: 2026-11-29 / 상태: 초안
+- 날짜: 2026-11-29 / 상태: 구현됨
 - 관련: 에픽 [#43](https://github.com/nohdol97/nohdol-harness/issues/43) (이 스펙이 T1), 선행 [2026-10-15-paseo-paperclip-panel](2026-10-15-paseo-paperclip-panel.md)·[2026-10-15-paseo-paperclip-actions](2026-10-15-paseo-paperclip-actions.md)(폐기, 보안 자세만 재사용), [ADR 064](../adr/064-session-merge-and-continuous-run.md)(이어 달리기), [ADR 066](../adr/066-retire-paperclip-integration.md)(패널 폐기)
 
 ## 배경
@@ -41,7 +41,7 @@ Claude Design 목업(홈·에픽 상세 4상태·승인 대기함·체인 시각
 
 - R1: Paseo 0.18.1 클라이언트·서버 플러그인으로 `.agents/integrations/relay-dashboard/`에 둔다. 매니페스트 `requirements.paseo`는 상한 없이 `>=0.18.1`이다. 호환성은 R27 6단계의 등록 확인이 판정한다(결정 D22). `@getpaseo/plugin` 0.18.1을 고정하고 `npm test`(`tsx --test tests/*.test.ts`)와 `npm run typecheck`(`tsc --noEmit`)를 제공한다. 클라이언트는 React Native 기본 요소만 쓰고 `layout.compact`에서 좁은 화면 배치를 한다.
 - R2: 진입점은 화면 1개(`addScreen` — 내부 탭: 전체 현황·에픽 상세·승인 대기함), 사이드바 항목 1개(대기 건수 배지 포함), 명령 센터 항목 1개다.
-- R3: 플러그인 설정은 `harnessRoot`(하네스 루트 절대 경로), `repositories`(`owner/name` 목록, 최대 20개), `trustedLogins`(저장소별 신뢰 GitHub 로그인 목록, 비면 `gh repo view <repo> --json owner`의 소유자 1명), `paseoCli`(기본 `paseo`)뿐이다. `harnessRoot`가 비었고 플러그인 자기 위치에서 세 단계 위 디렉터리가 아래 검증을 통과하면 그 값을 기본값으로 쓴다(제자리 설치이고 모듈 위치를 알 수 있을 때만 — U7. Paseo 0.18.1 안에서는 위치를 알 수 없어 기본값이 없다 — D45). 서버가 검증한다 — `harnessRoot`에는 `AGENTS.md`와 `.agents/hooks/session-handoff.py`가 있어야 하고, `paseoCli`는 `paseo`이거나 파일 이름이 `paseo`인 절대 경로여야 한다. 설정이 비었거나 틀리면 해당 영역을 「확인 안 됨 — 설정 필요」로 표시한다.
+- R3: 플러그인 설정은 `harnessRoot`(하네스 루트 절대 경로), `repositories`(`owner/name` 목록, 최대 20개), `trustedLogins`(저장소별 신뢰 GitHub 로그인 목록, 비면 `gh repo view <repo> --json owner`의 소유자 1명), `paseoCli`(기본 `paseo`)뿐이다. `harnessRoot`에는 기본값이 없다 — 비어 있으면 언제나 「harnessRoot 설정 필요」다(D45. 값은 `setup.py`가 출력한다 — D48). 서버가 검증한다 — `harnessRoot`에는 `AGENTS.md`와 `.agents/hooks/session-handoff.py`가 있어야 하고, `paseoCli`는 `paseo`이거나 파일 이름이 `paseo`인 절대 경로여야 한다. 설정이 비었거나 틀리면 해당 영역을 「확인 안 됨 — 설정 필요」로 표시한다.
 
 **원본과 신선도**
 
@@ -61,12 +61,12 @@ Claude Design 목업(홈·에픽 상세 4상태·승인 대기함·체인 시각
 
 **하네스 쪽 신호 (T2~T4)**
 
-- R10 (멈춤 신호): 멈춤 표지는 `_workspace/relay/pause/<agentId>.json`(`{"version":1,"agentId","reason":"after-task"|"stop","requestedAt","honoredAt"?}`)이다. 하네스 루트는 스크립트 자기 위치에서 구하고 cwd·환경 변수로 바꿀 수 없다. `PASEO_AGENT_ID`는 Paseo id 형식(실측 `ls` id와 같은 16진·하이픈 UUID)인지 검사한 뒤에만 경로에 넣는다. `paused`·`spawn`에서 값이 있는데 형식이 틀리면 `pause unreadable`·77이다(멈춤 쪽으로 실패 — 69는 값이 없을 때만). 시험은 스크립트를 임시 루트에 복사해 그 안의 `_workspace/relay/`만 쓰고, 기존 fixture id는 UUID 형태로 바꾼다.
+- R10 (멈춤 신호): 멈춤 표지는 `_workspace/relay/pause/<agentId>.json`(`{"version":1,"agentId","reason":"after-task"|"stop","requestedAt","honoredAt"?}`)이다. 하네스 루트는 스크립트 자기 위치에서 구하고 cwd·환경 변수로 바꿀 수 없다. `PASEO_AGENT_ID`는 Paseo id 형식(실측 `ls` id와 같은 16진·하이픈 UUID)인지 검사한 뒤에만 경로에 넣는다. `paused`·`spawn`에서 값이 있는데 형식이 틀리면 `pause unreadable`·77이다(멈춤 쪽으로 실패 — 69는 값이 없을 때만). 시험은 스크립트를 임시 루트에 복사해 그 안의 `_workspace/relay/`만 쓰고, 기존 fixture id는 UUID 형태로 바꾼다. 대시보드 서버는 표지를 심볼릭 링크를 따라가지 않고 막히지 않게 열며(`O_NOFOLLOW|O_NONBLOCK`), 16 KiB 이하 일반 파일만 읽는다 — 심볼릭 링크·FIFO·16 KiB 초과 표지는 `확인 안 됨`(멈춤 판정 불가)이다(`server/sources.ts` `readPause`).
   - `session-handoff.py paused`: 표지 파일과 그 디렉터리가 없으면(`ENOENT`) `none`을 출력하고 0으로 끝난다. 표지가 정상이면 `pause <reason>`을 출력하고 0으로 끝난다. 그 밖의 모든 경우 — 파일·디렉터리 권한 오류, JSON 해석 실패, 모르는 `version`·`reason`, 다른 `agentId`, 예외 — 는 `pause unreadable`을 출력하고 0으로 끝난다. Paseo 세션이 아니면 69다. `paused --honor`는 표지가 있을 때 `honoredAt`을 기록한다.
   - `spawn`: 판정 순서는 64(사용법) → 69(Paseo 아님) → 77(멈춤) → 73(이미 후속 있음)이다. `paused`가 `none`이 아닌 모든 경우 `paseo`를 한 번도 부르지 않고 77로 끝난다.
   - orchestrate: 태스크 경계마다, 그리고 「Wait and watch」(`orchestrate/references/inflight-survey.md`)의 매 확인마다 `paused`를 실행한다. 0 + `none`이면 계속한다. 69이면 계속한다(대시보드가 멈출 수 없는 세션이다). 그 밖의 모든 결과 — `pause …` 출력, 다른 종료 코드, 해석할 수 없는 출력, 명령 실행 실패 — 는 사용자 중지와 똑같이 체인을 끝낸다. 끝낼 때는 진행 로그를 먼저 남기고, 표지가 있으면 그 뒤에 `paused --honor`를 실행한다(`honoredAt` = 「바통을 넘겼다」). 대시보드의 즉시 중지 문구를 받았을 때도 같은 순서를 따른다. `spawn` 종료 코드 문장에 77을 이름으로 적는다.
   - 표지는 체인 종료 사유의 증거로 남긴다.
-- R11 (대기 기록): 에이전트(Paseo 메인 스레드만)가 사용자 확인·질문으로 멈출 때 `python3 .agents/hooks/relay-pending.py add`로 `_workspace/relay/pending/<agentId>/<recordId>.json`을 원자적으로(임시 파일 + 이름 바꾸기) 쓴다. 스키마는 설계 개요 표를 따른다.
+- R11 (대기 기록): 에이전트(Paseo 메인 스레드만)가 사용자 확인·질문으로 멈출 때 `python3 .agents/hooks/relay-pending.py add`로 `_workspace/relay/pending/<agentId>/<recordId>.json`을 원자적으로(임시 파일 + 이름 바꾸기) 쓴다. 스키마는 설계 개요 표를 따른다. `impactCheckedAt`은 대시보드가 읽는 형식(`YYYY-MM-DDTHH:MM[:SS[.소수]]` 뒤에 `Z` 또는 `±HH:MM`, ASCII 숫자)이어야 하고 지금보다 60초 넘게 미래이면 안 되며, 어기면 도우미가 65로 거부한다(로컬 시각에 `Z`를 붙이는 실수를 쓸 때 막는다 — R19).
   - 도우미는 크기 상한을 넘거나, `.agents/githooks/secret-gate.py`의 `PATTERNS`에 걸리거나, `<private>` 태그를 담은 기록을 거부한다. `PASEO_AGENT_ID`가 없거나 형식이 틀리면 기록하지 않고 69로 끝난다.
   - `update <recordId>`는 같은 id로 내용을 바꾼다(지문이 바뀐다). 「다시 확인 요청」을 받은 에이전트가 쓴다.
   - `check <recordId> <fingerprint>`는 호출한 세션 자신의 디렉터리(`pending/<자기 PASEO_AGENT_ID>/`)에서만 찾고, 기록이 있고 지문이 같을 때만 0이다.
@@ -83,11 +83,11 @@ Claude Design 목업(홈·에픽 상세 4상태·승인 대기함·체인 시각
   - 서버는 보내기 직전에 이슈를 다시 읽어 「다음」이 미리 보기 때와 다르면 거절하고 다시 읽기를 안내한다. 마지막 세션에 이미 `handoff-from` 후속이 있으면 거절한다. `-`로 시작하는 프롬프트와 8 KiB를 넘는 프롬프트는 거절한다. 클라이언트는 프롬프트 글과 그 글을 만든 미리 보기의 「다음」을 함께 보관해 그 「다음」을 `expectedNext`로 보낸다. 다시 읽은 미리 보기의 「다음」이 그 값과 다르면 보내기를 닫고 「이슈의 「다음」이 바뀌었음」을 표시하며, 사용자가 「기본 프롬프트로」 다시 채우면 연다(글과 비교 값이 서로 다른 미리 보기에서 오면 서버의 「다음」 대조가 낡은 글을 통과시킨다).
   - 실행은 `paseo run --no-wait --json --provider <p>/<model> [--mode] [--thinking] --cwd <harnessRoot> [--label handoff-from=<마지막 세션>] --label relay-epic=<값> <프롬프트>`이다. 프롬프트는 위치 인자다(`run`에는 `--prompt-file`이 없다). 성공하면 `spawn`처럼 `paseo agent detach <새 id>`를 실행한다.
 - R15 (메시지): 사용자가 `interrupt`(현재 턴 중단 후 전달)와 `steer`(현재 턴에 끼워 넣기) 중 하나를 직접 고른다. 기본 선택은 없고, 고르기 전에는 보내기를 닫는다. 「현재 턴이 끝나면 전달됩니다」 문구는 쓰지 않는다. 메시지는 8 KiB 이하이며 `paseo send --no-wait --behavior <선택> <id> <메시지>`로 위치 인자로 보낸다.
-- R16 (즉시 중지): 확인 대화 상자 1회 후 세 단계를 모두 시도한다 — ① `reason:"stop"` 멈춤 표지 쓰기 ② `paseo stop <id>`(Paseo가 `running`으로 볼 때만 효과가 있다) ③ 고정 중지 문구를 `paseo send --no-wait --behavior interrupt`로 전송. 한 단계가 실패해도 다음 단계는 실행하고, 단계별 성공·실패를 따로 보여 준다. 이유: 비상 중지가 파일 쓰기 하나에 막히면 안 된다. 표지 쓰기가 실패하면 「후속 세션 차단이 보장되지 않음」을 경고한다.
+- R16 (즉시 중지): 확인 대화 상자 1회 후 세 단계를 모두 시도한다 — ① `reason:"stop"` 멈춤 표지 쓰기 ② `paseo stop <id>`(Paseo가 `running`으로 볼 때만 효과가 있다) ③ 고정 중지 문구를 `paseo send --no-wait --behavior interrupt`로 전송. 한 단계가 실패해도 다음 단계는 실행하고, 단계별 성공·실패를 따로 보여 준다. 이유: 비상 중지가 파일 쓰기 하나에 막히면 안 된다 — 표지는 막히지 않게(`O_NONBLOCK`) 열어 표지 경로에 FIFO가 있어도 쓰기 단계가 곧바로 실패한다(T8b). 표지 쓰기가 실패하면 「후속 세션 차단이 보장되지 않음」을 경고한다.
 - R17 (멈춤 예약): `reason:"after-task"` 표지를 쓰고 메시지는 보내지 않는다. 화면 문구는 「예약 기록됨 — 세션이 태스크 경계에서 읽습니다」다. 쓴 직후 `paseo ls --label handoff-from=<대상>`을 읽어 후속이 이미 있으면 「예약이 후속 세션 <id>에는 적용되지 않음 — 그 세션에 다시 예약하세요」를 표시한다(후속에 자동으로 옮기지 않는다). 예약 취소는 표지가 `after-task`이고 `honoredAt`이 없을 때만 표지를 지운다.
 - R18 (탭 열기): 클라이언트 `navigation.openAgent({agentId})`만 쓴다. 호스트가 `navigation`을 제공하지 않으면 에이전트 id를 보여 주고 버튼을 닫는다.
 - R19 (승인·거절·답변): 항목마다 따로 한다.
-  - 승인은 「영향 범위와 되돌리는 방법을 확인했습니다」 체크와 기록의 `confirmWord` 정확 입력이 모두 있어야 열린다. `impactCheckedAt`이 10분을 넘었으면 승인을 닫고 「다시 확인 요청」만 연다.
+  - 승인은 「영향 범위와 되돌리는 방법을 확인했습니다」 체크와 기록의 `confirmWord` 정확 입력이 모두 있어야 열린다. `impactCheckedAt`이 10분을 넘었거나, 지금보다 60초 넘게 미래이거나(시계 오차는 60초까지 허용), 읽을 수 없으면 만료로 보고 승인을 닫으며 「다시 확인 요청」만 연다. 서버도 같은 판정(`shared/impact.ts` `impactAge`)으로 `impact-expired`를 내고 보내지 않는다. 미래 시각이면 화면은 시각을 「미래 시각」으로 표시하고(60초 넘게 앞선 모든 시각 표시에 공통) 「영향 범위 측정 시각이 미래입니다 — 만료로 처리해 승인을 닫습니다. 에이전트에게 다시 확인시키세요.」를 경고한다.
   - 클라이언트는 사용자가 읽은 기록의 지문을 그 카드의 체크·입력과 함께 보관해 그 지문으로 보낸다. 다시 읽은 기록의 지문이 다르면(`update`) 체크·입력을 지우고 승인·답변은 새 기록 기준으로 처음부터 다시 받는다 — 바뀐 내용을 읽지 않은 동의가 새 지문으로 가지 않게 한다.
   - 서버는 전송 직전에 기록을 다시 읽어 지문과 입력어를 검증하고, 다르면 거절한다. 같은 (기록 id, 지문)으로 이미 보냈으면 거절한다(R21 장부).
   - 전송 문구는 설계 개요의 고정 템플릿이며 기록 id와 지문(16자)을 담는다. 거절 사유는 선택이고 1,000자 이하다. 질문 답변은 기록의 선택지 id 하나, 또는 `freeText`가 참일 때 2,000자 이하 자유 입력이다.
@@ -97,8 +97,8 @@ Claude Design 목업(홈·에픽 상세 4상태·승인 대기함·체인 시각
 
 - R20a (전달 확인): 모든 `send`는 `--no-wait`라 종료 코드 0은 「데몬이 접수함」만 뜻한다. 화면은 0이면 「접수됨」으로만 표시하고, 실제 반영은 이후 조회로 따로 확인한다 — 승인·거절·답변은 그 기록이 사라지면(`resolve`) 「반영됨」, 즉시 중지는 표지에 `honoredAt`이 생기거나 세션이 끝나면 「반영됨」, 일반 메시지와 재확인 요청은 반영 확인 수단이 없어 「접수됨 — 반영은 Paseo 탭에서 확인」으로 둔다.
 - R20: 서버가 실행하는 프로세스는 아래 고정 argv뿐이며 `execCommand`에 `shell: false`를 명시한다. `gh issue list|view`, `gh pr list`, `gh repo view --json owner`(읽기 전용, `-R <검증된 저장소>` 또는 검증된 저장소 인자), `paseo ls|inspect|provider ls|run|send|stop|agent detach`, `python3 <harnessRoot>/.agents/hooks/session-handoff.py context --agent <id> --json`. 모든 id·번호·저장소는 정규식으로 검증한다. 자식 환경에서 `PASEO_AGENT_ID`를 지워 사람 발신으로 보낸다. 명령 시간 제한은 15초(`run`은 30초), 출력 상한은 2 MiB다. 이 실행기는 T5가 만들고(읽기 argv), T7이 제어 argv를 더한다. `process.platform`이 `win32`이면 실행기는 아무것도 실행하지 않고 「미지원 OS」를 돌려준다.
-- R21: RPC는 `z.strictObject` 계약으로 양쪽에서 검증한다. 클라이언트로 보내는 값은 화면에 필요한 필드만 골라 담고 환경 변수·설정 원문·원시 타임라인·transcript 본문은 담지 않는다. 변경 동작은 자동 재시도하지 않는다. 같은 대상에 진행 중인 변경이 있으면 서버가 거절하고 클라이언트는 버튼을 닫는다 — 체인 제어뿐 아니라 승인 대기함의 승인·거절·답변·재확인 요청·기록 닫기도 그 기록 주인 에이전트에 변경이 진행 중인 동안 닫는다(두 번 눌러 두 번 보내지 않는다). 서버는 보낸 승인·거절·답변의 (기록 id, 지문)을 메모리 장부에 두고, 기록이 그대로인 동안 같은 전송을 거절한다. 결과가 불명확하면 다시 읽기를 안내하고 입력을 보존한다.
-- R22: 이슈 본문·코멘트·PR 제목·에이전트 이름·대기 기록은 외부 텍스트다. 실행하지 않는 일반 텍스트로만 그리고, `<private>…</private>` 구간은 「비공개 N줄 숨김」으로 바꿔 클라이언트로 보내지 않는다. 닫는 태그가 없으면 여는 태그부터 끝까지 숨긴다. 외부 텍스트가 다른 에이전트에게 가는 경로는 R14의 재개 프롬프트뿐이며, 신뢰 작성자의 것만, 봉투를 씌워, 사용자가 미리 본 뒤에만 간다. 예외 하나: 승인·답변의 고정 전송 문구는 대기 기록의 `confirmWord`·선택지 `label`을 그 기록의 주인 에이전트에게만 되돌려 보낸다(사용자가 그 1건을 누른 뒤, 가림·길이 상한을 거친 값). 이 값은 그 에이전트가 쓴 기록의 글이고, `pending/<agentId>/`에 쓸 수 있는 다른 로컬 프로세스도 넣을 수 있으므로 에이전트는 `check`로 지문을 대조한 뒤에만 받아들인다(R11).
+- R21: RPC는 `z.strictObject` 계약으로 양쪽에서 검증한다. 클라이언트로 보내는 값은 화면에 필요한 필드만 골라 담고 환경 변수·설정 원문·원시 타임라인·transcript 본문은 담지 않는다. 변경 동작은 자동 재시도하지 않는다. 같은 대상에 진행 중인 변경이 있으면 서버가 거절하고 클라이언트는 버튼을 닫는다 — 체인 제어뿐 아니라 승인 대기함의 승인·거절·답변·재확인 요청·기록 닫기도 그 기록 주인 에이전트에 변경이 진행 중인 동안 닫는다(두 번 눌러 두 번 보내지 않는다). 재개 보내기 버튼도 같은 에이전트(`lastAgentId`)에 변경이 진행 중이면 닫힌다(`client/resume.tsx` `useBusy` — 이 컴포넌트 연결은 시험이 없고, 서버 쪽 거절(`busy`)이 시험으로 붙잡힌다). 서버는 보낸 승인·거절·답변의 (기록 id, 지문)을 메모리 장부에 두고, 기록이 그대로인 동안 같은 전송을 거절한다. 결과가 불명확하면 다시 읽기를 안내하고 입력을 보존한다.
+- R22: 이슈 본문·코멘트·PR 제목·에이전트 이름·대기 기록은 외부 텍스트다. 실행하지 않는 일반 텍스트로만 그리고, `<private>…</private>` 구간은 「비공개 N줄 숨김」으로 바꿔 클라이언트로 보내지 않는다. 닫는 태그가 없으면 여는 태그부터 끝까지 숨긴다. 외부 텍스트가 다른 에이전트에게 가는 경로는 R14의 재개 프롬프트뿐이며, 신뢰 작성자의 것만, 봉투를 씌워, 사용자가 미리 본 뒤에만 간다. 예외 하나: 승인·답변의 고정 전송 문구는 대기 기록의 `confirmWord`·선택지 `label`을 그 기록의 주인 에이전트에게만 되돌려 보낸다(사용자가 그 1건을 누른 뒤, 가림·길이 상한을 거친 값). 이 값은 그 에이전트가 쓴 기록의 글이고, `pending/<agentId>/`에 쓸 수 있는 다른 로컬 프로세스도 넣을 수 있으므로 에이전트는 `check`로 지문을 대조한 뒤에만 받아들인다(R11). 서버는 대기 기록 파일을 심볼릭 링크를 따라가지 않고 막히지 않게 열며(`O_NOFOLLOW|O_NONBLOCK`) 16 KiB 이하 일반 파일만 읽는다 — 심볼릭 링크·FIFO·16 KiB 초과 파일은 「형식 밖 기록」 1건으로 센다.
 
 **목업 반영과 운영**
 
@@ -114,7 +114,7 @@ Claude Design 목업(홈·에픽 상세 4상태·승인 대기함·체인 시각
   2. `paseo --version`이 실패하면(없음) Paseo 공식 배포 경로로 최신 버전을 설치한다. 공식 설치 방법은 지금 미확인(U10)이다. 구현 시 Paseo 공식 문서에서 확인한 방법만 쓰고, 확인되지 않았으면 설치하지 않고 「미확인 — 설치 방법 미확인」으로 보고한다. 임의로 추정한 패키지 관리자 명령을 쓰지 않는다.
   3. Paseo 공식 절차로 `pluginsEnabled`를 켠다(`~/.paseo/config.json`의 다른 키는 그대로).
   4. 플러그인이 없으면 로컬 디렉터리에서 설치한다. 이미 있으면 설치 출처(`installation.identity`)를 이 디렉터리와 비교해, 같으면 건너뛰고 다르면 바꾸지 않은 채 6단계에서 실패로 보고한다(D46 — `plugin ls`에 버전 필드가 없고, 같은 id 재설치는 거부되며, `plugin remove`는 플러그인 설정까지 지운다). 다른 플러그인과 그 설정은 건드리지 않는다.
-  5. R3 설정 쓰기: 공식 설정 쓰기 경로가 확인되지 않았다(U12 — `paseo plugin`에 설정 하위 명령이 없다). 확인 전에는 설정을 쓰지 않고, 문서화되지 않은 데몬 파일도 고치지 않는다. 대신 화면에 입력할 값(`harnessRoot`·`repositories`·`paseoCli` 절대 경로 — 플러그인 서버의 `PATH`에는 `paseo`가 없다, U3)을 출력해 보고하며(D48), 그동안 화면은 R3 기본값 또는 「설정 필요」로 동작한다.
+  5. R3 설정 쓰기: 설정을 쓰지 않는다. 공식 쓰기 경로는 SDK의 `settings.<id>.write` RPC뿐이고 CLI 명령이 없어 데몬 클라이언트가 필요하므로 채택하지 않으며(U12 T8a 관측, D48), 문서화되지 않은 데몬 파일도 고치지 않는다. 대신 화면에 입력할 값(`harnessRoot`·`repositories`·`paseoCli` 절대 경로 — 플러그인 서버의 `PATH`에는 `paseo`가 없다, U3)을 출력해 보고하며(D48), 그동안 화면은 「설정 필요」로 동작한다(`harnessRoot` 기본값은 없다, R3·D45).
   6. 호환성 판정: `paseo plugin ls --json`으로 이 플러그인이 이 디렉터리에서 설치돼 켜져 있고 실행 중이며 적재 오류가 없음을 확인한다(D47). 이것이 버전 호환성의 실제 관문이다(D22). 확인하지 못하면 0이 아닌 코드로 끝나고 오류 내용과 함께 사용자에게 보이게 보고한다(조용히 건너뛰지 않는다).
 
 ## 인터페이스 / 설계 개요
@@ -140,7 +140,55 @@ flowchart LR
     INST["harness-install<br/>setup.py"] -->|"설치·플러그인 켜기·등록 확인"| PC
 ```
 
-재개의 시간 순서는 에픽 #43 본문 「흐름」의 시퀀스 다이어그램이 정본이다. 승인과 즉시 중지는 기록·표지 단계가 더 있어 아래에 따로 그린다.
+재개·승인·즉시 중지는 시간 순서와 거절 분기가 있어 아래에 따로 그린다(에픽 #43 본문 「흐름」의 다이어그램은 초안 때의 요약이고, 이 문서가 정본이다).
+
+### 재개의 흐름 (R14)
+
+서버는 미리 보기 때 읽은 값을 믿지 않고, 보내기 직전에 이슈와 체인을 다시 읽는다(`server/control.ts` `resume`). 거절은 아무것도 실행하지 않고 다시 읽기를 안내한다.
+
+```mermaid
+sequenceDiagram
+    participant U as 사용자(대시보드)
+    participant S as 플러그인 서버
+    participant G as GitHub
+    participant R as _workspace/relay
+    participant P as Paseo 데몬
+    participant A as 새 에이전트 세션
+    U->>S: 재개 미리 보기
+    S->>G: 이슈 읽기 (신뢰 작성자·최신 신뢰 진행 로그의 「다음」)
+    S->>P: ls·inspect·후속 조회·provider ls
+    S->>R: 마지막 세션의 멈춤 표지 읽기
+    S-->>U: 프롬프트·「다음」·마지막 세션·기본값 (막힘이면 버튼 닫힘)
+    U->>S: 재개 (프롬프트, expectedNext, lastAgentId, 제공자)
+    S->>G: 이슈 다시 읽기 (캐시 없이)
+    alt 읽기 실패
+        S-->>U: failed (다시 읽기)
+    else 신뢰 안 됨·「다음」 ≠ expectedNext
+        S-->>U: 거절 (settings·next-changed)
+    else 이슈 통과
+        S->>P: 체인 다시 읽기 (ls·inspect·후속 조회)
+        opt 마지막 세션이 살아 있음
+            S->>R: 멈춤 표지 다시 읽기 (끝남 증거)
+        end
+        alt 체인 읽기 실패
+            S-->>U: failed (다시 읽기)
+        else 마지막 세션이 바뀜·후속 있음·끝남 증거 없음·진행 로그 전
+            S-->>U: 거절 (has-successor·not-ended·before-log)
+        else 체인 통과
+            S->>P: provider ls 다시 읽기
+            alt provider ls 읽기 실패
+                S-->>U: failed (다시 읽기)
+            else 제공자가 provider ls 목록에 없음
+                S-->>U: 거절 (provider-invalid)
+            else 통과
+                S->>P: paseo run --no-wait --json (고정 argv, relay-epic 라벨, 마지막 세션이 있으면 handoff-from)
+                P->>A: 새 세션 시작 (첫 지시 = 프롬프트)
+                S->>P: paseo agent detach (새 id)
+                S-->>U: 접수됨 (run·detach 단계 결과, 새 id)
+            end
+        end
+    end
+```
 
 ### 승인 1건의 흐름
 
@@ -194,7 +242,9 @@ sequenceDiagram
 
 ```mermaid
 stateDiagram-v2
-    [*] --> 진행중: 세션 시작
+    [*] --> 세션없음: 라벨 붙은 세션 없음
+    세션없음 --> 진행중: 첫 세션 시작
+    세션없음 --> 완료: 이슈 닫힘 또는 태스크 전부 완료
     진행중 --> 멈춤예약됨: after-task 표지
     멈춤예약됨 --> 진행중: 예약 취소
     진행중 --> 응답대기: 대기 기록 생김
@@ -208,11 +258,15 @@ stateDiagram-v2
     완료 --> [*]
 ```
 
-판정 규칙(위에서 처음 맞는 것):
+다이어그램에 없는 `확인 안 됨`은 체인이 거치는 단계가 아니라 판정 입력(Paseo 또는 하네스 기록)을 읽지 못한 결과라, 어느 상태에서든 아래 규칙대로 그 값이 된다.
 
-1. Paseo를 읽지 못함 → `확인 안 됨`.
+판정 규칙(위에서 처음 맞는 것). 번호 없는 줄은 바로 위 번호 규칙 다음에 같은 순서로 판정한다(`server/model.ts` `deriveChainState`):
+
+1. Paseo를 읽지 못함 → `확인 안 됨`(원본 Paseo).
 2. 이슈가 닫힘, 또는 체크리스트 항목이 1개 이상이고 모두 완료 → `완료`. 항목이 0개면 완료가 아니다.
-3. 마지막 세션이 살아 있고 그 세션의 대기 기록이 있음 → `응답 대기`.
+   - 같은 `relay-epic` 라벨을 가진 세션이 하나도 없음(마지막 세션 없음) → `세션 없음`.
+3. 마지막 세션이 살아 있고 그 세션의 대기 기록이 있음 → `응답 대기`. 살아 있는 마지막 세션의 대기 기록을 읽지 못했으면 → `확인 안 됨`(원본 하네스 기록). 끝난 세션의 대기 기록은 판정에 쓰지 않는다.
+   - 멈춤 표지를 읽지 못함(세션 생사와 무관) → `확인 안 됨`(원본 하네스 기록).
 4. `stop` 표지 → `종료 · 사용자 중지`.
 5. `honoredAt`이 있는 `after-task` 표지 → `종료 · 현재 태스크 뒤 멈춤`.
 6. `honoredAt`이 없는 `after-task` 표지이고 세션이 살아 있음 → `멈춤 예약됨`.
@@ -236,7 +290,7 @@ stateDiagram-v2
 | `createdAt` | ISO 8601 | |
 | `what` / `why` | 300자 / 1,000자 이하 | `what`은 비면 안 됨 |
 | `impact` | 문자열 1~20개, 각 200자 이하 | `confirm`만 |
-| `impactCheckedAt` | ISO 8601, UTC 오프셋 포함 | `confirm`만(10분 판정에 오프셋이 필요) |
+| `impactCheckedAt` | `YYYY-MM-DDTHH:MM[:SS[.소수]]` + `Z` 또는 `±HH:MM`(ASCII 숫자), 지금보다 60초 넘게 미래이면 거부(65) | `confirm`만(10분 판정에 오프셋이 필요) |
 | `undo` / `irreversible` | 비지 않은 500자 이하 / 참·거짓 | `confirm`만 |
 | `confirmWord` | 공백 없는 80자 이하 | `confirm`만, 사용자가 그대로 입력할 대상 이름 |
 | `options` | `{"id","label","suggested"}` 6개 이하, `id`는 `[A-Za-z0-9_-]{1,40}`·중복 없음, `label`은 비면 안 됨 | `question`만, `freeText`가 거짓이면 1개 이상 |
@@ -263,9 +317,9 @@ stateDiagram-v2
 
 ### 시험 접점 (T0)
 
-T0(ADR 067)이 T6~T9·T8b의 완료 기준마다 시험을 먼저 넣는다. 시험은 아래에 적은 공개 접점만 부르고, 접점이 아직 없으면 같은 서명의 빈 함수(스텁)가 `NotImplementedError`를 던진다. 각 태스크는 첫 수정에서 자기 C 번호의 표시를 떼고 스텁을 구현으로 바꾼다. 모든 스텁이 사라지는 마지막 태스크(T8b)가 `shared/not-implemented.ts`와 `expectedFailure` 도우미를 지운다(죽은 코드 금지).
+T0(ADR 067)이 T6~T9·T8b의 완료 기준마다 시험을 먼저 넣었다. 시험은 아래에 적은 공개 접점만 부르고, 접점이 없던 동안은 같은 서명의 빈 함수(스텁)가 `NotImplementedError`를 던졌다. 각 태스크는 첫 수정에서 자기 C 번호의 표시를 떼고 스텁을 구현으로 바꿨다. 모든 스텁이 사라진 마지막 태스크 T8b에서 `shared/not-implemented.ts`·`tests/expected-failure.test.ts`와 `tests/helpers.ts`의 `expectedFailure`·`runExpectedFailure` 도우미를 지웠다(죽은 코드 금지). 아래 「공통 — 실패 예정 표시」는 T0~T8b 동안의 기록이며 지금 저장소에는 없다.
 
-#### 공통 — 실패 예정 표시
+#### 공통 — 실패 예정 표시 (T8b에서 삭제됨)
 
 - `shared/not-implemented.ts`: `export class NotImplementedError extends Error { constructor(criterion: string) }` — 메시지 `not implemented: <criterion>`, `name = "NotImplementedError"`.
 - `tests/helpers.ts`에 `expectedFailure(name: string, fn: () => unknown | Promise<unknown>): void`를 더한다. `node:test`의 `test(name, …)`를 등록하고, 본문은 `fn`이 `assert.AssertionError`나 `NotImplementedError`를 던질 때만 통과한다. 그 밖의 오류는 그대로 다시 던지고(실패 이유 고정), `fn`이 끝까지 돌면 `"<시험 이름>: now passes — remove marker"`로 실패한다. 시험 이름은 C 번호로 시작한다(`grep C23`). 환경 변수 `RELAY_T0_RUNXFAIL=1`이면 표시 없이 평범한 `test(name, fn)`로 등록한다(pytest `--runxfail`에 해당 — 실패 이유 증거를 낼 때만 쓴다). 도우미 자체는 표시 없는 자체 시험(단언 실패 → 통과, 다른 오류 → 실패, 끝까지 돎 → 실패)이 붙잡는다.
@@ -313,7 +367,7 @@ T0(ADR 067)이 T6~T9·T8b의 완료 기준마다 시험을 먼저 넣는다. 시
 
 **제어 서비스 (`server/control.ts`)**
 
-- `export function createControl(deps: ServiceDeps): Control` — `ServiceDeps`는 `createService`와 같다(`exec`, `readSettings`, `pluginDir`, `now?`). GitHub 응답을 재사용하지 않는다(보내기 직전 다시 읽기, R14).
+- `export function createControl(deps: ServiceDeps): Control` — `ServiceDeps`는 `createService`와 같다(`exec`, `readSettings`, `now?` — `pluginDir`는 T8b에서 기본값 분기와 함께 지웠다, D45). GitHub 응답을 재사용하지 않는다(보내기 직전 다시 읽기, R14).
 - `Control`의 메서드는 모두 `(input: unknown) => Promise<…>`이고, 먼저 해당 계약의 `input` 스키마로 해석한다. 해석 실패는 `{ status: "rejected", reason: "invalid-input" }`이며 아무것도 실행하지 않는다.
   - `resumePreview(input) → ResumePreviewOutput`
   - `resume`, `message`, `stopNow`, `pauseAfterTask`, `cancelPause`, `approve`, `reject`, `answer`, `recheck`, `closeRecord` → `ControlResult`
@@ -388,7 +442,7 @@ RPC 이름은 SDK `defineRpc`가 소문자만 받으므로(`^[a-z][a-z0-9._-]*$`
 **T2 대기 기록**
 
 - [x] C1 (R11): `add`에 스키마에 맞는 기록을 주면 `_workspace/relay/pending/<agentId>/<id>.json`이 생기고 id와 16자 지문이 출력된다. `resolve <id>`를 하면 그 파일이 없어진다. `update <id>`를 하면 같은 id에 새 지문이 나온다.
-- [x] C2 (R11): 크기 상한 초과, 필드 누락, `kind`와 맞지 않는 필드, secret-gate `PATTERNS` 일치, `<private>` 태그 중 하나라도 담은 기록을 `add`하면 파일이 생기지 않고 0이 아닌 코드로 끝난다(사례마다 1건).
+- [x] C2 (R11): 크기 상한 초과, 필드 누락, `kind`와 맞지 않는 필드, secret-gate `PATTERNS` 일치, `<private>` 태그, 읽는 쪽 형식이 아닌 `impactCheckedAt`(`+0000`·공백 구분·압축 형식·비ASCII 숫자), 60초 넘게 미래인 `impactCheckedAt` 중 하나라도 담은 기록을 `add`하면 파일이 생기지 않고 0이 아닌 코드로 끝난다(사례마다 1건).
 - [x] C3 (R10·R11): `PASEO_AGENT_ID`가 없거나 `../x`처럼 형식이 틀리면 `add`는 69로 끝나고 `_workspace/relay/` 밖에도 안에도 파일을 만들지 않는다.
 - [x] C4 (R11): `check`는 자기 디렉터리에 기록이 있고 16자 지문이 같을 때만 0이다. 기록이 없을 때, 한 바이트라도 바뀌었을 때, 같은 id·지문의 기록이 다른 에이전트 디렉터리에만 있을 때는 0이 아니다(사례마다 1건).
 - [x] C5 (R11): orchestrate 스킬 본문에 기록을 묻기 전에 쓴다는 규칙, `add` 실패 시 채팅으로 묻는다는 규칙, `check` → `resolve` → 행동 순서, `check` 0이 아니면 다시 묻는다는 규칙이 있음을 문구 계약 시험이 확인한다.
@@ -408,7 +462,7 @@ RPC 이름은 SDK `defineRpc`가 소문자만 받으므로(`^[a-z][a-z0-9._-]*$`
 
 **T5 상태 어댑터**
 
-- [x] C13 (R6·R7): `gh` fixture(이슈 본문·코멘트·PR)를 넣으면 태스크 목록·완료 수·태스크별 PR·진행 로그(완료/다음/막힘, 최신순)가 나온다. 형식 밖 코멘트·줄은 「형식 밖」 항목으로 남는다. ID 없는 체크리스트(`- [x] **제목**` 형태, work-tracker 템플릿 형태)는 순번 태스크로 나오고 「형식 밖」이 아니다. `closingIssuesReferences`로 연결된 PR은 본문에 `Closes`가 없어도 연결된다. PR이 하나도 없는 에픽은 오류 없이 「연결된 PR 없음」이 나온다.
+- [x] C13 (R6·R7): `gh` fixture(이슈 본문·코멘트·PR)를 넣으면 태스크 목록·완료 수·태스크별 PR·진행 로그(완료/다음/막힘, 최신순)가 나온다. 형식 밖 코멘트·줄은 「형식 밖」 항목으로 남는다. ID 없는 체크리스트(`- [x] **제목**` 형태)는 순번 태스크로 나오고 「형식 밖」이 아니다. `closingIssuesReferences`로 연결된 PR은 본문에 `Closes`가 없어도 연결된다. PR이 하나도 없는 에픽은 오류 없이 「연결된 PR 없음」이 나온다.
 - [x] C14 (R8): 판정 규칙 1~8과 「후속 세션으로 교대」에 fixture 1건씩을 넣으면 그 상태가 나온다. `idle`이고 표지·기록이 없는 마지막 세션은 `진행 중`이다. 체크리스트 항목 0개인 열린 이슈는 `완료`가 아니다.
 - [x] C15 (R8·R13): `relay-epic`·`handoff-from` 라벨 fixture로 체인 순서가 `CreatedAt` 순으로 이어지고, 라벨 없는 에이전트는 어느 에픽에도 붙지 않는다.
 - [x] C16 (R4): 모든 출력 값에 `checkedAt`이 있다. 10분 지난 값은 `stale`, 읽기 실패 값은 마지막 값 없이 `unknown`으로 나온다. GitHub 조회는 60초 안에 두 번 불러도 실행기가 한 번만 실행된다.
@@ -433,8 +487,8 @@ RPC 이름은 SDK `defineRpc`가 소문자만 받으므로(`^[a-z][a-z0-9._-]*$`
 
 - [x] C23 (R20): 모의 실행기로 각 제어를 부르면 실행된 argv가 설계된 고정 형태와 정확히 같다. 모든 `send` argv에 `--no-wait`가 있다. id·저장소·제공자·모델·mode·thinking 값에 셸 메타 문자나 형식 밖 값을 넣거나, `-`로 시작하는 값(id·저장소·제공자·모델·mode·thinking·프롬프트·메시지)을 넣으면 실행 없이 거절된다. 자식 환경에 `PASEO_AGENT_ID`가 없다. 시간 초과와 2 MiB 초과 출력은 실패로 끝난다.
 - [x] C24 (R14): 마지막 세션이 살아 있고 끝남 증거(표지)가 없거나, 마지막 세션에 후속이 이미 있거나, 보내기 직전 다시 읽은 「다음」이 미리 보기와 다르거나, 프롬프트가 8 KiB를 넘으면 `run`이 실행되지 않는다. `honoredAt`이 있는 `stop` 표지의 `idle` 세션은 재개가 열리고, `honoredAt`이 없는 `stop` 표지의 `idle` 세션은 닫힌다. 통과하면 `run` 인자에 `--cwd`·`handoff-from`·`relay-epic`·검증된 `--provider`가 들어가고, mode를 등록하지 않은 제공자에는 `--mode`가 없으며, 이어서 `agent detach <새 id>`가 실행된다. 기본 프롬프트 끝에 외부 텍스트 봉투 줄이 있다.
-- [x] C25 (R16·R17): 즉시 중지는 표지 쓰기 → `stop` → `send --behavior interrupt` 순서로 실행된다. 표지 쓰기가 실패해도 `stop`과 `send`가 실행되고 경고가 반환된다. 멈춤 예약은 표지만 쓰고 `send`를 부르지 않는다. 예약 직후 `ls`에 후속이 있으면 「후속 세션에는 적용되지 않음」 결과가 나온다. 예약 취소는 `after-task` 표지에 `honoredAt`이 없을 때만 표지를 지운다.
-- [x] C26 (R19): 체크 누락, `confirmWord` 불일치, `impactCheckedAt` 10분 초과, 서버 재검증 시 지문 변경, 주인 세션 끝남 중 하나면 승인 `send`가 실행되지 않는다(사례마다 1건). 통과하면 고정 템플릿과 정확히 같은 문구 1건이 `--behavior steer`로 그 에이전트 1명에게만 간다. 여러 기록을 한 요청으로 승인하는 RPC 입력은 스키마가 거부한다. 거절 사유 1,001자, 자유 답변 2,001자, 기록에 없는 선택지 id는 거부된다.
+- [x] C25 (R16·R17): 즉시 중지는 표지 쓰기 → `stop` → `send --behavior interrupt` 순서로 실행된다. 표지 쓰기가 실패해도(표지 경로가 FIFO인 경우 포함 — 2초 안에 끝난다) `stop`과 `send`가 실행되고 경고가 반환된다. 멈춤 예약은 표지만 쓰고 `send`를 부르지 않는다. 예약 직후 `ls`에 후속이 있으면 「후속 세션에는 적용되지 않음」 결과가 나온다. 예약 취소는 `after-task` 표지에 `honoredAt`이 없을 때만 표지를 지운다.
+- [x] C26 (R19): 체크 누락, `confirmWord` 불일치, `impactCheckedAt` 10분 초과, `impactCheckedAt`이 60초 넘게 미래, 서버 재검증 시 지문 변경, 주인 세션 끝남 중 하나면 승인 `send`가 실행되지 않는다(사례마다 1건). 통과하면 고정 템플릿과 정확히 같은 문구 1건이 `--behavior steer`로 그 에이전트 1명에게만 간다. 여러 기록을 한 요청으로 승인하는 RPC 입력은 스키마가 거부한다. 거절 사유 1,001자, 자유 답변 2,001자, 기록에 없는 선택지 id는 거부된다.
 - [x] C27 (R21): 같은 대상에 변경 요청 두 개를 동시에 보내면 하나만 실행되고 다른 하나는 진행 중으로 거절된다. 승인 전송이 성공한 뒤 같은 (기록 id, 지문)으로 다시 승인하면 거절되고, 기록이 `update`로 바뀌면 다시 열린다. 실행기가 실패해도 재시도하지 않는다.
 - [x] C38 (R5·R9): 임시 하네스 루트·플러그인 디렉터리(`node_modules` 제외)·`TMPDIR`·`HOME`의 파일 목록과 내용 해시를 모든 RPC 실행 전후로 비교하면 디스크 변경은 `_workspace/relay/pause/*.json` 쓰기·지우기와, 주인 세션이 끝난 기록에 대한 「기록 닫기」 1건 지우기뿐이다. 주인 세션이 살아 있는 기록, Paseo를 읽지 못해 주인 상태가 「확인 안 됨」인 기록, `../`가 든 기록 id나 에이전트 id에 「기록 닫기」를 부르면 아무 파일도 지우지 않고 거절된다(사례마다 1건).
 - [x] C43 (R20a): `send`가 0으로 끝나면 결과가 「접수됨」이고 「반영됨」이 아니다. 이후 조회에서 그 기록이 사라지면 승인 항목이 「반영됨」으로, 표지에 `honoredAt`이 생기면 즉시 중지가 「반영됨」으로 바뀐다.
@@ -442,8 +496,8 @@ RPC 이름은 SDK `defineRpc`가 소문자만 받으므로(`^[a-z][a-z0-9._-]*$`
 **T8 실환경·검토·문서**
 
 - [x] C28 (R25): 실제 Paseo 0.18.1에 로컬 디렉터리 플러그인으로 설치·실행되고, 실제 데몬에서 에픽 #43 조회와 시험용 에이전트 1개 대상 재개·메시지·멈춤 예약·즉시 중지·대기 기록 승인 1건이 기대 결과를 낸다. 시험 전후 `~/.paseo/config.json`에서 `pluginsEnabled`와 `plugin install`이 쓰는 이 플러그인 자기 항목(`plugins.nohdol-relay-dashboard`) 외 키가 같고, 다른 사용자 플러그인이 설치되지 않았다. 미확인 U2·U3·U11의 관측 결과를 검증 기록에 적는다. 실물 휴대 기기 시험을 못 했으면 그 사실을 검증 기록에 적는다.
-- [ ] C29 (§13-3): T9 뒤에 독립 리뷰(team-review)가 C1~C28과 C31~C43을 판정해 PASS하고, `python3 .agents/hooks/integrity-check.py`가 fail 0이다. integrity-check 부분은 시험이, 독립 리뷰 판정과 C30 문서들이 한 커밋에 들었는지는 리뷰가 판정한다.
-- [ ] C30 (R24·R26): `AGENTS.md`·`AGENTS.ko.md` §4 예외 목록에 `_workspace/relay/`가 있고, 통합 디렉터리 `README.md`에 설정 키·기록 스키마·종료 코드·설치 절차가, 루트 `README.md`에는 한 줄과 링크만 있다. `docs/adr/NNN-relay-dashboard*.md`가 1개 있고 `docs/README.md` ADR 표의 그 파일 행에 상태 값이 있고, `docs/harness-changelog.md`가 `ADR NNN`을 가리킨다(같은 커밋 여부는 C29).
+- [x] C29 (§13-3): T9 뒤에 독립 리뷰(team-review)가 C1~C28과 C31~C43을 판정해 PASS하고, `python3 .agents/hooks/integrity-check.py`가 fail 0이다. integrity-check 부분은 시험이, 독립 리뷰 판정과 C30 문서들이 한 커밋에 들었는지는 리뷰가 판정한다.
+- [x] C30 (R24·R26): `AGENTS.md`·`AGENTS.ko.md` §4 예외 목록에 `_workspace/relay/`가 있고, 통합 디렉터리 `README.md`에 설정 키·기록 스키마·종료 코드·설치 절차가, 루트 `README.md`에는 한 줄과 링크만 있다. `docs/adr/NNN-relay-dashboard*.md`가 1개 있고 `docs/README.md` ADR 표의 그 파일 행에 상태 값이 있고, `docs/harness-changelog.md`가 `ADR NNN`을 가리킨다(같은 커밋 여부는 C29).
 
 **T9 설치 연동**
 
@@ -478,7 +532,7 @@ RPC 이름은 SDK `defineRpc`가 소문자만 받으므로(`^[a-z][a-z0-9._-]*$`
 | D10 | 체인-에픽 연결은 `relay-epic` 라벨(16진 인코딩), `spawn`이 물려주고 orchestrate가 `--epic`으로 뿌리를 붙임 | Paseo에 에픽 개념이 없고 `inspect`에는 라벨이 없다. 16진은 실측된 라벨 값과 같은 문자 집합이라 U1 위험을 피한다 | 라벨 이름·인코딩 함수만 바꾼다 |
 | D11 | 멈춤 예약은 메시지를 보내지 않는다(목업 「전달됨 · 수신 확인 대기」 문구 대체) | 메시지는 실행 중인 턴에 끼어들거나 끊는다. 표지는 태스크 경계에서 읽힌다 | R17에 전송 단계를 더한다 |
 | D12 | 「게이트 실패」「다른 세션 점유」 분류는 뺀다 | 그 사실을 쓰는 기록 형식이 없다(YAGNI) | 기록 `kind`를 더하는 후속 스펙 |
-| D13 | 승인 근거가 10분 넘으면 승인을 닫는다(목업은 경고만) | 오래된 영향 범위로 파괴적 작업을 승인하는 것이 이 기능의 가장 큰 위험이다 | R19 기준을 경고로 낮춘다 |
+| D13 | 승인 근거가 10분 넘거나 60초 넘게 미래이면 승인을 닫는다(목업은 경고만) | 오래된 영향 범위로 파괴적 작업을 승인하는 것이 이 기능의 가장 큰 위험이다. 미래 시각은 나이가 음수라 10분 판정을 영영 통과한다 — 로컬 시각에 `Z`를 붙인 기록이 +09:00 기기에서 약 9시간 동안 「신선」했다(T8b 보안 리뷰 S1). 60초는 기기 간 시계 오차 여유다 | R19 기준을 경고로 낮춘다 |
 | D14 | 끝난 세션은 「마지막 측정값」(목업 「이전 세션 최대치」 대신) | transcript의 최신 요청 토큰은 압축 뒤 최대치가 아니다 | 최대치 산출을 R12에 더한다 |
 | D15 | 저장소 목록은 플러그인 설정 `repositories` | `REGISTRY.md`는 설치처마다 다르고 개인 경로를 담는다 | 레지스트리 판독기로 바꾼다 |
 | D16 | 진행 로그 작성 세션은 표시하지 않고 코멘트 시각만 보여 준다 | 코멘트 형식에 세션 id가 없어 시각으로 추정하면 틀린 귀속이 생긴다 | work-tracker 형식에 세션 id를 더한다 |
@@ -489,7 +543,7 @@ RPC 이름은 SDK `defineRpc`가 소문자만 받으므로(`^[a-z][a-z0-9._-]*$`
 | D21 | Paseo 설치는 공식 배포 경로만, 확인 전에는 「미확인」으로 건너뜀 | 설치 방법을 추정해 쓰면 비공식 경로로 실행 파일을 받게 된다 | U10이 확인되면 R27 2단계에 그 방법을 적는다 |
 | D22 | 매니페스트는 상한 없이 `>=0.18.1`, 호환성은 R27 6단계 등록 확인이 판정하고 실패는 0이 아닌 결과로 보고(오케스트레이터 잠정 결정, 사용자 보고 대상) | 상한을 미리 두면 「최신 Paseo 설치 + UI 부착」(D0)이 다음 마이너 버전부터 설계상 실패한다. Paseo 안내도 깨지는 릴리스가 나온 뒤에 상한을 두라고 한다 | 깨지는 버전이 확인되면 그 버전 미만으로 상한을 둔다 |
 | D23 | `사내` 프로필에서도 T9가 똑같이 동작(오케스트레이터 잠정 결정, 사용자 보고 대상) | Paseo와 이 플러그인 설치는 루트 하네스 파일 수정·커밋이 아니고 저장소 데이터를 밖으로 보내지 않는다(§5·§11) | R27에 `사내`일 때 건너뛰는 분기를 더한다 |
-| D24 | 설정 쓰기는 공식 경로 확인 전까지 하지 않고 입력값만 출력 | 설정 하위 명령이 없고, 문서화되지 않은 데몬 파일을 고치면 C40의 `config.json` 불변 조건과 다른 플러그인 설정을 깰 수 있다 | U12가 확인되면 R27 5단계에 그 경로를 쓴다 |
+| D24 | **D48이 대체(T9)** — 설정 쓰기는 공식 경로 확인 전까지 하지 않고 입력값만 출력 | 설정 하위 명령이 없고, 문서화되지 않은 데몬 파일을 고치면 C40의 `config.json` 불변 조건과 다른 플러그인 설정을 깰 수 있다 | U12가 확인되면 R27 5단계에 그 경로를 쓴다 |
 | D25 | T6 화면 논리는 React 없는 `client/logic/`에 두고 컴포넌트는 그 함수를 부르기만 한다 | `node:test`는 react-native를 불러오지 못하고, T0는 의존성을 더하지 않는다 | 렌더러 시험 의존성을 더하고 단언을 컴포넌트 시험으로 옮긴다 |
 | D26 | T0가 `shared/control-contracts.ts`를 완성된 형태(스키마만, 논리 없음)로 넣는다 | T7보다 먼저 하는 T6가 `ResumePreviewOutput`을 쓴다. 스키마는 동작이 아니라 정해 둔 접점이고, 스키마를 쓰는 시험은 모두 스텁 서비스도 부르므로 먼저 통과하는 시험이 없다 | T7이 스키마를 쓰고 T6는 지역 인터페이스로 타입을 맞춘다 |
 | D27 | 목업 #30은 응답 계약 형태의 `tests/fixtures/mock-epic-30.json`이 된다 | 목업은 추적되지 않는 HTML이라, 저장소 안에 남는 운반체는 추적되는 fixture뿐이다 | 미리 보기 모드를 만들면 클라이언트 미리 보기 모듈로 옮긴다 |
@@ -499,9 +553,9 @@ RPC 이름은 SDK `defineRpc`가 소문자만 받으므로(`^[a-z][a-z0-9._-]*$`
 | D31 | **D46이 대체(T9)** — 재설치 = `paseo plugin update <id>`, 설치된 버전은 `plugin ls` 항목의 `version`에서 읽고 없으면 다른 버전으로 본다 | 관측된 CLI 동사는 install·update뿐이고, 필드 이름은 미확인이다(U10) | T9가 Paseo 문서를 읽은 뒤 동사·필드를 바꾼다(fixture 데이터만 바뀌고 단언은 그대로) |
 | D32 | 켜기 = `config.json`의 `pluginsEnabled`만 고친 뒤 `paseo reload --json` | explorer F2가 Paseo SKILL.md의 이 절차를 인용했다 | T9 확정 — T8a 실측(`appliedPaths: ["pluginsEnabled"]`, 재시작 불필요)으로 이 절차를 유지한다(U10) |
 | D33 | 재개 프롬프트는 첫 줄과 봉투 줄을 `\n`으로 잇는다 | 「한 줄을 붙인다」만으로는 구분자가 열려 있다 | R14에서 구분자를 바꾼다 |
-| D34 | 클라이언트 의존성은 `react` 19.2.3·`react-native` 0.86.3·`@types/react` 19.2.18·`@tanstack/react-query` 5.90.11을 정확한 버전으로 `devDependencies`에 둔다(peer 아님) | 앱이 런타임을 제공하고 플러그인은 형식 검사에만 쓴다. React·RN은 `@getpaseo/plugin` 0.18.1이 스스로 빌드한 버전(그 패키지의 devDependencies)이고 peer 범위(`react >=19.1.0 <20`, `react-native >=0.81.5`) 안이다. react-query는 0.18.1 `plugin init` 스캐폴드의 하한이다. 비공개 패키지라 peer로 선언할 소비자가 없다 | 앱이 묶은 실제 버전을 T8a에서 확인해 맞춘다 |
+| D34 | 클라이언트 의존성은 `react` 19.2.3·`react-native` 0.86.3·`@types/react` 19.2.18·`@tanstack/react-query` 5.90.11을 정확한 버전으로 `devDependencies`에 둔다(peer 아님). T8b부터 `esbuild` 0.28.2도 정확한 버전으로 둔다 — `tests/index.test.ts`가 Paseo 컴파일러를 흉내 내 서버 입구를 번들할 때만 쓴다(D45) | 앱이 런타임을 제공하고 플러그인은 형식 검사에만 쓴다. React·RN은 `@getpaseo/plugin` 0.18.1이 스스로 빌드한 버전(그 패키지의 devDependencies)이고 peer 범위(`react >=19.1.0 <20`, `react-native >=0.81.5`) 안이다. react-query는 0.18.1 `plugin init` 스캐폴드의 하한이다. 비공개 패키지라 peer로 선언할 소비자가 없다 | 앱이 묶은 실제 버전을 T8a에서 확인해 맞춘다 |
 | D35 | 플러그인이 자기 `QueryClient` 하나를 두고 화면·사이드바를 각각 `QueryClientProvider`로 감싼다. 조회·변경 모두 자동 재시도 없음 | 앱이 provider를 주는지 0.18.1 문서로 확인하지 못했다. 자기 provider는 앱 provider가 있어도 안쪽에서 이기므로 어느 쪽이든 같은 캐시를 쓴다. R21은 변경의 자동 재시도를 금한다 | 앱 provider가 확인되면 감싸기를 지운다 |
-| D36 | 화면 판정은 시험 접점 표의 다섯 모듈 밖에 `client/logic/view.ts`(값·신선도 표시, 「목록 잘림」, 컨텍스트 게이지, 제어 열림, 제어 결과 문구)·`client/logic/approval.ts`(승인·답변 열림)와 `resume.ts`의 `resumeRequest`·`resumeBlockedText`에 둔다. 재개 요청의 mode·thinking은 고른 제공자가 마지막 세션과 같을 때만 싣는다 | D25 — 컴포넌트는 판정을 두지 않는다. mode·thinking 값은 제공자별이라 다른 제공자로 옮기면 서버 검증(R14)에서 거절된다 | 모듈을 합치거나, 다른 제공자의 mode 선택 UI를 더한다 |
+| D36 | 화면 판정은 시험 접점 표의 다섯 모듈 밖에 `client/logic/view.ts`(값·신선도 표시, 「목록 잘림」, 컨텍스트 게이지, 제어 열림, 제어 결과 문구)·`client/logic/approval.ts`(승인·답변 열림)와 `resume.ts`의 `resumeRequest`·`resumeBlockedText`에 둔다. 재개 요청의 mode·thinking은 고른 제공자가 마지막 세션과 같을 때만 싣는다. 재개 화면에서 제공자를 바꾸면 모델 칸을 비우고, 마지막 세션의 제공자로 되돌리면 그 모델을 되살린다(`resumeModelFor`) | D25 — 컴포넌트는 판정을 두지 않는다. mode·thinking 값은 제공자별이라 다른 제공자로 옮기면 서버 검증(R14)에서 거절된다 | 모듈을 합치거나, 다른 제공자의 mode 선택 UI를 더한다 |
 | D37 | 30초 다시 읽기의 「화면이 보임」은 조회하는 컴포넌트가 마운트된 상태로 본다(내부 탭을 바꾸면 그 탭 조회는 멈춘다). 앱 상태는 `AppState`로 읽는다 | 0.18.1 화면 props에 보임 여부가 없다. 폐기 패널도 `AppState`만 썼다 | 호스트가 보임 신호를 주면 `refetchInterval` 입력에 연결한다 |
 | D38 | 「진행 중인 변경」의 대상 키는 에이전트 id이고(재개는 `lastAgentId`, 없으면 그 에픽), 변경 종류와 상관없이 같은 대상의 두 번째 변경은 `busy`다 — 같은 세션의 즉시 중지도 그 변경이 끝날 때까지 `busy`다. 잠금은 첫 읽기부터 마지막 실행까지 유지되므로, 승인·거절·답변은 설정 읽기와 `inspect`(15초)·`send`(15초)를 합쳐 약 30초까지, 재개는 `gh` 읽기·`ls`·체인 구성원마다 `inspect`·후속 확인·`provider ls`(각 15초)와 `run`(30초)·`detach`(15초)를 합쳐 수 분까지 잡힐 수 있다 | R21은 대상 단위로 막으라고 한다. 종류별로 나누면 승인과 기록 닫기가 엇갈려 둘 다 나간다 | 즉시 중지만 대상 잠금에서 빼려면 `stopNow`의 대상 키를 따로 둔다 |
 | D39 | 아무것도 실행하기 전에 원본을 읽지 못하면(이슈·Paseo 목록·`provider ls`·대기 기록) 거절 사유 대신 `failed`(단계 없음, 「다시 읽기」)로 돌려준다. 신뢰 목록 밖 작성자의 이슈와 `repositories`에 없는 저장소는 `settings`, 주인 세션을 읽지 못하면 `owner-unknown`이다. 승인·거절·답변·재확인 요청은 주인 세션이 살아 있을 때만 보내고, 기록 닫기는 끝났을 때만 지운다 | 계약의 거절 사유 목록에 「읽기 실패」가 없다. 읽기 실패를 거절로 바꾸면 사실(바뀌었음·없음)처럼 보인다 | 거절 사유를 더하면 `failed` 대신 그 사유를 쓴다 |
@@ -510,7 +564,7 @@ RPC 이름은 SDK `defineRpc`가 소문자만 받으므로(`^[a-z][a-z0-9._-]*$`
 | D42 | 즉시 중지는 설정 때문에 거절하지 않고 세 단계를 모두 시도한 뒤, 중지 문구 `send`가 0이면 `accepted`, 아니면 `failed`다. 새 `stop` 표지는 이전 표지(그 `honoredAt` 포함)를 덮어쓴다. 멈춤 예약은 읽지 못한 표지도 `marker-exists`로 거절하고(덮어쓰지 않음), 표지 쓰기 실패는 `failed`와 「후속 세션 차단이 보장되지 않음」(표지는 `O_NOFOLLOW`로 열어, 그 경로에 심은 심볼릭 링크는 따라가지 않고 쓰기 실패로 본다 — 즉시 중지는 이때도 `stop`·`send`를 실행한다), 후속 확인(`ls`) 실패는 성공 결과에 후속 확인 실패 단계와 「후속 세션 확인 안 됨 — 후속이 있으면 그 세션에는 예약이 적용되지 않음」 경고다. 예약 취소는 읽을 수 있고 `honoredAt`이 없는 `after-task` 표지 말고는 모두 `not-cancellable`이다 | R16 — 비상 중지가 파일·설정 하나에 막히면 안 된다. 「전달됨」의 근거는 중지 문구가 데몬에 닿았는지다 | 표지 쓰기 실패를 `failed`로 올린다 |
 | D43 | 중복 전송 장부는 승인·거절·답변이 함께 쓴다(같은 (기록 id, 지문)으로 승인한 뒤 거절도 `already-sent`). `send`가 0일 때만 넣고, 지우지 않는다(메모리, 보낸 기록 판본 1건당 1항목). 재확인 요청은 장부에 넣지 않는다. 기록에 없는 선택지 id와 `freeText`가 거짓인 기록에 대한 자유 답변은 `invalid-input`, 기록 종류가 맞지 않으면 `record-missing`이다 | R21 — 같은 기록 판본에 두 가지 답이 가면 에이전트는 어느 쪽인지 모른다 | 장부를 종류별로 나눈다 |
 | D44 | 전달 상태에서 즉시 중지는 그 에이전트의 체인 노드가 끝났거나, 그 에이전트가 체인의 마지막 세션이고 표지에 `honoredAt`이 있을 때 「반영됨」이다. 승인·거절·답변은 읽힌 대기함에 같은 (에이전트 id, 기록 id)가 없을 때다 | `epic.pause`는 체인 마지막 세션의 표지라 다른 세션의 중지를 증명하지 않는다 | 에이전트별 표지를 에픽 출력에 싣는다 |
-| D45 | 서버 입구는 `import.meta.url`이 문자열일 때만 플러그인 위치를 구하고, 없으면 `harnessRoot` 기본값 없이 「설정 필요」로 둔다 | Paseo 0.18.1이 서버 코드를 esbuild `cjs` 번들로 `eval`해 `import.meta.url`이 `undefined`이고, `new URL`이 던져 플러그인 적재가 실패했다(T8a 실측 `Invalid URL`) | Paseo가 플러그인 위치를 서버 맥락에 주면 그 값으로 바꾼다 |
+| D45 | `harnessRoot` 기본값을 두지 않는다 — 비어 있으면 언제나 「harnessRoot 설정 필요」. T8a에서는 서버 입구가 `import.meta.url`이 문자열일 때만 플러그인 위치(세 단계 위)를 구했으나, T8b에서 그 기본값과 `ServiceDeps.pluginDir`을 지웠다 | Paseo 0.18.1이 서버 코드를 esbuild `cjs` 번들로 `eval`해 `import.meta.url`이 `undefined`이고, `new URL`이 던져 플러그인 적재가 실패했다(T8a 실측 `Invalid URL`). 그래서 기본값 분기는 Paseo 안에서는 돌 수 없고 시험만 닿는 경로였다(T8b 정확성 리뷰 F4) — 값은 `setup.py`가 출력한다(D48) | Paseo가 플러그인 위치를 서버 맥락에 주면 그 값으로 기본값을 되살린다 |
 | D46 | 설치 여부는 버전이 아니라 설치 출처로 판정한다: 이 플러그인 항목의 `installation.identity`가 `{kind: "directory", path: <이 디렉터리>}`이면 건너뛰고, 다른 출처면 아무것도 바꾸지 않고 등록 확인 실패(1)로 보고한다. `plugin update`는 쓰지 않는다 | Paseo 0.18.1 `plugin ls --json` 항목(`PluginListItemSchema`)에 버전 필드가 없다. 디렉터리 설치는 제자리라 같은 출처면 늘 저장소의 코드다. 같은 id로 다시 `install`하면 데몬이 `already configured`로 거절하고, `remove`는 `plugin-settings/<id>`까지 지워 사용자 설정이 사라진다(데몬 `removePlugin` 실측) — 데이터 손실이라 묻지 않고 하지 않는다 | Paseo가 설정을 보존하는 재설치·출처 변경 명령을 주면 그 argv로 다른 출처를 바꾼다 |
 | D47 | 등록 확인 성공은 `enabled === true`, `status === "running"`, `error` 없음(`null`·빈 문자열 포함), 출처가 이 디렉터리일 때다 | 실물 항목은 오류가 없으면 `error` 키 자체를 뺀다(`error: z.string().optional()`) — 「필드 없음 ⇒ 실패」였던 이전 문구로는 정상 설치도 실패한다. `status`는 `running`·`disabled`·`failed` 세 값이다 | 상태 값이 늘면 성공 집합을 다시 정한다 |
 | D48 | 설정은 쓰지 않고 입력값만 출력한다(`harnessRoot`·`repositories`·`paseoCli`). `paseoCli`는 실행한 `paseo`의 절대 경로다 | 공식 쓰기 경로 `settings.<id>.write` RPC는 데몬 클라이언트(웹소켓 연결·인증)가 있어야 하고 CLI가 없다 — 표준 라이브러리만 쓰는 설치 도우미에 클라이언트를 들이는 값보다 한 번 입력하는 값이 싸다. 플러그인 서버 `PATH`에 `paseo`가 없다(U3) | Paseo CLI에 설정 쓰기 명령이 생기면 그 argv로 바로 쓴다 |
@@ -543,7 +597,7 @@ RPC 이름은 SDK `defineRpc`가 소문자만 받으므로(`^[a-z][a-z0-9._-]*$`
 - U4: Codex transcript(`.jsonl.zst`)의 usage 필드 미확인 → 「확인 안 됨」.
 - U5: Pi 세션의 Paseo 레코드가 이 기기에 없어 transcript 대응 미확인 → 「확인 안 됨」.
 - U6: `~/.paseo/agents/*.json`은 데몬 내부 저장 형식이라 버전 간 안정성 미확인. R12의 `no-record`로 떨어지게 했다.
-- U7: 로컬 디렉터리 플러그인 설치가 원본을 제자리에서 쓰는지 복사하는지 미확인. 복사라면 `harnessRoot`를 자기 위치에서 구할 수 없으므로 설정값으로 둔 것(R3)이다. **T8a 관측**: 제자리 설치다(`plugin ls`의 `path` = 원본 디렉터리). 그러나 Paseo 0.18.1은 서버 코드를 esbuild `cjs` 번들로 `eval`해 `import.meta.url`이 없으므로 자기 위치에서 기본값을 구할 수 없다 — Paseo 안에서는 `harnessRoot`를 설정해야 한다(D45).
+- U7: 로컬 디렉터리 플러그인 설치가 원본을 제자리에서 쓰는지 복사하는지 미확인. 복사라면 `harnessRoot`를 자기 위치에서 구할 수 없으므로 설정값으로 둔 것(R3)이다. **T8a 관측**: 제자리 설치다(`plugin ls`의 `path` = 원본 디렉터리). 그러나 Paseo 0.18.1은 서버 코드를 esbuild `cjs` 번들로 `eval`해 `import.meta.url`이 없으므로 자기 위치에서 기본값을 구할 수 없다 — Paseo 안에서는 `harnessRoot`를 설정해야 한다(D45). T8b에서 기본값 자체를 지웠다.
 - U8: `pluginsEnabled`가 꺼진 상태에서 플러그인 적재 동작, 원격 문서(paseo.sh/docs/plugins) 계약 미확인.
 - U9: 폐기 패널 0.11.2 코드가 0.18.1에서 그대로 컴파일되는지 미확인. 재사용은 보안 자세·시험 방식이고 코드 복사를 전제하지 않는다.
 - U10: Paseo 공식 설치 방법(배포 경로·명령)과 `pluginsEnabled`를 켜는 공식 절차, `plugin ls --json`의 버전 필드 이름이 미확인. T9 구현 시 Paseo 공식 문서에서 확인하고, 확인 전에는 R27이 「미확인」으로 건너뛴다. **T9 관측**: 버전 필드는 없다(D46). `pluginsEnabled`는 `config.json` 그 키만 고친 뒤 `paseo reload --json`이 `appliedPaths: ["pluginsEnabled"]`로 재시작 없이 반영한다(T8a). Paseo 자체는 GitHub `getpaseo/paseo` 릴리스로 배포되는 데스크톱 앱이고(앱 `app-update.yml`), 묻지 않고 돌릴 공식 설치 명령은 확인하지 못했다 — `INSTALL_COMMAND`는 `None`으로 두고 「미확인 — 설치 방법 미확인」을 보고한다.
@@ -571,3 +625,6 @@ RPC 이름은 SDK `defineRpc`가 소문자만 받으므로(`^[a-z][a-z0-9._-]*$`
 | 2026-11-29 | T7 리뷰 반영 — 멈춤 표지 쓰기가 심볼릭 링크를 따라가지 않음(`O_NOFOLLOW`, 실패하면 경고와 함께 `stop`·`send` 계속 — D42), 화면이 이후 조회로 「접수됨」을 「반영됨」으로 다시 계산함(승인 대기함은 보낸 결과를 카드 밖에 두어, 기록이 사라진 뒤에도 「보낸 뒤 사라진 기록」에서 「반영됨」을 보임 — C43, T7 행에 C43 추가), D38 잠금 시간을 실제 범위(승인 약 30초, 재개 수 분)로 고침, R22에 고정 전송 문구가 기록의 `confirmWord`·선택지 이름을 그 주인 에이전트에게 되돌려 보낸다는 예외를 적음, 재개를 막는 네 가드(이슈 작성자 신뢰·살아 있는 세션의 읽지 못한 표지·저장소 허용 목록·`provider ls` 실패)와 RPC→메서드 연결, D41·D42 분기에 빨개지는 시험 추가 | 이 스펙 R22·잠정 결정 D38·D42·태스크 분해 | T7 팀 리뷰 BLOCK(보안 F1·F3, 정확성 F1~F4) |
 | 2026-11-29 | T8a 실환경 검증 반영 — 서버 입구의 `import.meta.url` 적재 실패 수정(D45), U2·U3·U7·U11·U12 관측 기록, R3 기본값이 Paseo 안에서는 없음을 명시, C28·C40의 `config.json` 비교에서 `plugin install`이 쓰는 자기 항목 제외, C28 완료 표시 | 이 스펙 미확인·잠정 결정·완료 기준 | 에픽 #43 T8a — 실제 Paseo 0.18.1에서 설치가 `Invalid URL`로 실패, 검증 기록 `_workspace/relay-dashboard/t8a/verification-record.md` |
 | 2026-11-29 | T9 설치 연동이 정한 세부 계약 — 설치 판정을 버전 대신 설치 출처로(D46, `plugin update` 제거, 다른 출처는 바꾸지 않고 실패), 등록 확인 성공 조건에 `status === "running"`·출처 일치, `error`는 없어도 됨(D47), 설정은 쓰지 않고 `paseoCli` 절대 경로까지 출력(D48), C41·R27 4·5·6단계·출력 줄 개정, U10·U12 관측, D31에 대체 표시·D32 확정·형식 오류 사유 우선 |  이 스펙 R27·T9 인터페이스·C41·미확인·잠정 결정 | 에픽 #43 T9 — Paseo 0.18.1 실물 `plugin ls` 항목에 `version`이 없고 정상이면 `error` 키도 없어, 이전 문구대로면 매번 재설치·정상 설치도 실패였다. 같은 id 재설치 거절, `remove`가 설정까지 지움(데몬 코드 실측) |
+| 2026-11-29 | T8b 문서 정정 — 체인 상태 판정 규칙에 `세션 없음`과 하네스 기록(대기 기록·멈춤 표지)을 읽지 못한 `확인 안 됨` 분기를 코드(`server/model.ts` `deriveChainState`)대로 넣고 1~8 번호는 유지, 상태 다이어그램에 `세션 없음` 추가와 `확인 안 됨`을 뺀 이유 한 문장, 재개 시퀀스 다이어그램 신설(보내기 직전 이슈·체인 재조회, 거절 분기, `run` 뒤 `detach`)과 에픽 #43 본문 「흐름」 정본 포인터 삭제, D24에 「D48이 대체」 표시, R27 5단계를 U12 관측·D48 결정대로 고침, C13에서 「work-tracker 템플릿 형태」 삭제(템플릿이 이제 `T0`/`T1` ID를 씀 — 동작·시험은 그대로), 상태 「초안」→「구현됨(T8b 독립 리뷰 대기)」 | 이 스펙 머리말·R27·설계 개요(체인 상태 도출·재개의 흐름)·C13·D24 | 에픽 #43 T8b 관례 리뷰 F5~F9 — 스펙이 구현과 어긋나 있었고, 재개 순서의 정본이 낡은 이슈 본문을 가리켰다 |
+| 2026-11-29 | T8b 리뷰 반영 동작 기록 — `impactCheckedAt`이 60초 넘게 미래이면 만료(서버 `impact-expired`·화면 승인 닫힘·「미래 시각」 표시와 경고 문구, R19·D13·C26), 도우미가 읽는 쪽 형식이 아니거나 60초 넘게 미래인 `impactCheckedAt`을 65로 거부(스키마 표·R11·C2), `harnessRoot` 기본값 삭제 — 비면 언제나 「harnessRoot 설정 필요」(R3·D45·U7), 재개 화면 제공자 변경 시 모델 비움·되돌리면 복원(D36), 재개 보내기도 같은 에이전트 변경 진행 중이면 닫힘 — 화면 연결은 시험 없음(R21), `esbuild` 0.28.2 정확 고정(D34), 대기 기록·멈춤 표지를 `O_NOFOLLOW\|O_NONBLOCK`·16 KiB 이하 일반 파일로만 읽음 — 대기 기록은 「형식 밖」 1건, 표지는 `확인 안 됨`, 표지 16 KiB 상한은 새 규칙(R22·R10), T0 시험 골격(`shared/not-implemented.ts`·`expectedFailure` 도우미) 삭제를 과거형으로 기록(「시험 접점 (T0)」) | 이 스펙 R3·R10·R11·R19·R21·R22·대기 기록 스키마·시험 접점·C2·C26·D13·D34·D36·D45·U7 | 에픽 #43 T8b 독립 리뷰(보안 S1·S2, 정확성 F2·F4, 관례 F1 등) 반영 구현 — 구현자 A 보고 `_workspace/relay-dashboard/t8b/phase3_implementer_reworkA.md` |
+| 2026-11-29 | T8b 독립 리뷰 판정 — C29·C30 완료 표시, 상태 「구현됨」. team-review 팀 모드(정확성·시험·보안·규약 4관점 + 통합): 1차 BLOCK(필수 2 — 미래 `impactCheckedAt`이 10분 신선도 게이트를 영원히 열어 둠, T0 골격 잔존), 1차 재작업 뒤 시험 관점 BLOCK(필수 2 — 60초 경계·일반 파일/16 KiB 검사를 붙잡는 시험 없음), 2차 재작업 뒤 4관점 모두 PASS(필수 0). 보안 S2b(표지 쓰기의 FIFO 행) 함께 수정 — R16·C25에 FIFO 사례 추가. 판정은 C1~C28·C31~C43 전부 충족 | 이 스펙 머리·R16·C25·C29·C30·변경 이력 | 에픽 #43 T8b — §13-3 독립 리뷰, C29가 판정과 C30 문서를 한 커밋에 요구 |

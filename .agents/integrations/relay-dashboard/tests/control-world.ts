@@ -4,7 +4,7 @@ import { createControl } from "../server/control";
 import { epicLabel } from "../server/epic-label";
 import { createExecutor, type Runner } from "../server/executor";
 import { createService } from "../server/service";
-import { MIN, PLUGIN_DIR, ago, fakeRunner, fixture, harnessRoot, writeJson, type Reply } from "./helpers";
+import { MIN, ago, fakeRunner, fixture, harnessRoot, writeJson, type Reply } from "./helpers";
 
 // A fake GitHub + Paseo for the control tests (T0, spec 「시험 접점 (T0)」). Replies route by argv;
 // expected argv in the tests are literals, never built by implementation code.
@@ -111,7 +111,6 @@ export function setupControl(world = new ControlWorld(), root = harnessRoot()) {
   const deps = {
     exec: createExecutor(run),
     readSettings: async () => ({ harnessRoot: root, repositories: [REPO], paseoCli: "paseo" }),
-    pluginDir: PLUGIN_DIR,
     now: () => NOW,
   };
   const control = createControl(deps);

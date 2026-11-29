@@ -123,9 +123,14 @@ const refusals: [string, (s: ReturnType<typeof setupControl>) => Record<string, 
     s.world.failing.add("paseo");
     return { agentId: OWNER, recordId: writeRecord(s.root, OWNER, "confirm").rid };
   }],
-  ["../ in ids", (s) => {
-    writeRecord(s.root, OWNER, "confirm");
-    return { agentId: "../x", recordId: "../../AGENTS" };
+  ["../ in the agent id", (s) => ({ agentId: "../x", recordId: writeRecord(s.root, OWNER, "confirm").rid })],
+  ["../ in the record id", (s) => {
+    // An ended owner, so only the record id can refuse; the file the id points at exists.
+    const ended = "aaaaaaaa-0000-4000-8000-0000000000ee";
+    s.world.sessions.push({ id: ended, alive: false, created: Date.parse("2026-11-29T04:00:00Z") });
+    writeRecord(s.root, ended, "confirm");
+    writeJson(join(s.root, "_workspace/relay/AGENTS.json"), { keep: true });
+    return { agentId: ended, recordId: "../../AGENTS" };
   }],
 ];
 

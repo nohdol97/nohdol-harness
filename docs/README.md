@@ -90,6 +90,7 @@
 | [064](adr/064-session-merge-and-continuous-run.md) | 2026-11-25 | 활성 | **세션 직접 머지·연속 진행을 모든 프로젝트로 확대** — 독립 리뷰 PASS와 전체 시험 통과 뒤 CI를 기다리지 않고 머지, 프로젝트·설치 프로필 구분 없음. §3·브랜치 보호·반출 제한은 유지 |
 | [065](adr/065-pstack-partial-adoption.md) | 2026-11-26 | 활성 | **pstack 부분 채택** — 통설치 기각, 변이 검사(team-review Tests)·소비 경로 기준 위험 해소(reviewer)·공유 전제 검증(implementer·troubleshooter) 3건 이식 |
 | [067](adr/067-epic-test-scaffold-first.md) | 2026-11-29 | 활성 | **코드 에픽 T0 테스트 골격 선행** — 남은 태스크의 모든 완료 기준 테스트를 엄격한 실패 예상 표시로 먼저 머지, 머지·면제 전 T0 범위(참조 문서 §1) 안 구현 태스크 보류, 기존 에픽 소급, PKI 9항 예외 |
+| [068](adr/068-relay-dashboard.md) | 2026-11-29 | 활성 | **이어달리기 관제 대시보드를 Paseo 플러그인으로** — GitHub 에픽·Paseo 상태의 읽기 위주 사본(G5), 고정 argv 제어, `_workspace/relay/`의 대기 기록·멈춤 표지(§4 보존 예외), 신뢰 필터, harness-install 연동. Paperclip 패널 부활 기각 |
 
 **대체 체인**: tdd-gate는 008(Claude Code 한정 PreToolUse) → 014(git 계층 추가, 도구 무관) → 015(git 계층 단일화, PreToolUse 제거)로 진화했고, 예외 경로의 `dev/` 항목은 024로 제거됐다. 008·014의 나머지 결정(차단 지점·fail-open·나머지 예외·commit-msg 선택·전역 hooksPath 등)은 유효하다. Codex 훅은 019(SessionStart 병행) → 029(파리티 기본값) → 031(인라인 설정·trust·실측 계약)로 정렬됐다. 그 밖의 부분 대체: 티어 모델명·REGISTRY.md 추적은 001·004 → 005(탈모델명·미추적), CLAUDE.md 산문 포인터·변경 이력 위치는 001 → 021(`@AGENTS.md` 임포트·changelog 분리), 공용 Markdown agent를 Codex가 직접 읽는 가정은 001 → 027(역할 원본 유지+TOML 어댑터), `project/`·`dev/` 미추적은 002 → 024(`dev/` 제거).
 
@@ -129,7 +130,7 @@
 | [2026-10-08-retire-harness-review](specs/2026-10-08-retire-harness-review.md) | 구현됨 | 일일·주간 리뷰 스킬·알림·활성 참조 제거 | 056 |
 | [2026-10-07-long-command-logs](specs/2026-10-07-long-command-logs.md) | 구현됨 | 장기 명령 원본 로그·전체 스위트 공유 한도 | — |
 | [2026-11-28-inflight-stopped-test-cli-class](specs/2026-11-28-inflight-stopped-test-cli-class.md) | 초안(미구현) | in-flight survey 정지 판정을 작성자 CLI 종류에 맞추기 — 노트에 작성자 CLI 기록 | — |
-| [2026-11-29-relay-dashboard](specs/2026-11-29-relay-dashboard.md) | 초안(미구현) | `.agents/integrations/relay-dashboard/`(`setup.py` 포함), `.agents/hooks/{session-handoff.py,relay-pending.py}`, orchestrate 이어 달리기, `.agents/skills/harness-install/SKILL.md` — 이어달리기 관제 대시보드(에픽 #43) | — |
+| [2026-11-29-relay-dashboard](specs/2026-11-29-relay-dashboard.md) | 구현됨 | `.agents/integrations/relay-dashboard/`(`setup.py` 포함), `.agents/hooks/{session-handoff.py,relay-pending.py}`, orchestrate 이어 달리기, `.agents/skills/harness-install/SKILL.md` — 이어달리기 관제 대시보드(에픽 #43) | 068 |
 
 ## 운영 절차 — `docs/runbooks/`
 

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { epicLabel } from "../server/epic-label";
@@ -156,6 +157,21 @@ test("C25 marker write failure still stops and sends, with warning", async () =>
   assert.ok(out.steps.some((s) => s.step === "marker" && !s.ok));
 });
 
+test("C25 a FIFO at the marker path does not block stop-now: marker fails, stop and send still run", async () => {
+  const { control, ran, root } = setupControl();
+  mkdirSync(dirname(markerPath(root, OWNER)), { recursive: true });
+  execFileSync("mkfifo", [markerPath(root, OWNER)]);
+  const out = parsed(await Promise.race([
+    control.stopNow({ agentId: OWNER }),
+    new Promise<never>((_, reject) => setTimeout(() => reject(new Error("stop-now hung on the marker write")), 2000).unref()),
+  ]));
+  assert.ok(out.status === "accepted", JSON.stringify(out));
+  assert.deepEqual(out.steps, [{ step: "marker", ok: false }, { step: "stop", ok: true }, { step: "send", ok: true }]);
+  assert.ok(out.warnings.includes("후속 세션 차단이 보장되지 않음"));
+  assert.equal(ran("stop").length, 1);
+  assert.equal(ran("send").length, 1);
+});
+
 test("C25 pause-after-task writes the marker and sends nothing", async () => {
   const { control, ran, root } = setupControl();
   const out = parsed(await control.pauseAfterTask({ agentId: OWNER }));
@@ -202,6 +218,15 @@ const approveCases: [string, (s: ReturnType<typeof setupControl>) => Record<stri
   ["confirmWord mismatch", (s) => ({ ...approval(s), confirmWord: "cluster-b" }), "confirm-word"],
   ["impact older than 10 min", (s) => {
     const { rid, fingerprint } = writeRecord(s.root, OWNER, "confirm", { impactCheckedAt: ago(NOW, 11 * MIN) });
+    return { agentId: OWNER, recordId: rid, fingerprint, confirmWord: "cluster-a", impactChecked: true };
+  }, "impact-expired"],
+  ["impact time more than 60 s in the future", (s) => {
+    // A local time written with a UTC suffix on a +09:00 machine reads 9 h ahead (T8b correctness F1).
+    const { rid, fingerprint } = writeRecord(s.root, OWNER, "confirm", { impactCheckedAt: ago(NOW, -9 * 60 * MIN) });
+    return { agentId: OWNER, recordId: rid, fingerprint, confirmWord: "cluster-a", impactChecked: true };
+  }, "impact-expired"],
+  ["impact time 61 s in the future (just past the 60 s skew)", (s) => {
+    const { rid, fingerprint } = writeRecord(s.root, OWNER, "confirm", { impactCheckedAt: ago(NOW, -61_000) });
     return { agentId: OWNER, recordId: rid, fingerprint, confirmWord: "cluster-a", impactChecked: true };
   }, "impact-expired"],
   ["fingerprint changed on re-read", (s) => {

@@ -94,7 +94,7 @@ function ConfirmCard(props: Common & CardOutcome & { record: ConfirmRecord }) {
       <Header {...props} />
       <Body colors={colors}>{`영향 범위 · ${record.impact.join(" / ")}`}</Body>
       <Muted colors={colors}>{`영향 범위 측정 ${ago(record.impactCheckedAt, now)}`}</Muted>
-      {v.expired ? <Warn colors={colors}>영향 범위 근거가 10분을 넘었습니다 — 승인을 닫습니다. 에이전트에게 다시 확인시키세요.</Warn> : null}
+      {v.expired ? <Warn colors={colors}>{v.future ? "영향 범위 측정 시각이 미래입니다 — 만료로 처리해 승인을 닫습니다. 에이전트에게 다시 확인시키세요." : "영향 범위 근거가 10분을 넘었습니다 — 승인을 닫습니다. 에이전트에게 다시 확인시키세요."}</Warn> : null}
       <Body colors={colors}>{`되돌리는 방법 · ${record.undo}`}</Body>
       {record.irreversible ? <Warn colors={colors} danger>완전 복구 불가</Warn> : null}
       <Checkbox label="영향 범위와 되돌리는 방법을 확인했습니다" checked={checked} onChange={setChecked} colors={colors} />

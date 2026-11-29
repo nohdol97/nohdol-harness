@@ -1,5 +1,5 @@
 import { statSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { REPO } from "../shared/patterns";
 import { validPaseoCli } from "./executor";
 
@@ -31,20 +31,16 @@ const isHarnessRoot = (path: string) =>
 
 const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every((v) => typeof v === "string");
 
-export function validateConfig(raw: unknown, pluginDir: string | undefined): Config {
+export function validateConfig(raw: unknown): Config {
   const settings = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
 
+  // No default: Paseo 0.18.1 evaluates the server as a cjs bundle with no module location (D45); setup.py prints the value (D48).
   const rootSetting = settings.harnessRoot;
-  let harnessRoot: Check<string>;
-  if (rootSetting === undefined || rootSetting === "") {
-    // In-place install only (U7): three levels above .agents/integrations/relay-dashboard.
-    const guess = pluginDir === undefined ? undefined : resolve(pluginDir, "..", "..", "..");
-    harnessRoot = guess !== undefined && isHarnessRoot(guess) ? { ok: true, value: guess } : { ok: false, detail: "harnessRoot 설정 필요" };
-  } else {
-    harnessRoot = typeof rootSetting === "string" && isHarnessRoot(rootSetting)
+  const harnessRoot: Check<string> = rootSetting === undefined || rootSetting === ""
+    ? { ok: false, detail: "harnessRoot 설정 필요" }
+    : typeof rootSetting === "string" && isHarnessRoot(rootSetting)
       ? { ok: true, value: rootSetting }
       : { ok: false, detail: "harnessRoot에 AGENTS.md와 .agents/hooks/session-handoff.py가 없음" };
-  }
 
   const cli = settings.paseoCli === undefined || settings.paseoCli === "" ? "paseo" : settings.paseoCli;
   const paseoCli: Check<string> = typeof cli === "string" && validPaseoCli(cli)

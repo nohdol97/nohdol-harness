@@ -72,6 +72,7 @@ python3 .agents/hooks/integrity-check.py
 | `.agents/hooks/` | Claude Code·Codex 세션 훅과 무결성 검사 |
 | `.agents/githooks/` | 테스트 없는 코드와 시크릿 커밋을 막는 git 훅 |
 | `.agents/projects/` | 하위 프로젝트 하네스의 설치처별 원본 |
+| `.agents/integrations/relay-dashboard/` | 이어달리기 관제 대시보드 — 에픽 진행과 세션 체인을 Paseo 앱 화면에서 보고 제어하는 플러그인([설명](.agents/integrations/relay-dashboard/README.md)) |
 | `.codex/`, `.claude/`, `.pi/` | 세 CLI(Claude Code·Codex·Pi)가 같은 하네스 자산을 읽게 하는 연결 계층 |
 | `docs/` | ADR, 스펙, 제안서, 변경 이력 |
 | `_workspace/` | 팀 보고서와 세션 운영 산출물. git 미추적 |

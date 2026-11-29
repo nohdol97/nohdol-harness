@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { readdir, readFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { open, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { AGENT_ID, REPO, TASK } from "../shared/patterns";
@@ -81,6 +82,30 @@ export function parseJson<T>(stdout: string, source: Source, checkedAt: number, 
     : { ok: false, source, checkedAt, reason: "확인 안 됨", detail: `${tool}: 형식 다름` };
 }
 
+// Pending records and pause markers are both at most 16 KiB.
+const MAX_RECORD_BYTES = 16 * 1024;
+const NOT_BOUNDED = "ENOTBOUNDED";
+
+/**
+ * A harness record file's bytes: never follows a symlink or blocks on a FIFO (security review T8b S2). Anything but a
+ * regular file of at most `MAX_RECORD_BYTES` throws with code ELOOP (a symlink) or ENOTBOUNDED; ENOENT passes through.
+ */
+async function readRecordFile(path: string): Promise<Buffer> {
+  const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+  try {
+    const info = await file.stat();
+    if (!info.isFile() || info.size > MAX_RECORD_BYTES) throw Object.assign(new Error("not a bounded regular file"), { code: NOT_BOUNDED });
+    // Read one byte past the cap so a file that grew after fstat is caught too.
+    const buf = Buffer.alloc(MAX_RECORD_BYTES + 1);
+    let length = 0;
+    for (let n = -1; n !== 0 && length < buf.length; length += n) n = (await file.read(buf, length, buf.length - length)).bytesRead;
+    if (length > MAX_RECORD_BYTES) throw Object.assign(new Error("record grew past the cap"), { code: NOT_BOUNDED });
+    return buf.subarray(0, length);
+  } finally {
+    await file.close();
+  }
+}
+
 const unreadable = (checkedAt: number, detail: string): Read<never> => ({ ok: false, source: "harness", checkedAt, reason: "확인 안 됨", detail });
 const code = (e: unknown) => (e as { code?: unknown }).code;
 
@@ -89,7 +114,7 @@ export async function readPause(root: string, agentId: string, checkedAt: number
   const dir = join(root, "_workspace/relay/pause");
   let bytes: Buffer;
   try {
-    bytes = await readFile(join(dir, `${agentId}.json`));
+    bytes = await readRecordFile(join(dir, `${agentId}.json`));
   } catch (e) {
     if (code(e) !== "ENOENT") return unreadable(checkedAt, "멈춤 표지 읽기 실패");
     try {
@@ -118,7 +143,6 @@ export async function readPause(root: string, agentId: string, checkedAt: number
 }
 
 // Pending record schema v1 (spec table; producer relay-pending.py validate()).
-const MAX_RECORD_BYTES = 16 * 1024;
 const RECORD_ID = /^[0-9a-f]{12}$/;
 const OFFSET_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
 const offsetTime = z.string().regex(OFFSET_TIME).refine((s) => !Number.isNaN(Date.parse(s)));
@@ -176,8 +200,8 @@ export async function readPending(root: string, checkedAt: number): Promise<Read
       }
       for (const file of await readdir(join(base, owner.name))) {
         if (file.startsWith(".")) continue;
-        const bytes = AGENT_ID.test(owner.name) && /^[0-9a-f]{12}\.json$/.test(file) ? await readFile(join(base, owner.name, file)) : null;
-        const rec = bytes && bytes.length <= MAX_RECORD_BYTES ? parseRecord(bytes) : null;
+        const bytes = AGENT_ID.test(owner.name) && /^[0-9a-f]{12}\.json$/.test(file) ? await boundedOrNull(join(base, owner.name, file)) : null;
+        const rec = bytes ? parseRecord(bytes) : null;
         if (rec && rec.agentId === owner.name && `${rec.id}.json` === file) {
           records.push({ ...rec, fingerprint: createHash("sha256").update(bytes!).digest("hex").slice(0, 16) });
         } else malformed++;
@@ -187,6 +211,16 @@ export async function readPending(root: string, checkedAt: number): Promise<Read
     return unreadable(checkedAt, "대기 기록 읽기 실패");
   }
   return { ok: true, source: "harness", checkedAt, value: { records, malformed } };
+}
+
+/** A symlink, FIFO, device or oversize file is one malformed record; any other read error makes the whole inbox unreadable. */
+async function boundedOrNull(path: string): Promise<Buffer | null> {
+  try {
+    return await readRecordFile(path);
+  } catch (e) {
+    if (code(e) === "ELOOP" || code(e) === NOT_BOUNDED) return null;
+    throw e;
+  }
 }
 
 function parseRecord(bytes: Buffer) {

@@ -1,0 +1,201 @@
+# 이어달리기 관제 대시보드 (Paseo 플러그인)
+
+긴 작업 체인(GitHub 에픽 이슈 하나를 세션이 차례로 이어 받아 처리하는 「이어달리기」)을 Paseo 앱 화면 하나에서 보고 제어하는 Paseo 0.18.1 클라이언트·서버 플러그인이다. 화면은 GitHub 이슈와 Paseo 상태를 읽은 **사본**일 뿐이고, 권위 있는 상태는 갖지 않는다. 설정 키·기록 형식·종료 코드·설치 절차를 확인하거나, 플러그인 코드를 고치거나, 설치가 실패한 이유를 찾을 때 연다. 설계 근거는 [스펙](../../../docs/specs/2026-11-29-relay-dashboard.md)과 [ADR 068](../../../docs/adr/068-relay-dashboard.md)에 있다.
+
+## 구조
+
+```text
+relay-dashboard/
+├── paseo-plugin.json      매니페스트 — id nohdol-relay-dashboard, requirements.paseo ">=0.18.1"(상한 없음)
+├── index.server.ts        서버 입구 — 설정 등록, 실행기·조회 서비스·제어 서비스를 만들어 RPC 등록
+├── index.client.tsx       클라이언트 입구 — 화면 1개·사이드바 항목 등록
+├── server/                플러그인 서버 — 유일한 명령 실행 지점
+│   ├── executor.ts        고정 argv 실행기(shell: false, 시간 제한, 출력 상한, Windows에서는 실행 안 함)
+│   ├── config.ts          설정 4키 검증 — 키마다 따로 검증해 틀린 키는 그 영역만 「설정 필요」
+│   ├── sources.ts         CLI 출력과 하네스 기록 파일(멈춤 표지·대기 기록)을 읽어 검증·가림
+│   ├── model.ts           순수 상태 모델 — 체인 상태 판정, 진행 로그·PR 연결, 신뢰 필터
+│   ├── service.ts         읽기 RPC 처리(전체 현황·에픽 상세·승인 대기함), GitHub 응답 60초 재사용
+│   ├── control.ts         제어 RPC 처리(재개·메시지·즉시 중지·멈춤 예약/취소·승인·거절·답변·재확인·기록 닫기)
+│   ├── handlers.ts        읽기 RPC 3개와 제어 RPC 11개 등록
+│   └── epic-label.ts      relay-epic 라벨 값 인코딩(파이썬 쪽 쌍은 session-handoff.py)
+├── shared/                양쪽이 같이 쓰는 계약
+│   ├── settings.ts        설정 스키마(id relay, scope host)
+│   ├── contracts.ts       읽기 RPC 계약(z.strictObject)
+│   ├── control-contracts.ts 제어 RPC 계약
+│   ├── patterns.ts        에이전트 id·저장소·태스크 ID 정규식
+│   ├── delivery.ts        전송 결과 「접수됨」/「반영됨」 판정
+│   └── impact.ts          영향 범위 측정 시각 신선도(10분 경과·60초 넘는 미래면 만료) 판정
+├── client/                화면 컴포넌트 — React Native 기본 요소만
+│   ├── screen.tsx 등      화면(내부 탭: 전체 현황·에픽 상세·승인 대기함)·사이드바·모달
+│   └── logic/             React 없는 화면 판정 함수(시험이 node:test로 직접 불러옴)
+├── tests/                 node:test 시험(*.test.ts)과 실측 모양 fixture
+├── setup.py               harness-install이 부르는 설치 도우미
+└── setup_test.py          설치 도우미·문서 계약 시험(가짜 paseo CLI 사용)
+```
+
+이 디렉터리 밖에 있는 짝:
+
+| 경로 | 역할 |
+|---|---|
+| `.agents/hooks/relay-pending.py` | 에이전트가 사용자 확인·질문으로 멈출 때 대기 기록을 쓰고(`add`·`update`), 대시보드 답을 대조하고(`check`), 지운다(`resolve`) |
+| `.agents/hooks/session-handoff.py` | `paused [--honor]`(멈춤 표지 읽기), `spawn`(표지가 있으면 77로 후속 거절, `--epic` 라벨), `context --agent <id> --json`(다른 세션 컨텍스트 측정) |
+| `.agents/skills/orchestrate/SKILL.md` | 태스크 경계마다 `paused`를 읽는 규칙과 대기 기록을 묻기 전에 쓰는 규칙 |
+| `.agents/skills/harness-install/SKILL.md` 3j | 설치 때 `setup.py`를 묻지 않고 실행하는 단계 |
+| `_workspace/relay/` | 멈춤 표지(`pause/`)와 대기 기록(`pending/`) — 세션 간 보존 예외(루트 `AGENTS.md` §4) |
+
+## 동작 방식
+
+1. **조회**: 화면이 보이는 동안 30초마다(수동 새로고침도 가능) 서버 RPC를 부른다. 서버는 `gh`(읽기 전용)·`paseo ls|inspect`·`session-handoff.py context --agent`·`_workspace/relay/` 파일을 읽어, 값마다 읽은 시각을 붙여 돌려준다. 읽지 못한 값은 마지막 값을 보이지 않고 「확인 안 됨」, 10분 지난 값은 흐리게 표시한다.
+2. **신뢰 필터**: 에픽 이슈와 PR은 작성자 `author.login`이 `trustedLogins`에 든 것만, 진행 로그 코멘트는 `authorAssociation`이 `OWNER`·`MEMBER`·`COLLABORATOR`인 것만 믿는다. 공개 저장소라 누구나 코멘트를 달 수 있기 때문이다. 두 목록은 따로 동작한다 — 진행 로그의 신뢰는 저장소 관계(`authorAssociation`)로만 정하고 `trustedLogins`는 보지 않는다(`server/model.ts` `TRUSTED_ASSOCIATIONS`·`parseComments`). 그래서 재개 프롬프트의 「첫 행동」(최신 신뢰 진행 로그의 「다음」)은 `trustedLogins`를 좁혀도 저장소 협업자(`COLLABORATOR`)·조직 구성원(`MEMBER`)·소유자(`OWNER`) 누구나 정할 수 있다. `trustedLogins`가 막는 것은 에픽 이슈 자체(작성자가 목록 밖이면 재개 미리 보기가 열리지 않는다)와 PR 연결이다. 재개 프롬프트는 사용자가 미리 보고 고칠 수 있고 외부 텍스트 봉투가 붙는다(스펙 R7·R14·D19). `<private>…</private>` 구간은 클라이언트로 보내지 않는다.
+3. **체인 상태**: `paseo ls -a -g --json`에서 같은 `relay-epic` 라벨 세션을 `handoff-from` 라벨로 이어 체인을 만든다. 세션 생사는 Paseo `status`가 아니라 끝남 증거(`closed`·보관)로 정한다 — 일하는 중에도 `idle`로 보이기 때문이다.
+4. **승인 1건**: 에이전트가 `relay-pending.py add`로 대기 기록을 쓰고 채팅으로도 묻는다. 사용자가 승인 대기함에서 「영향 범위와 되돌리는 방법을 확인했습니다」를 체크하고 `confirmWord`를 정확히 입력하면, 서버가 기록을 다시 읽어 지문·입력어·중복 전송 장부를 검증한 뒤 고정 문구를 `paseo send --no-wait --behavior steer`로 보낸다. 에이전트는 `check`로 지문을 대조한 뒤 `resolve`하고 행동한다.
+5. **멈춤**: 「현재 태스크 뒤 멈춤」은 `after-task` 표지만 쓴다(메시지 없음). 즉시 중지는 `stop` 표지 쓰기 → `paseo stop` → 고정 중지 문구(`--behavior interrupt`)를 한 단계가 실패해도 모두 시도한다. 세션은 태스크 경계마다 `paused`를 읽고 멈추며, 진행 로그를 남긴 뒤 `paused --honor`로 `honoredAt`을 기록한다. `spawn`은 표지가 있거나 읽지 못하면 77로 후속을 띄우지 않는다.
+6. **재개**: 체인 마지막 세션이 끝났거나 `honoredAt`이 있는 표지가 있을 때만 열린다. 최신 신뢰 진행 로그의 「다음」으로 만든 프롬프트(외부 텍스트 봉투 포함)를 사용자가 미리 보고 고친 뒤 `paseo run`으로 새 세션을 띄운다.
+
+서버가 디스크에 쓰는 것은 멈춤 표지 쓰기·지우기와 주인 세션이 끝난 대기 기록 1건 지우기뿐이다. GitHub에는 아무것도 쓰지 않는다.
+
+## 참조 상세
+
+### 설정 키
+
+설정 스키마는 `shared/settings.ts`(id `relay`, scope `host`), 검증은 `server/config.ts`다. 값은 Paseo 앱의 플러그인 설정 화면에서 넣는다 — `setup.py`는 설정을 쓰지 않고 넣을 값만 출력한다(공식 CLI 쓰기 경로가 없음, 스펙 D48). T8a 실측에서 저장 위치는 `~/.paseo/plugin-settings/nohdol-relay-dashboard/relay.json`이었다.
+
+| 키 | 형식 | 기본값 | 검증(틀리면 그 영역만 「설정 필요」) |
+|---|---|---|---|
+| `harnessRoot` | 문자열 | 없음(비면 「harnessRoot 설정 필요」) | 절대 경로이고 그 아래 `AGENTS.md`와 `.agents/hooks/session-handoff.py`가 파일로 있어야 함 |
+| `repositories` | 문자열 배열 | 없음 | `owner/name` 1~20개, 중복 없음 |
+| `trustedLogins` | `{ "owner/name": ["login", …] }` | 키가 없으면 저장소 소유자 1명(`gh repo view <repo> --json owner`) | 저장소별 GitHub 로그인 목록. 표에 그 저장소가 없거나 빈 목록이면 소유자 1명. 값이 형식에 맞지 않으면 그 저장소가 「설정 필요」. **진행 로그(재개 「다음」)의 신뢰 범위는 이 목록이 아니다** — 저장소 관계 `OWNER`·`MEMBER`·`COLLABORATOR`(위 「동작 방식」 2) |
+| `paseoCli` | 문자열 | `paseo` | `paseo`이거나 파일 이름이 `paseo`인 절대 경로 |
+
+- `harnessRoot`에는 **기본값이 없다** — 비어 있으면 언제나 「harnessRoot 설정 필요」이므로 반드시 넣는다(스펙 R3·D45). Paseo 0.18.1은 서버 코드를 `cjs` 번들로 `eval`해 `import.meta.url`이 없어 플러그인 위치에서 기본값을 구할 수 없었고, T8b에서 그 기본값을 지웠다.
+- 플러그인 서버의 `PATH`에는 `paseo`가 없었다(T8a 실측). `paseoCli`에는 `setup.py`가 출력한 절대 경로를 넣는다.
+
+### 대기 기록 스키마 (v1)
+
+위치: `_workspace/relay/pending/<agentId>/<recordId>.json`. 쓰는 쪽은 `relay-pending.py`(`validate()`), 읽는 쪽은 `server/sources.ts`(`pendingSchema`)이고 두 곳이 같은 규칙을 검사한다. 호출자는 `kind`·`epic`·`task`·`what`·`why`와 종류별 필드만 넣는다. 도우미가 `version`·`id`·`agentId`·`createdAt`을 채우며, 이 넷이나 표에 없는 필드를 넣으면 거부한다.
+
+| 필드 | 종류 | 형식 |
+|---|---|---|
+| `version` | 공통(도우미) | `1` |
+| `id` | 공통(도우미) | 16진 12자 |
+| `agentId` | 공통(도우미) | `PASEO_AGENT_ID` 값(소문자 UUID) |
+| `createdAt` | 공통(도우미) | ISO 8601, UTC 오프셋 포함. `update`는 원래 값을 유지 |
+| `kind` | 공통 | `confirm` 또는 `question` |
+| `epic` | 공통 | `null` 또는 `{"repo":"owner/name","issue":양의 정수}` |
+| `task` | 공통 | `null` 또는 태스크 ID(`[A-Z]+[0-9]+[a-z]?` — `T4`·`T8a`) |
+| `what` | 공통 | 비지 않은 300자 이하 |
+| `why` | 공통 | 1,000자 이하(빈 문자열 허용) |
+| `impact` | `confirm` | 비지 않은 200자 이하 문자열 1~20개 |
+| `impactCheckedAt` | `confirm` | `YYYY-MM-DDTHH:MM[:SS[.소수]]` 뒤에 `Z` 또는 `±HH:MM`(ASCII 숫자 — `+0000`·공백 구분·압축 형식은 거부). 지금보다 60초 넘게 미래면 도우미가 65로 거부한다. 10분이 지났거나 60초 넘게 미래이거나 읽을 수 없으면 서버·화면 모두 만료로 보고 승인을 닫으며 「다시 확인 요청」만 연다 |
+| `undo` | `confirm` | 비지 않은 500자 이하 |
+| `irreversible` | `confirm` | 참·거짓 |
+| `confirmWord` | `confirm` | 공백 없는 1~80자 — 사용자가 그대로 입력할 대상 이름 |
+| `options` | `question` | `{"id","label","suggested"}` 6개 이하. `id`는 `[A-Za-z0-9_-]{1,40}`·중복 없음, `label`은 비지 않은 200자 이하, `suggested`는 참·거짓. `freeText`가 거짓이면 1개 이상 |
+| `freeText` | `question` | 참·거짓 — 참이면 2,000자 이하 자유 답변을 받는다 |
+
+- 파일 전체(최종 UTF-8 바이트)는 16 KiB 이하다. secret-gate `PATTERNS`에 걸리는 문자열이나 `<private>` 태그가 있으면 거부한다.
+- **지문**은 파일 바이트 sha256의 앞 16자(16진)다. `add`·`update`가 `<id> <지문>`을 출력하고, `check` 인자·화면·전송 문구가 모두 이 16자를 쓴다.
+- 쓰기는 같은 디렉터리의 점으로 시작하는 임시 파일 → 이름 바꾸기다. 서버는 점으로 시작하는 파일을 건너뛴다.
+- 서버는 기록을 심볼릭 링크를 따라가지 않고 막히지 않게 열며(`O_NOFOLLOW|O_NONBLOCK`), 16 KiB 이하 일반 파일만 읽는다. 심볼릭 링크·FIFO·16 KiB 초과 파일은 「형식 밖 기록」 1건으로 센다.
+
+`relay-pending.py` 명령:
+
+| 명령 | 뜻 |
+|---|---|
+| `add [FILE]` | FILE(없으면 stdin)의 JSON으로 새 기록 |
+| `update RECORD_ID [FILE]` | 같은 id로 내용 교체(지문이 바뀐다) |
+| `check RECORD_ID FINGERPRINT` | 호출한 세션 자기 디렉터리에 기록이 있고 지문이 같을 때만 0 |
+| `resolve RECORD_ID` | 자기 디렉터리의 그 기록 삭제 |
+
+### 멈춤 표지 형식
+
+위치: `_workspace/relay/pause/<agentId>.json`. 대시보드 서버가 쓰고(`server/control.ts` — 임시 파일 없이 `O_NOFOLLOW`로 제자리 쓰기), 세션이 `session-handoff.py paused`로 읽는다.
+
+```json
+{"version": 1, "agentId": "<소문자 UUID>", "reason": "after-task", "requestedAt": "<ISO 8601>"}
+```
+
+- `reason`은 `after-task`(현재 태스크 뒤 멈춤) 또는 `stop`(즉시 중지)이다.
+- `paused --honor`가 유효한 표지에 `honoredAt`을 더한다(원자적 다시 쓰기, 처음 값 유지). `honoredAt`은 「진행 로그를 남기고 바통을 넘겼다」는 뜻이고, 재개는 이 값이 있어야 열린다. 키가 있기만 하면 기록된 것으로 본다.
+- 표지는 체인 종료 사유의 증거로 남긴다. 예약 취소는 `after-task`이고 `honoredAt`이 없을 때만 표지를 지운다.
+- 서버는 표지도 대기 기록과 같이 `O_NOFOLLOW|O_NONBLOCK`로 열고 16 KiB 이하 일반 파일만 읽는다. 심볼릭 링크·FIFO·16 KiB 초과 표지는 「확인 안 됨」이다(멈춤 여부를 판정할 수 없음).
+- 하네스 루트는 두 파이썬 도우미 모두 스크립트 자기 위치에서 구하며 cwd·환경 변수로 바꿀 수 없다. 에이전트 id는 UUID 형식을 통과해야만 경로에 들어간다.
+
+### 종료 코드
+
+`session-handoff.py`:
+
+| 명령 | 코드 | 뜻 |
+|---|---|---|
+| `paused` | 0 | `none`·`pause after-task`·`pause stop`·`pause unreadable` 중 하나 출력. 표지 파일과 디렉터리가 없을 때만 `none`, 권한 오류·JSON 오류·모르는 `version`/`reason`·다른 `agentId`·UUID가 아닌 `PASEO_AGENT_ID`는 모두 `pause unreadable` |
+| `paused` | 69 | `PASEO_AGENT_ID`가 없음(Paseo 세션 아님) |
+| `paused --honor` | 74 | `honoredAt` 기록 실패 |
+| `paused` | 64 | 사용법 오류 |
+| `spawn` | 0 | 후속 세션을 띄움 |
+| `spawn` | 64 → 69 → 77 → 73 → 71 | 이 순서로 판정하는 거절 — 64 사용법·빈/옵션 모양 프롬프트, 69 Paseo 세션 아님, **77 `paused`가 `none`이 아님(paseo를 한 번도 부르지 않음)**, 73 이미 후속을 띄움, 71 띄우기 전에 Paseo CLI 실패. 모두 후속이 안 떴다는 뜻 |
+| `spawn` | 70 | 띄우기를 시도했지만 결과를 읽지 못함(stderr가 라벨로 찾은 후속을 알려 줌) |
+| `context --agent ID --json` | 0 / 3 | 토큰 있음 / 없음(`reason`: `no-record`·`unsupported-provider`·`no-transcript`·`no-usage`) |
+| `context` | 64 | 이 형태 밖의 인자 |
+
+orchestrate는 `paused`가 0 + `none`이거나 69일 때만 계속하고, 그 밖의 모든 결과에서 체인을 끝낸다.
+
+`relay-pending.py`: 0 완료(`check`는 일치), 1 `check` 불일치·기록 없음, 64 사용법, 65 기록 거부(스키마·16 KiB 초과·secret-gate 패턴·`<private>`), 66 `update`/`resolve` 대상 없음, 69 `PASEO_AGENT_ID`가 없거나 Paseo id가 아님(아무 파일도 안 만듦), 70 secret-gate 패턴을 못 읽음, 74 쓰기 실패. 0이 아니면 새 파일이 남지 않는다.
+
+`setup.py`: 0 등록 확인 성공, 1 등록 확인 실패·단계 명령 실패·`plugin ls` 형식을 모름, 3 미확인(지원 안 되는 OS, 또는 Paseo가 없고 공식 설치 방법 미확인), 64 사용법 오류.
+
+### 서버 실행 경계
+
+서버가 실행하는 프로세스는 고정 argv뿐이다 — `gh issue list|view`·`gh pr list`·`gh repo view --json owner`(읽기 전용), `paseo ls|inspect|provider ls|run|send|stop|agent detach`, `python3 <harnessRoot>/.agents/hooks/session-handoff.py context --agent <id> --json`. `shell: false`, 시간 제한 15초(`run`은 30초), 출력 상한 2 MiB이고, 자식 환경에서 `PASEO_AGENT_ID`를 지워 사람 발신으로 보낸다. `process.platform`이 `win32`이면 아무것도 실행하지 않는다.
+
+### 설치 절차
+
+```bash
+python3 .agents/integrations/relay-dashboard/setup.py [--paseo <경로>] [--harness-root <경로>]
+```
+
+새로 클론한 곳이면 먼저 이 디렉터리에서 `npm ci`를 실행한다(`setup.py`는 `npm`을 부르지 않는다 — 아래 「알려진 한계」). `harness-install` 3j 단계가 묻지 않고 이 명령을 실행한다(사용자 결정 2026-11-29, `사내` 프로필도 같음). `--paseo` 기본값은 `paseo`, `--harness-root` 기본값은 이 파일의 세 단계 위다. 순서:
+
+1. OS가 macOS·Linux가 아니면 아무것도 실행하지 않고 `미확인 — 지원 안 되는 OS`, 3으로 끝난다.
+2. `paseo --version`이 실패하면 공식 무인 설치 명령이 확인되지 않았으므로(`INSTALL_COMMAND = None`) 설치하지 않고 `미확인 — 설치 방법 미확인`, 3으로 끝난다.
+3. `<PASEO_HOME 또는 ~/.paseo>/config.json`의 `pluginsEnabled`가 참이 아니면 그 키만 `true`로 바꿔 쓰고(파일 권한 유지) `paseo reload --json`을 실행한다.
+4. `paseo plugin ls --json`에 이 플러그인이 없으면 `paseo plugin install <이 디렉터리>`. 설치 출처(`installation.identity`)가 이 디렉터리면 건너뛰고, 다른 출처면 아무것도 바꾸지 않는다.
+5. 화면 설정에 넣을 `harnessRoot`·`repositories`·`paseoCli` 값을 출력한다.
+6. `paseo plugin ls --json`을 다시 읽어 이 플러그인이 `enabled: true`, `status: "running"`, `error` 없음, 출처가 이 디렉터리일 때만 `등록 확인 — nohdol-relay-dashboard 켜짐, 오류 없음`과 0. 아니면 `등록 확인 실패 — <사유>`와 1이다. 이 확인이 Paseo 버전 호환성의 실제 관문이다(매니페스트에 상한이 없다).
+
+**하지 않는 일**: `plugin remove`·재설치·`plugin update`는 실행하지 않는다 — `remove`가 플러그인 설정(`plugin-settings/<id>`)까지 지우기 때문이다. 다른 출처에 설치돼 있으면 사용자가 직접 정리해야 한다. 플러그인 설정을 쓰지 않고, `config.json`의 다른 키와 다른 플러그인은 건드리지 않으며, 셸을 거치지 않는다(`subprocess.run(..., shell=False)`, 시간 제한 120초).
+
+### 시험
+
+```bash
+cd .agents/integrations/relay-dashboard
+npm ci                 # 처음 한 번 — package-lock.json 기준 개발 의존성(플러그인 실행에도 필요, 아래 「알려진 한계」)
+npm test               # tsx --test tests/*.test.ts
+npm run typecheck      # tsc --noEmit
+```
+
+```bash
+python3 .agents/integrations/relay-dashboard/setup_test.py -v   # 설치 도우미(가짜 paseo CLI)·문서 계약
+python3 .agents/hooks/relay-pending_test.py -v                   # 대기 기록 도우미
+python3 .agents/hooks/session-handoff_test.py -v                 # paused·spawn 77·context --agent
+```
+
+`setup_test.py`의 문서 계약 시험은 `integrity-check.py`를 실행하고 이 README·루트 문서를 읽는다.
+
+### 알려진 한계·미검증
+
+- **새 클론은 `npm ci`가 먼저(미검증)**: 플러그인 서버는 실행 중에 `zod`(`server/control.ts`)와 `@getpaseo/plugin/server`(`server/executor.ts`)를 불러오는데, 둘 다 `package.json`의 개발 의존성이고 `node_modules/`는 git에 올리지 않는다(`.gitignore`). `setup.py`와 harness-install 3j는 `npm`을 실행하지 않으므로, 새로 클론한 곳에서는 `setup.py` 전에 이 디렉터리에서 `npm ci`를 한 번 실행한다. Paseo가 디렉터리 플러그인을 `node_modules` 없이 번들할 수 있는지는 실제 새 클론에서 확인하지 않았다 — T8a는 이미 `node_modules`가 있는 기기에서 돌았다. 의존성이 없어 적재가 실패하면 그 오류가 `plugin ls`의 `error`·`status`에 나타나 6단계가 `등록 확인 실패 — <사유>`와 1로 끝날 것으로 보지만, 이것도 실측하지 않았다.
+- **첫 설치 경로 미검증(U13)**: Paseo가 없거나 `pluginsEnabled`가 꺼진 상태에서의 설치는 가짜 CLI 시험으로만 확인했다. 이 기기는 이미 설치된 상태였다.
+- **Paseo 자체 설치 안 함(U10)**: 묻지 않고 돌릴 공식 설치 명령을 확인하지 못해 `setup.py`는 Paseo가 없으면 「미확인」으로 끝난다.
+- **앱 화면 그리기 미관측**: T8a는 데몬 클라이언트로 플러그인 RPC를 직접 불러 검증했다. 앱 웹 번들은 데몬 Origin 검사로 403이었고, 화면·사이드바·명령 센터 표시는 보지 못했다(클라이언트 번들이 컴파일돼 `status: running`인 것까지만 확인).
+- **실물 휴대 기기 시험 안 함.**
+- **미관측 런타임 사실**: 서브에이전트를 기다리는 동안의 Paseo 상태(U11 후반), 플러그인 서버의 `PASEO_AGENT_ID` 상속(U3). Codex·Pi 세션의 외부 컨텍스트는 「확인 안 됨」으로 표시한다(U4·U5).
+- **승인 문구 위조**: 기록 id·지문 대조는 오래된 승인과 다른 건 승인을 막을 뿐, 같은 호스트에서 `paseo send`를 할 수 있는 로컬 프로세스의 위조는 막지 않는다(채팅 입력과 같은 신뢰 수준).
+- Windows는 지원하지 않는다(서버가 「미지원 OS」만 돌려준다).
+
+## 참고
+
+- [스펙 2026-11-29-relay-dashboard](../../../docs/specs/2026-11-29-relay-dashboard.md) — 요구사항·완료 기준·결정 사항(D*)·미해결 질문(U*)
+- [ADR 068](../../../docs/adr/068-relay-dashboard.md) — 이 통합과 `_workspace/relay/` 예외의 결정
+- [에픽 #43](https://github.com/nohdol97/nohdol-harness/issues/43) — 태스크 진행
+- [harness-install 3j](../../skills/harness-install/SKILL.md) — 설치 단계
+- [ADR 066](../../../docs/adr/066-retire-paperclip-integration.md) — 폐기된 Paperclip 패널(보안 자세만 재사용)

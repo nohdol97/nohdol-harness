@@ -51,6 +51,9 @@ REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 TASK = re.compile(r"[A-Z]+[0-9]+[a-z]?")  # T4, C5, T8a — same form as the dashboard (shared/patterns.ts)
 OPTION_ID = re.compile(r"[A-Za-z0-9_-]{1,40}")
 CONFIRM_WORD = re.compile(r"\S{1,80}")
+# The dashboard reader's OFFSET_TIME (server/sources.ts), ASCII digits only.
+OFFSET_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]+)?)?(?:Z|[+-][0-9]{2}:[0-9]{2})")
+FUTURE_SKEW = datetime.timedelta(seconds=60)  # shared/impact.ts FUTURE_SKEW_MS
 PRIVATE = re.compile(r"</?private>", re.I)
 COMMON = {"kind", "epic", "task", "what", "why"}
 KIND_FIELDS = {"confirm": {"impact", "impactCheckedAt", "undo", "irreversible", "confirmWord"},
@@ -71,12 +74,15 @@ def boolean(value, name):
         raise Rejected(f"{name} must be true or false")
 
 
-def instant(value, name):
+def instant(value, name, future_skew=None):
     try:
-        if datetime.datetime.fromisoformat(value).tzinfo is None:
+        if not (isinstance(value, str) and OFFSET_TIME.fullmatch(value)):
             raise ValueError
-    except (TypeError, ValueError):
-        raise Rejected(f"{name} must be an ISO 8601 time with a UTC offset")
+        at = datetime.datetime.fromisoformat(value)
+    except ValueError:
+        raise Rejected(f"{name} must be an ISO 8601 time like 2026-11-29T15:16:19+09:00 (T, offset with a colon)")
+    if future_skew is not None and at - datetime.datetime.now(datetime.timezone.utc) > future_skew:
+        raise Rejected(f"{name} is more than {future_skew.seconds} s in the future — write the time with its real UTC offset")
 
 
 def validate(rec):
@@ -105,7 +111,7 @@ def validate(rec):
             raise Rejected("impact must list 1 to 20 strings")
         for item in impact:
             text(item, "impact item", 200)
-        instant(rec["impactCheckedAt"], "impactCheckedAt")
+        instant(rec["impactCheckedAt"], "impactCheckedAt", FUTURE_SKEW)
         text(rec["undo"], "undo", 500)
         boolean(rec["irreversible"], "irreversible")
         if not (isinstance(rec["confirmWord"], str) and CONFIRM_WORD.fullmatch(rec["confirmWord"])):

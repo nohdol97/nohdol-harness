@@ -8,6 +8,7 @@ import {
   type ControlResult, type RejectReason, type ResumePreviewOutput, type StepOutcome,
 } from "../shared/control-contracts";
 import { delivery, type Sent } from "../shared/delivery";
+import { impactAge } from "../shared/impact";
 import { AGENT_ID } from "../shared/patterns";
 import { validateConfig, type Config } from "./config";
 import { epicLabel } from "./epic-label";
@@ -45,8 +46,6 @@ const rejectText = (id: string, fp: string, reason: string | null) => `[관제 �
 const answerText = (id: string, fp: string, answer: string) => `[관제 대시보드] 질문 기록 ${id} (지문 ${fp}) — 답: ${answer}`;
 const recheckText = (id: string) => `[관제 대시보드] 확인 기록 ${id} — 영향 범위를 다시 측정해 relay-pending.py update로 기록을 갱신해 달라.`;
 
-/** `impactCheckedAt` older than this closes approval (R19). */
-const IMPACT_TTL_MS = 10 * 60_000;
 /** Answers to the people's records always steer: interrupt would cut unrelated work in flight (R19). */
 const RECORD_BEHAVIOR = "steer";
 
@@ -80,7 +79,7 @@ function accepted(fields: { steps: StepOutcome[]; warnings?: string[]; notice?: 
   };
 }
 
-export function createControl({ exec, readSettings, pluginDir, now = Date.now }: ServiceDeps): Control {
+export function createControl({ exec, readSettings, now = Date.now }: ServiceDeps): Control {
   /** Targets (agent ids) with a change in flight (R21). */
   const busy = new Set<string>();
   /** (record id, fingerprint) of approvals, rejections and answers the daemon accepted (R21); memory only (R5). */
@@ -104,7 +103,7 @@ export function createControl({ exec, readSettings, pluginDir, now = Date.now }:
   }
 
   async function setup() {
-    const config = validateConfig(await readSettings(), pluginDir);
+    const config = validateConfig(await readSettings());
     const tools: Tools = {
       paseoCli: config.paseoCli.ok ? config.paseoCli.value : "",
       harnessRoot: config.harnessRoot.ok ? config.harnessRoot.value : "",
@@ -134,11 +133,12 @@ export function createControl({ exec, readSettings, pluginDir, now = Date.now }:
   async function writeMarker(root: string, agentId: string, reason: "stop" | "after-task"): Promise<boolean> {
     // Written in place, no temp file (R5); agentId passed the AGENT_ID contract, so it cannot leave pause/.
     // O_NOFOLLOW: a symlink planted at the marker path fails the write instead of clobbering its target.
+    // O_NONBLOCK: a FIFO there fails at once (ENXIO) instead of blocking stop-now before stop/send (R16).
     const dir = join(root, "_workspace/relay/pause");
     try {
       await mkdir(dir, { recursive: true });
       const marker = { version: 1, agentId, reason, requestedAt: new Date(now()).toISOString() };
-      const file = await open(join(dir, `${agentId}.json`), constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 0o644);
+      const file = await open(join(dir, `${agentId}.json`), constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o644);
       try {
         await file.writeFile(`${JSON.stringify(marker)}\n`);
       } finally {
@@ -351,7 +351,7 @@ export function createControl({ exec, readSettings, pluginDir, now = Date.now }:
   const approve = change(approveRpc.input, (i) => i.agentId, async (input) => {
     const check = await checkRecord(input, "confirm", (rec) => {
       if (input.confirmWord !== rec.confirmWord) return "confirm-word";
-      return now() - Date.parse(rec.impactCheckedAt) > IMPACT_TTL_MS ? "impact-expired" : null;
+      return impactAge(rec.impactCheckedAt, now()) === "fresh" ? null : "impact-expired";
     });
     if (!check.ok) return check.result;
     const { rec, tools } = check;

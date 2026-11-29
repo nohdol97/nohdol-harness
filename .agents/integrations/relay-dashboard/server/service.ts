@@ -36,8 +36,6 @@ export const GITHUB_CACHE_MS = 60_000;
 export interface ServiceDeps {
   exec: Executor;
   readSettings: () => Promise<unknown>;
-  /** Directory of this plugin when the loader exposes it (not inside Paseo 0.18.1 — D45); the R3 default harnessRoot is three levels above it. */
-  pluginDir: string | undefined;
   now?: () => number;
 }
 
@@ -49,7 +47,7 @@ const needsSetting = (source: Source, checkedAt: number, check: Check<unknown>):
   ok: false, source, checkedAt, reason: "설정 필요", detail: check.ok ? "" : check.detail,
 });
 
-export function createService({ exec, readSettings, pluginDir, now = Date.now }: ServiceDeps) {
+export function createService({ exec, readSettings, now = Date.now }: ServiceDeps) {
   // GitHub answers are reused for 60 s (R4); failures are not cached.
   const ghCache = new Map<string, { checkedAt: number; stdout: string }>();
 
@@ -163,7 +161,7 @@ export function createService({ exec, readSettings, pluginDir, now = Date.now }:
   }
 
   const load = async () => {
-    const config = validateConfig(await readSettings(), pluginDir);
+    const config = validateConfig(await readSettings());
     return { config, r: reads(config), at: now() };
   };
 

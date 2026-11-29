@@ -1,6 +1,6 @@
 > ⚠️ 이 문서는 `AGENTS.md`를 읽기 쉽게 풀어쓴 한국어 다이제스트다. 직접 편집하지 않는다.
 > 원본이 바뀌면 같은 커밋에서 다시 만든다(ADR 030). 세부 판단은 영어 원본을 따른다.
-> source-hash: `f90d0e1dee0c`
+> source-hash: `160d6b4ac29b`
 
 # 루트 AGENTS.md 한국어 다이제스트 — 멀티 프로젝트 하네스
 
@@ -61,7 +61,7 @@
 - 발견 사항이 많으면 맨 앞에 ID·심각도·요약 표를 두고, 아래에서 같은 ID로 증거를 설명한다.
 - 팀 작업 이벤트는 `team-log.jsonl`에 추가만 한다. 기존 줄을 고치지 않는다.
 - `_workspace/`는 기본적으로 git에 올리지 않는 세션 자료다.
-- 운영 기록, carryover, autoloop 상태처럼 다음 세션에도 필요한 예외 파일은 정리 대상에서 제외한다.
+- 운영 기록, carryover, autoloop 상태, 이어달리기 대시보드 신호(`relay/` — 멈춤 표지·대기 기록)처럼 다음 세션에도 필요한 예외 파일은 정리 대상에서 제외한다.
 
 ## 5. Git 작업 규칙
 
@@ -236,7 +236,7 @@
 - 세션을 멈출 때 완료한 일, 다음 일, 막힌 일을 기록한다.
 - PR에 `Closes #번호`를 넣어 코드 완료와 추적 상태 종료를 연결한다.
 - 한 세션 안에서 이어지는 작업에는 별도 이슈를 만들지 않는다.
-- 작업 하나를 끝낸 경계에서 `python3 .agents/hooks/session-handoff.py context`로 컨텍스트를 잰다(Claude 기록 또는 Pi의 `PI_SESSION_FILE`, `unknown`이면 추정). 약 100k에 가까우면 인계 내용을 남기고 새 세션을 권하며, Paseo 주 세션은 후속 세션을 직접 열 수 있는데, 반드시 `python3 .agents/hooks/session-handoff.py spawn --prompt-file <파일>`로 연다(눈에 보이는 Paseo 탭). `paseo`나 `pi`를 직접 띄우면 보이지 않는 서브에이전트 트랙이 되므로 쓰지 않는다. Paseo 주 세션이 사용자 지시의 준비된 작업을 남긴 채 끝나면 컨텍스트 크기와 무관하게 후속 세션을 열고, 사용자가 멈출 때까지 이어 간다. 임계값 아래에서 "이어서 진행해"는 모든 프로젝트에서 같은 세션이 다음 준비된 작업을 맡는다. 하네스 스킬이 로드되지 않은 세션에도 적용된다(세부: `orchestrate`).
+- 작업 하나를 끝낸 경계에서 `python3 .agents/hooks/session-handoff.py context`로 컨텍스트를 잰다(Claude 기록 또는 Pi의 `PI_SESSION_FILE`, `unknown`이면 추정). 약 100k에 가까우면 인계 내용을 남기고 새 세션을 권하며, Paseo 주 세션은 후속 세션을 직접 열 수 있는데, 반드시 `python3 .agents/hooks/session-handoff.py spawn --prompt-file <파일>`로 연다(눈에 보이는 Paseo 탭). `paseo`나 `pi`를 직접 띄우면 보이지 않는 서브에이전트 트랙이 되므로 쓰지 않는다. Paseo 주 세션이 사용자 지시의 준비된 작업을 남긴 채 끝나면 컨텍스트 크기와 무관하게 후속 세션을 열고, 사용자가 멈출 때까지 이어 간다. 임계값 아래에서 "이어서 진행해"는 모든 프로젝트에서 같은 세션이 다음 준비된 작업을 맡는다. 그 전에 작업을 끝낸 경계마다 먼저 `python3 .agents/hooks/session-handoff.py paused`를 실행한다. 종료 코드 0과 `none`, 또는 69(Paseo 세션 아님)일 때만 계속하고, 그 밖의 결과는 모두 사용자 중지처럼 체인을 끝낸다 — 다음 작업을 잡지 않고 후속 세션도 열지 않으며, 진행 로그를 남긴 뒤 `paused --honor`를 실행한다. 하네스 스킬이 로드되지 않은 세션에도 적용된다(세부: `orchestrate`).
 
 ## 15. 문서와 내부 산출물의 언어
 

@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { answerChoice, confirmView, ownerText, questionView, type ConfirmRecord, type QuestionRecord } from "../client/logic/approval";
 import { canSendMessage } from "../client/logic/message";
-import { resumeBlockedText, resumeDrift, resumeRequest } from "../client/logic/resume";
-import { PAUSE_RECORDED, chainControls, contextView, controlResultView, githubUrl, pauseView, prsByTask, shown, stopTargetOpen, unlinkedView } from "../client/logic/view";
+import { resumeBlockedText, resumeDrift, resumeModelFor, resumeRequest } from "../client/logic/resume";
+import { PAUSE_RECORDED, ago, chainControls, contextView, controlResultView, githubUrl, pauseView, prsByTask, shown, stopTargetOpen, unlinkedView } from "../client/logic/view";
 import { epicRpc, type EpicOutput } from "../shared/contracts";
 import { resumePreviewRpc } from "../shared/control-contracts";
 import { fixture } from "./helpers";
@@ -150,6 +150,21 @@ test("T6 view: approve needs the check, the exact word, impact within 10 min and
   assert.deepEqual([busyFresh.approve, busyFresh.reject], [false, false]);
 });
 
+test("T8b view: an impact time more than 60 s in the future is expired and never reads 방금", () => {
+  const form = { checked: true, typed: "prod-db", reason: "", seen: "0123456789abcdef", busy: false };
+  const future = confirmView(confirm("2026-11-29T14:00:00.000Z"), form, NOW);
+  assert.deepEqual([future.approve, future.expired, future.future, future.showRecheck], [false, true, true, true]);
+  const skew = confirmView(confirm("2026-11-29T05:01:00.000Z"), form, NOW);
+  assert.deepEqual([skew.approve, skew.expired, skew.future], [true, false, false], "up to 60 s ahead is clock skew");
+  const justPast = confirmView(confirm("2026-11-29T05:01:01.000Z"), form, NOW);
+  assert.deepEqual([justPast.approve, justPast.expired, justPast.future], [false, true, true], "61 s ahead is past the skew");
+  const past = confirmView(confirm("2026-11-29T04:49:59.000Z"), form, NOW);
+  assert.equal(past.future, false);
+  assert.equal(ago("2026-11-29T14:00:00.000Z", NOW), "미래 시각");
+  assert.equal(ago("2026-11-29T05:01:01.000Z", NOW), "미래 시각");
+  assert.equal(ago("2026-11-29T05:01:00.000Z", NOW), "방금");
+});
+
 test("T6 view: an answer is one listed option or allowed free text of at most 2,000 characters", () => {
   const q = (freeText: boolean): QuestionRecord => ({
     recordId: "0123456789ab", fingerprint: "0123456789abcdef", agentId: ID, epic: null, task: null, what: "w", why: "y",
@@ -199,6 +214,19 @@ test("T6 view: resume request — validated input, mode/thinking only for the sa
   assert.equal(resumeRequest(blocked, target, { provider: "claude", model: "", prompt: "x", basedOnNext: "T4 화면" }), null);
   assert.equal(resumeBlockedText(blocked), "세션이 진행 로그를 남기기 전");
   assert.equal(resumeBlockedText(preview), null);
+});
+
+test("T8b view: switching the resume provider drops the model, switching back restores the last session's", () => {
+  const preview = resumePreviewRpc.output.parse({
+    open: true, blocked: null, lastAgentId: ID, next: "T4 화면", prompt: "이어서 하자",
+    defaults: { provider: "claude", model: "claude-opus-5-5", mode: "plan", thinking: "high" },
+    providers: [{ provider: "claude", hasModes: true }, { provider: "codex", hasModes: true }],
+  });
+  assert.equal(resumeModelFor(preview, "codex"), "");
+  assert.equal(resumeModelFor(preview, "claude"), "claude-opus-5-5");
+  assert.equal(resumeModelFor({ ...preview, defaults: null }, "claude"), "");
+  const sent = resumeRequest(preview, { repo: "o/r", issue: 43 }, { provider: "codex", model: resumeModelFor(preview, "codex"), prompt: "이어서 하자", basedOnNext: "T4 화면" });
+  assert.deepEqual([sent?.provider, sent?.model, sent?.mode, sent?.thinking], ["codex", null, null, null]);
 });
 
 test("T6 view: whitespace-only messages stay closed", () => {

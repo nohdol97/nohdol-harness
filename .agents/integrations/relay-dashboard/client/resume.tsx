@@ -3,9 +3,9 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { TextInput, View } from "react-native";
 import { resumePreviewRpc, resumeRpc, type ResumePreviewOutput } from "../shared/control-contracts";
-import { resumeBlockedText, resumeDrift, resumeModalView, resumeRequest } from "./logic/resume";
+import { resumeBlockedText, resumeDrift, resumeModalView, resumeModelFor, resumeRequest } from "./logic/resume";
 import { controlResultView, requestErrorText } from "./logic/view";
-import { keys, useControl } from "./query";
+import { keys, useBusy, useControl } from "./query";
 import { Body, Button, Lines, Muted, Row, Warn, type Colors } from "./ui";
 
 // 재개 모달 (spec R14, R23 ③): server preview, editable prompt, provider choice with the manual-only note.
@@ -37,6 +37,7 @@ function ResumeForm({ host, repo, issue, colors, compact, preview, reread }: Pro
   const drift = resumeDrift(preview, draft.basedOnNext);
   const [outcome, setOutcome] = useState<{ tone: "ok" | "warn" | "error"; lines: string[] } | null>(null);
   const send = useControl(resumeRpc, host, preview.lastAgentId ?? "-");
+  const busy = useBusy(host, preview.lastAgentId);
   const request = resumeRequest(preview, { repo, issue }, { provider, model, ...draft });
   const submit = () => {
     if (request) send.mutateAsync(request).then((r) => setOutcome(controlResultView("resume", r)), (e) => setOutcome({ tone: "error", lines: [requestErrorText(e)] }));
@@ -49,7 +50,10 @@ function ResumeForm({ host, repo, issue, colors, compact, preview, reread }: Pro
       <Muted colors={colors}>제공자</Muted>
       <Row compact={compact}>
         {view.providerChoices.map((p) => (
-          <Button key={p} label={p === view.selected?.provider ? `${p} (이전 세션과 같음)` : p} active={provider === p} onPress={() => setProvider(p)} colors={colors} />
+          <Button key={p} label={p === view.selected?.provider ? `${p} (이전 세션과 같음)` : p} active={provider === p} onPress={() => {
+            setProvider(p);
+            setModel(resumeModelFor(preview, p));
+          }} colors={colors} />
         ))}
       </Row>
       <TextInput
@@ -72,7 +76,7 @@ function ResumeForm({ host, repo, issue, colors, compact, preview, reread }: Pro
       <Row compact={compact}>
         <Button label="기본 프롬프트로" onPress={() => setDraft({ prompt: preview.prompt, basedOnNext: preview.next })} colors={colors} />
         <Button label="이슈 다시 읽기" onPress={reread} colors={colors} />
-        <Button label="Paseo에 새 세션 띄우기" active disabled={request === null || send.isPending} onPress={submit} colors={colors} />
+        <Button label="Paseo에 새 세션 띄우기" active disabled={request === null || send.isPending || busy} onPress={submit} colors={colors} />
       </Row>
       {outcome ? <Lines lines={outcome.lines} tone={outcome.tone} colors={colors} /> : null}
     </View>

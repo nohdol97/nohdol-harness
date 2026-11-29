@@ -1,6 +1,7 @@
 import type { ApprovalsOutput, EpicOutput, unknownReasons } from "../../shared/contracts";
 import type { ControlResult, RejectReason, StepOutcome } from "../../shared/control-contracts";
 import { delivery } from "../../shared/delivery";
+import { FUTURE_SKEW_MS } from "../../shared/impact";
 
 // Display decisions shared by the screen components (spec R4, R7, R8, R14–R18, R20a, R21; D25):
 // components render what these return and decide nothing themselves.
@@ -21,6 +22,7 @@ export function unknownLabel(reason: UnknownReason): string {
 export function ago(checkedAt: string, now: number): string {
   const at = Date.parse(checkedAt);
   if (Number.isNaN(at)) return "시각 확인 안 됨";
+  if (at - now > FUTURE_SKEW_MS) return "미래 시각";
   const minutes = Math.floor(Math.max(0, now - at) / 60_000);
   if (minutes < 1) return "방금";
   if (minutes < 60) return `${minutes}분 전`;

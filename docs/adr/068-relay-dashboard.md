@@ -1,0 +1,49 @@
+# ADR 068 — 이어달리기 관제 대시보드를 Paseo 플러그인으로 둔다
+
+- **날짜**: 2026-11-29
+- **상태**: 활성
+- **관련**: [스펙 2026-11-29-relay-dashboard](../specs/2026-11-29-relay-dashboard.md), 에픽 [#43](https://github.com/nohdol97/nohdol-harness/issues/43), [ADR 064](064-session-merge-and-continuous-run.md)(연속 진행·이어 달리기), [ADR 066](066-retire-paperclip-integration.md)(Paperclip 패널 폐기), [ADR 067](067-epic-test-scaffold-first.md)(T0 시험 골격), 루트 AGENTS.md §3·§4·§13-0
+- **대상**: `.agents/integrations/relay-dashboard/`(플러그인·`setup.py`·`README.md`), `.agents/hooks/relay-pending.py`, `.agents/hooks/session-handoff.py`(`paused`·`spawn` 77·`--epic`·`context --agent`), `.agents/skills/orchestrate/SKILL.md`, `.agents/skills/harness-install/SKILL.md` 3j, `AGENTS.md`·`AGENTS.ko.md` §4(`relay/` 보존 예외)·§14(태스크 경계의 멈춤 확인), `README.md`
+
+## 배경
+
+긴 작업은 GitHub 에픽 이슈를 따라 세션이 태스크를 하나씩 처리하고, 컨텍스트가 차면 진행 로그를 남긴 뒤 `session-handoff.py spawn`으로 후속 세션을 띄우는 체인으로 돈다(이어달리기). 이 체인을 보려면 이슈 코멘트와 Paseo 탭을 오가야 했고, 제어 수단은 실행 중인 턴에 끼어드는 채팅뿐이었다. 에이전트가 사용자 확인을 기다리며 멈춰도 그 사실이 한곳에 모이지 않았다.
+
+설계를 묶은 실측 사실이 둘 있었다. ① Paseo `status`는 세션이 일하는 중에도 `idle`로 보인다. ② 이 저장소는 공개 저장소라 누구나 이슈에 코멘트를 달 수 있다.
+
+## 결정
+
+1. **Paseo 0.18.1 클라이언트·서버 플러그인으로 둔다.** 위치는 `.agents/integrations/relay-dashboard/`다. 매니페스트는 상한 없이 `>=0.18.1`이고, 호환성은 설치 때 `plugin ls --json` 등록 확인이 판정한다(스펙 D22).
+2. **화면은 읽기 위주의 사본이다(G5).** GitHub 이슈와 Paseo가 원본이고 플러그인은 권위 있는 상태를 갖지 않는다. 값마다 읽은 시각을 붙이고, 읽지 못한 값은 「확인 안 됨」으로 둔다. GitHub에는 쓰지 않는다. 서버가 디스크에 쓰는 것은 멈춤 표지와 주인 세션이 끝난 대기 기록 1건 지우기뿐이다.
+3. **제어는 고정 argv로만 한다.** `gh` 읽기 전용 명령, `paseo ls|inspect|provider ls|run|send|stop|agent detach`, `session-handoff.py context --agent`만 `shell: false`로 실행한다. 모든 id·저장소는 정규식으로 검증하고, Windows에서는 아무것도 실행하지 않는다. 승인·거절·답변은 언제나 `--behavior steer`로 보낸다.
+4. **하네스 쪽 신호는 `_workspace/relay/` 아래 파일로 주고받는다.** 사용자 확인·질문은 `relay-pending.py`가 쓰는 대기 기록(`pending/<agentId>/<id>.json`, 지문 16자)이다. 멈춤은 서버가 쓰는 표지(`pause/<agentId>.json`)다. `session-handoff.py paused`는 표지가 없다고 확실할 때만 `none`이고, `spawn`은 그 밖의 모든 경우 77로 후속을 띄우지 않는다(멈춤 쪽으로 실패). 이 디렉터리는 세션이 끝나도 의미가 남으므로 루트 AGENTS.md §4의 정리 예외에 `relay/`를 넣는다.
+5. **신뢰 필터를 둔다.** 에픽 이슈와 PR은 작성자가 설정 `trustedLogins`(기본 저장소 소유자)에 든 것만, 진행 로그는 `authorAssociation`이 `OWNER`·`MEMBER`·`COLLABORATOR`인 코멘트만 믿는다. 외부 텍스트가 다른 세션으로 가는 길은 재개 프롬프트 하나이고, 봉투를 씌워 사용자가 미리 본 뒤에만 간다.
+6. **harness-install에 붙인다.** 설치 도우미 `setup.py`가 `pluginsEnabled`를 켜고, 이 디렉터리를 로컬 플러그인으로 설치하고, 등록을 확인한다. 사용자 결정(2026-11-29, 「물어보지 않고 설치하게 해」)에 따라 묻지 않고 실행하며 `사내` 프로필에서도 같다. 플러그인 제거·재설치는 하지 않는다 — `plugin remove`가 플러그인 설정까지 지우기 때문이다(D46). 설정은 쓰지 않고 넣을 값만 출력한다(D48).
+7. **문서를 층으로 나눈다.** 설정 키·기록 스키마·종료 코드·설치 절차는 [통합 디렉터리 README](../../.agents/integrations/relay-dashboard/README.md)에 두고, 루트 `README.md`에는 한 줄과 링크만 둔다.
+
+## 기각한 대안
+
+| 대안 | 기각 이유 |
+|---|---|
+| 폐기한 Paperclip 패널(ADR 060, ADR 066이 폐기) 되살리기 | 사용자가 Paperclip을 쓰지 않는다. 0.11.2 코드가 0.18.1에서 그대로 컴파일되는지도 미확인이었다(U9). 보안 자세와 `node:test` 모의 시험 방식만 재사용했다 |
+| 대시보드가 GitHub에 쓰기(체크박스·코멘트·태스크 건너뛰기) | 이슈 본문을 두 곳에서 고치면 진행 로그와 체크리스트가 어긋나고 그 어긋남을 고칠 주인이 사라진다(비목표) |
+| 대기 기록을 이슈 코멘트로 두기 | 확인 요청에는 사내 식별값이 들기 쉽고 이슈는 저장소 밖으로 나가는 산출물이다(§3, D3) |
+| Paseo `status`로 세션 생사 판정 | 일하는 중에도 `idle`로 보인다. 끝남 증거(`closed`·보관)만 쓴다(R8) |
+| 플러그인 `PaseoApi`로 조회·제어 | CLI 출력과 `--behavior`는 실측됐지만 API의 `send` 옵션은 미확인이었다. 실행기 한 곳을 모의로 바꿔 시험할 수 있다(D6) |
+| 「멈춤 예약」을 메시지로 전하기 | 메시지는 실행 중인 턴에 끼어들거나 끊는다. 표지는 태스크 경계에서 읽힌다(D11) |
+| 멈춤 신호를 못 읽으면 계속 진행 | 잘못 멈추면 재개 한 번으로 고치지만, 잘못 이어 가면 멈춘 작업이 다시 돈다(D5) |
+| 일괄 승인·임의 명령 실행·셸 경유 실행 | 오래된 영향 범위로 파괴적 작업을 승인하는 것이 이 기능의 가장 큰 위험이다(비목표, D13) |
+| 설치 도우미가 플러그인 설정을 직접 쓰거나 다른 출처 설치를 바꾸기 | 공식 CLI 쓰기 경로가 없고, 문서화되지 않은 데몬 파일을 고치면 다른 플러그인 설정을 깰 수 있다. `remove`는 설정을 지워 데이터 손실이다(D24·D46·D48) |
+| 매니페스트에 Paseo 버전 상한 두기 | 「최신 Paseo 설치 + UI 부착」(D0)이 다음 마이너 버전부터 설계상 실패한다. 등록 확인이 실제 관문이다(D22) |
+
+## 영향
+
+- Paseo 세션의 orchestrate는 태스크 경계마다 `paused`를 읽고, 사용자 확인·질문 전에 대기 기록을 쓴다. Paseo 세션이 아니면(69) 동작이 바뀌지 않는다.
+- `_workspace/relay/`는 정리 대상에서 빠진다. 표지는 체인 종료 사유의 증거로 남는다.
+- 새 설치처는 harness-install 때 Paseo 플러그인 기능이 켜지고 이 플러그인이 설치된다. 화면 설정에는 `setup.py`가 출력한 값을 사용자가 한 번 넣어야 한다.
+- 미검증 범위: Paseo가 없거나 플러그인 기능이 꺼진 상태의 첫 설치(U13, 가짜 CLI 시험만), 앱 화면 그리기(웹 번들 403으로 미관측), 실물 휴대 기기. 상세는 통합 README 「알려진 한계·미검증」.
+- **되돌리는 법**: `.agents/integrations/relay-dashboard/`를 지우고 `paseo plugin remove nohdol-relay-dashboard`(플러그인 설정도 지워지므로 사용자 확인 뒤), orchestrate의 `paused`·대기 기록 문단과 harness-install 3j를 지우고, §4 예외에서 `relay/`를 뺀다. 이 ADR은 대체 ADR을 쓰고 남긴다.
+
+## 이유
+
+체인의 상태와 제어를 한 화면에 모으되, 화면이 원본을 가장하거나 외부 텍스트가 다음 세션의 지시가 되는 길을 열지 않으려는 것이다. 그래서 상태는 사본으로만 두고, 실행은 고정 argv로 묶고, 멈춤은 읽지 못해도 멈추는 쪽으로 실패하게 했다.

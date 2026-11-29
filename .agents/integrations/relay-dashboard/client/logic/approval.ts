@@ -1,4 +1,5 @@
 import type { ApprovalsOutput } from "../../shared/contracts";
+import { impactAge } from "../../shared/impact";
 
 // Approval inbox forms (spec R9, R19, D13). The server re-checks everything before sending (C26);
 // these only decide which buttons open.
@@ -7,7 +8,6 @@ type Inbox = Extract<ApprovalsOutput["inbox"], { state: "fresh" | "stale" }>["va
 export type ConfirmRecord = Inbox["confirm"][number];
 export type QuestionRecord = Inbox["question"][number];
 
-export const IMPACT_MAX_AGE_MS = 10 * 60_000;
 export const MAX_REJECT_REASON = 1000;
 export const MAX_FREE_ANSWER = 2000;
 
@@ -28,14 +28,9 @@ export function ownerText(record: ConfirmRecord | QuestionRecord): string | null
   return OWNER_TEXT[ownerOf(record)];
 }
 
-export function impactExpired(record: ConfirmRecord, now: number): boolean {
-  const at = Date.parse(record.impactCheckedAt);
-  return Number.isNaN(at) || now - at > IMPACT_MAX_AGE_MS;
-}
-
 /**
  * Which confirm-record buttons open: approve needs the check and the exact word, fresh impact, a live owner,
- * and the record still being the one the user read (`seen` fingerprint — an `update` changes it, R19).
+ * (shared/impact: neither past 10 min nor over 60 s ahead), and the record still being the one the user read (`seen` fingerprint — an `update` changes it, R19).
  * `busy` = a change to this record's agent is in flight: every button closes but stays shown (R21).
  */
 export function confirmView(
@@ -44,12 +39,14 @@ export function confirmView(
   now: number,
 ) {
   const ended = ownerOf(record) === "ended";
-  const expired = impactExpired(record, now);
+  const age = impactAge(record.impactCheckedAt, now);
+  const expired = age !== "fresh";
   const changed = record.fingerprint !== form.seen;
   const open = !form.busy;
   const showRecheck = !ended && expired;
   return {
     expired,
+    future: age === "future",
     approve: open && !ended && !expired && !changed && form.checked && form.typed === record.confirmWord,
     reject: open && !ended && form.reason.length <= MAX_REJECT_REASON,
     showRecheck,

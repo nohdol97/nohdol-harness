@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { z } from "zod";
@@ -9,7 +10,8 @@ import { epicLabel } from "../server/epic-label";
 import { createExecutor } from "../server/executor";
 import { present } from "../server/model";
 import { createService } from "../server/service";
-import { DAY, MIN, PLUGIN_DIR, ago, fakeRunner, fixture, harnessRoot, writeJson, type Reply } from "./helpers";
+import { readPause, readPending } from "../server/sources";
+import { DAY, MIN, ago, fakeRunner, fixture, harnessRoot, writeJson, type Reply } from "./helpers";
 
 const NOW = Date.parse("2026-11-29T05:00:00Z");
 const REPO = "o/r";
@@ -69,13 +71,12 @@ const epicIssue = (number: number, extra: Record<string, unknown> = {}) => ({
   author: { login: "nohdol97", is_bot: false }, body: "## 태스크\n- [x] T1 하나\n- [ ] T2 둘\n", comments: [], ...extra,
 });
 
-function setup(settings: Record<string, unknown> | (() => Record<string, unknown>), world = new World(), pluginDir = PLUGIN_DIR) {
+function setup(settings: Record<string, unknown> | (() => Record<string, unknown>), world = new World()) {
   let clock = NOW;
   const { run, calls } = fakeRunner(world.route);
   const service = createService({
     exec: createExecutor(run),
     readSettings: async () => (typeof settings === "function" ? settings() : settings),
-    pluginDir,
     now: () => clock,
   });
   return { service, calls, world, tick: (ms: number) => (clock += ms) };
@@ -153,24 +154,12 @@ test("C16: every output value carries checkedAt (overview, detail, approvals)", 
 });
 
 test("C17: empty settings — GitHub and harness areas say 설정 필요, nothing runs", async () => {
-  const { service, calls } = setup({}, new World(), "/nonexistent/a/b/c");
+  const { service, calls } = setup({}, new World());
   const overview = overviewRpc.output.parse(await service.overview());
   assert.deepEqual([overview.repos.state, overview.repos.state === "unknown" && overview.repos.reason], ["unknown", "설정 필요"]);
   const approvals = approvalsRpc.output.parse(await service.approvals());
   assert.deepEqual([approvals.inbox.state, approvals.inbox.state === "unknown" && approvals.inbox.reason], ["unknown", "설정 필요"]);
   assert.equal(calls.length, 0);
-});
-
-test("C17: harnessRoot defaults to three levels above the plugin when that validates", async () => {
-  const root = harnessRoot();
-  const pluginDir = join(root, ".agents/integrations/relay-dashboard");
-  mkdirSync(pluginDir, { recursive: true });
-  pendingRecord(root, id(1), "question", ago(NOW, MIN));
-  const world = new World();
-  world.sessions = [{ id: id(1), alive: true, created: NOW }];
-  const { service } = setup({ repositories: [REPO] }, world, pluginDir);
-  const inbox = approvalsRpc.output.parse(await service.approvals()).inbox;
-  assert.ok(inbox.state === "fresh" && inbox.value.question.length === 1);
 });
 
 test("C17: each failing source makes only its own area unknown", async () => {
@@ -509,6 +498,41 @@ test("F1·C16: an unreadable pause marker or pending directory makes pause/state
     } finally {
       chmodSync(dir, 0o755);
     }
+  }
+});
+
+test("T8b S2·C16: a FIFO, a symlink, a directory or a file over 16 KiB (even valid JSON padded with spaces) under pending/ or pause/ is read promptly as malformed or unreadable", async () => {
+  const root = harnessRoot();
+  const owner = join(root, "_workspace/relay/pending", id(1));
+  const pauseDir = join(root, "_workspace/relay/pause");
+  mkdirSync(owner, { recursive: true });
+  mkdirSync(pauseDir, { recursive: true });
+  // The symlinks point at a valid record and a valid marker elsewhere, so only not following them refuses them.
+  const elsewhere = harnessRoot();
+  const linked = pendingRecord(elsewhere, id(1), "question", ago(NOW, MIN));
+  marker(elsewhere, id(2), "stop");
+  execFileSync("mkfifo", [join(owner, "0123456789ab.json")]);
+  symlinkSync(join(elsewhere, "_workspace/relay/pending", id(1), `${linked.rid}.json`), join(owner, `${linked.rid}.json`));
+  writeFileSync(join(owner, "0123456789ad.json"), "x".repeat(16 * 1024 + 1));
+  execFileSync("mkfifo", [join(pauseDir, `${id(1)}.json`)]);
+  symlinkSync(join(elsewhere, "_workspace/relay/pause", `${id(2)}.json`), join(pauseDir, `${id(2)}.json`));
+  writeFileSync(join(pauseDir, `${id(3)}.json`), JSON.stringify({ version: 1, agentId: id(3), reason: "stop", pad: "x".repeat(16 * 1024) }));
+  // A directory with a record's name, and a valid record padded past 16 KiB with whitespace (still valid JSON).
+  mkdirSync(join(owner, "0123456789ae.json"));
+  const padded = pendingRecord(root, id(1), "question", ago(NOW, 2 * MIN));
+  const paddedPath = join(owner, `${padded.rid}.json`);
+  writeFileSync(paddedPath, readFileSync(paddedPath, "utf8") + " ".repeat(16 * 1024));
+  mkdirSync(join(pauseDir, `${id(4)}.json`));
+  marker(root, id(5), "stop");
+  const paddedMarker = join(pauseDir, `${id(5)}.json`);
+  writeFileSync(paddedMarker, readFileSync(paddedMarker, "utf8") + " ".repeat(16 * 1024));
+  const prompt = <T>(p: Promise<T>) =>
+    Promise.race([p, new Promise<never>((_, reject) => setTimeout(() => reject(new Error("hung")), 2000).unref())]);
+  const pending = await prompt(readPending(root, NOW));
+  assert.deepEqual(pending.ok && pending.value, { records: [], malformed: 5 });
+  for (const n of [1, 2, 3, 4, 5]) {
+    const pause = await prompt(readPause(root, id(n), NOW));
+    assert.ok(!pause.ok && pause.source === "harness" && pause.reason === "확인 안 됨", `${n}: ${JSON.stringify(pause)}`);
   }
 });
 

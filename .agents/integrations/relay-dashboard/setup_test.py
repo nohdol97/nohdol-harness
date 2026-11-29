@@ -3,8 +3,7 @@
 R24-R27, C29, C30, C39-C42).
 
 setup.py runs against a fake `paseo` executable in a temporary directory; its state (plugin list,
-call log) lives in FAKE_PASEO_STATE. Tests that cannot pass before their task carry
-@unittest.expectedFailure (ADR 067 T0) with the C number in the test name.
+call log) lives in FAKE_PASEO_STATE. Each test name carries its C number.
 """
 import contextlib
 import importlib.util
@@ -349,14 +348,12 @@ class DocsTest(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stdout[-2000:] + out.stderr[-2000:])
         self.assertRegex(out.stdout, r"integrity: \d+ pass, 0 fail")
 
-    @unittest.expectedFailure
     def test_C30_section4_lists_relay_in_both_views(self):
         en = between((ROOT / "AGENTS.md").read_text(encoding="utf-8"), "## 4.", "## 5.")
         self.assertTrue(any("Cross-session exceptions" in line and "`relay/`" in line for line in en))
         ko = between((ROOT / "AGENTS.ko.md").read_text(encoding="utf-8"), "## 4.", "## 5.")
         self.assertTrue(any("`relay/`" in line for line in ko))
 
-    @unittest.expectedFailure
     def test_C30_integration_readme_has_reference_detail(self):
         readme = HERE / "README.md"
         self.assertTrue(readme.exists(), "integration README.md")
@@ -365,7 +362,6 @@ class DocsTest(unittest.TestCase):
                      "freeText", "77", "69", "setup.py"):
             self.assertIn(word, text, word)
 
-    @unittest.expectedFailure
     def test_C30_root_readme_one_link_line_only(self):
         text = (ROOT / "README.md").read_text(encoding="utf-8")
         links = [line for line in text.splitlines() if ".agents/integrations/relay-dashboard/README.md" in line]
@@ -373,7 +369,6 @@ class DocsTest(unittest.TestCase):
         for word in ("trustedLogins", "confirmWord", "impactCheckedAt", "pluginsEnabled"):
             self.assertNotIn(word, text, word)
 
-    @unittest.expectedFailure
     def test_C30_adr_moc_changelog_point_at_each_other(self):
         adrs = sorted((ROOT / "docs/adr").glob("[0-9][0-9][0-9]-relay-dashboard*.md"))
         self.assertEqual(len(adrs), 1, adrs)
