@@ -401,9 +401,9 @@ RPC 이름은 SDK `defineRpc`가 소문자만 받으므로(`^[a-z][a-z0-9._-]*$`
 
 **T4 외부 컨텍스트**
 
-- [ ] C10 (R12): fixture Paseo 레코드(실측 필드 형태)와 Claude transcript가 있으면 `context --agent <id> --json`은 기존 `claude_total`과 같은 토큰 수를 내고 0으로 끝난다.
-- [ ] C11 (R12): 레코드 없음·Claude가 아닌 제공자·transcript 없음·usage 없음이면 각각 `tokens:null`과 해당 `reason`을 내고 3으로 끝난다(사례마다 1건). 인자 없는 `context` 기존 시험이 모두 통과한다.
-- [ ] C12 (R10·R11·R12, 교차 플랫폼): 비 UTF-8 로캘에서 `paused`·`context --agent`·`relay-pending.py` 출력이 UTF-8로 나간다. (인터프리터 부재 항목은 등록 훅이 아니어서 해당 없음 — 플러그인은 `python3` 실패를 「확인 안 됨」으로 표시한다, C17이 확인. 실측 출력 fixture 항목은 C34로 옮겼다.)
+- [x] C10 (R12): fixture Paseo 레코드(실측 필드 형태)와 Claude transcript가 있으면 `context --agent <id> --json`은 기존 `claude_total`과 같은 토큰 수를 내고 0으로 끝난다.
+- [x] C11 (R12): 레코드 없음·Claude가 아닌 제공자·transcript 없음·usage 없음이면 각각 `tokens:null`과 해당 `reason`을 내고 3으로 끝난다(사례마다 1건). 인자 없는 `context` 기존 시험이 모두 통과한다.
+- [x] C12 (R10·R11·R12, 교차 플랫폼): 비 UTF-8 로캘에서 `paused`·`context --agent`·`relay-pending.py` 출력이 UTF-8로 나간다. (인터프리터 부재 항목은 등록 훅이 아니어서 해당 없음 — 플러그인은 `python3` 실패를 「확인 안 됨」으로 표시한다, C17이 확인. 실측 출력 fixture 항목은 C34로 옮겼다.)
 
 **T5 상태 어댑터**
 
@@ -548,3 +548,4 @@ RPC 이름은 SDK `defineRpc`가 소문자만 받으므로(`^[a-z][a-z0-9._-]*$`
 | 2026-11-29 | T5 독립 리뷰 반영 — 태스크 ID에 소문자 한 글자 접미(`T8a`)를 체크리스트·대기 기록 스키마(도우미·플러그인 양쪽) 모두에 허용, `gh pr list`가 상한 100건만큼 차면 연결 없는 태스크를 「확인 안 됨 — 목록 잘림」으로(`prs.unlinked`), 체인 구성원 `inspect` 실패는 Paseo `확인 안 됨`, 최신 「다음」은 가장 최신 신뢰 진행 로그의 것만(없으면 빈칸 — R6·R14 그대로) | 이 스펙 R7·대기 기록 스키마·체인 구성 | T5 독립 리뷰 BLOCK(F2·S2~S4) |
 | 2026-11-29 | T0 시험 골격(ADR 067 소급) — 「시험 접점 (T0)」 절 추가(실패 예정 표시·`RELAY_T0_RUNXFAIL`, `client/logic/` 순수 모듈, 제어 실행기·제어 서비스·계약·전달 상태·핸들러, `setup.py` 접점, 문구 계약), 시험으로 닿도록 C19~C23·C29·C30·C35~C39·C41 문구 수정, 잠정 결정 D25~D33 추가 | 이 스펙 인터페이스·완료 기준·잠정 결정 | 에픽 #43 T0 — T6~T9·T8b 완료 기준마다 구현 전에 실패하는 시험을 먼저 둔다 |
 | 2026-11-29 | T0 리뷰 반영 — 제공자·mode·thinking 값 형식을 `-`로 시작하지 않게(`^[A-Za-z0-9_][A-Za-z0-9_-]{0,39}$`), C23의 `-` 시작 거절을 모든 값으로 되돌림, C38 감시 범위에 `HOME` 추가, C30에 `docs/README.md` 상태 값 확인 복원 | 이 스펙 시험 접점·C23·C30·C38 | T0 독립 리뷰 BLOCK(F1 필수, F2·F5 권고) — 옵션 주입 경로와 감시·확인 범위 축소를 막는다 |
+| 2026-11-29 | C10~C12 체크 — T4·T2가 머지한 시험(`session-handoff_test.py` AgentContext·PauseSignal, `relay-pending_test.py`)이 덮음을 T0에서 확인(대상 시험 10건 OK), 시험 정의에 C번호 주석 | 완료 기준 | T4 완료 후 미체크로 남아 있었음 |
