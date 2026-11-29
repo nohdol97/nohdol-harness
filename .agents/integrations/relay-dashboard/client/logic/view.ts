@@ -170,7 +170,7 @@ export function pauseView(epic: EpicOutput): string | null {
 
 export type ControlAction =
   | "resume" | "message" | "stop-now" | "pause-after-task" | "cancel-pause"
-  | "approve" | "reject" | "answer" | "recheck" | "close-record" | "parallel";
+  | "approve" | "reject" | "answer" | "recheck" | "close-record" | "parallel" | "register";
 
 const REJECTED: Record<RejectReason, string> = {
   "invalid-input": "입력이 형식에 맞지 않음",
@@ -196,10 +196,14 @@ const REJECTED: Record<RejectReason, string> = {
   "not-candidate": "병렬 후보가 아님 — 다시 읽기",
   "task-changed": "태스크 줄이 바뀌었음 — 다시 읽기",
   "lane-busy": "그 태스크의 병렬 세션이 살아 있음",
+  // #47 T0 placeholders: empty until T3 writes the 「#47 기존 이슈 등록 접점」 texts (C108).
+  "not-found": "", "not-issue": "", closed: "", untrusted: "", "has-session": "", "issue-changed": "",
 };
 
 const STEP: Record<StepOutcome["step"], string> = {
   marker: "멈춤 표지 쓰기", stop: "paseo stop", send: "메시지 전송", run: "새 세션 띄우기", detach: "탭 분리", successors: "후속 세션 확인",
+  // #47 T0 placeholder: T3 writes 「epic 라벨 추가」 (C108).
+  label: "",
 };
 
 export const PAUSE_RECORDED = "예약 기록됨 — 세션이 태스크 경계에서 읽습니다";

@@ -8,7 +8,7 @@ import { confirmView, nextStage } from "../client/logic/approval";
 import { contextView, type Sourced } from "../client/logic/view";
 import { approvalsRpc, chainStates, epicRpc, overviewRpc, type ApprovalsOutput, type EpicOutput, type OverviewOutput } from "../shared/contracts";
 import { resumePreviewOutput, type ResumePreviewOutput } from "../shared/control-contracts";
-import { fixture, HERE, MIN, PLUGIN_DIR } from "./helpers";
+import { expectedFailure, fixture, HERE, MIN, PLUGIN_DIR } from "./helpers";
 import { toCss, useRpc } from "./render/host";
 import { renderScreen, type RenderInput, type RNode, type Rendered } from "./render/render";
 import { THEME } from "./render/theme";
@@ -1116,5 +1116,169 @@ test("C88 (R41): an overview card whose GitHub read or session is fresh but 11 m
       assert.equal(dimmed(github), 0, "GitHub read 9 min old: nothing dimmed");
       assert.equal(dimmed(session), 0, "session 9 min old: nothing dimmed");
     }
+  }
+});
+
+// ---- #47 T0 scaffold (ADR 067): C101 (entry and panel), C102 (verdict stages), C103 (panel and 「탭 열기」), C104 (B2 and B5) ----
+// #47 T3 removes the markers as it lands each one. The spec's tables are written here as literals, never read from REGISTER_ICON.
+
+const NEW_ID = "29a613f7-4c19-4290-8416-8f4a3c2801b4";
+/** 「아이콘과 짧은 문구」: the nine verdict reasons. */
+const VERDICT_TABLE: Record<string, [icon: string, phrase: string]> = {
+  settings: ["CircleHelp", "설정 필요"], "github-unknown": ["CircleHelp", "확인 안 됨"], "not-found": ["SearchX", "이슈 없음"],
+  "not-issue": ["GitPullRequest", "PR 번호"], closed: ["CircleSlash", "닫힌 이슈"], untrusted: ["UserX", "신뢰 밖 작성자"],
+  "paseo-unknown": ["CircleHelp", "확인 안 됨"], "has-session": ["Layers", "세션 있음"], busy: ["Lock", "진행 중"],
+};
+const U32_LINE = "epic 라벨이 없어 카드가 없음 — GitHub에서 라벨을 다시 붙이면 카드가 돌아옴";
+const REG_PREVIEW = {
+  repo: "o/web", issue: 47, open: true, blocked: null, title: "등록할 이슈", labeled: false, warnings: [], next: "T4 화면",
+  prompt: "이어서 하자 — #47 등록할 이슈. 첫 행동: T4 화면\n(외부 텍스트 봉투)", fingerprint: "0123456789abcdef",
+  providers: [{ provider: "claude", hasModes: true }, { provider: "pi", hasModes: false }],
+};
+const REG_REPOS = { choices: ["o/web", "o/infra"], fixed: null };
+const REG_ONE = { choices: ["o/web"], fixed: "o/web" };
+const REG_ACCEPTED = {
+  status: "accepted", steps: [{ step: "label", ok: true }, { step: "run", ok: true }, { step: "detach", ok: true }], warnings: [], notice: null,
+  newAgentId: NEW_ID, delivery: null, sent: null,
+};
+const REG_LABEL_FAILED = { status: "failed", steps: [{ step: "label", ok: false }], warnings: [], detail: "epic 라벨 추가 실패 — 세션을 띄우지 않음, 다시 미리 보기" };
+const REG_RUN_FAILED = {
+  status: "failed", steps: [{ step: "label", ok: true }, { step: "run", ok: false }],
+  warnings: ["epic 라벨은 붙음 — 카드가 「세션 없음」으로 보이고 에픽 상세 「시작/재개…」로 이어감"], detail: "paseo run: failed",
+};
+const regPanel = (props: Record<string, unknown> = {}, navigation = true) =>
+  renderScreen({
+    screen: { component: "RegisterPanel", props: { repos: REG_ONE, preview: null, result: null, busy: false, onPreview() {}, onRegister() {}, onOpenTab() {}, onClose() {}, ...props } },
+    data: {}, now: NOW, navigation,
+  });
+const regOverview = (repos: string[] | "unknown") => {
+  const o = clone(UI.data.overview);
+  o.repos = repos === "unknown"
+    ? { state: "unknown", source: "github", checkedAt: iso(MIN), reason: "설정 필요", detail: "" }
+    : { state: "fresh", source: "github", checkedAt: iso(MIN), value: repos.map((repo) => ({ repo, read: { state: "fresh", source: "github", checkedAt: iso(MIN), value: 1 } })) };
+  return o;
+};
+const runButton = (r: Rendered) => within(r.root, "register-run");
+
+expectedFailure("C101 (R50): the overview's top row has one 「이슈 등록」 ListPlus button — open with one repository, closed with 「설정 필요」 when the list is unread or empty", async () => {
+  const one = await render({ screen: "overview", data: { overview: regOverview(["o/web"]) } });
+  const [open] = one.byTestID("register-open");
+  assert.equal(one.byTestID("register-open").length, 1, "one button");
+  assert.deepEqual(iconNames(open), ["ListPlus"]);
+  assert.ok(open.text.includes("이슈 등록"), open.text);
+  assert.equal(open.disabled, false);
+  const order = all(one.root);
+  const firstCard = order.findIndex((n) => n.testID === "card" || (n.testID ?? "").startsWith("section:"));
+  assert.ok(order.indexOf(open) < firstCard, "the button is above the first section");
+  for (const repos of ["unknown", []] as ("unknown" | string[])[]) {
+    const r = await render({ screen: "overview", data: { overview: regOverview(repos) } });
+    const [closed] = r.byTestID("register-open");
+    assert.ok(closed, `${JSON.stringify(repos)}: the button is still drawn`);
+    assert.equal(closed.disabled, true, `${JSON.stringify(repos)}: closed`);
+    assert.ok(closed.label?.includes("설정 필요"), `${JSON.stringify(repos)}: accessible name ${closed.label}`);
+  }
+});
+
+expectedFailure("C101 (R50·D82): the panel shows one fixed repository as text, several as chips with 「미리 보기」 closed until one is chosen", async () => {
+  const one = await regPanel({ repos: REG_ONE });
+  assert.equal(within(one.root, "register-repo").length, 0, "no chips for a fixed repository");
+  assert.equal(texts(one.root).filter((t) => t.text === "o/web").length, 1, "the repository once, as text");
+  const many = await regPanel({ repos: REG_REPOS });
+  assert.equal(within(many.root, "register-repo").length, 2, "one chip per repository");
+  assert.equal(within(many.root, "register-preview")[0].disabled, true, "closed before a repository is chosen");
+  const chosen = await regPanel({ repos: REG_REPOS, initial: { repo: "o/web", issue: "47" } });
+  assert.equal(within(chosen.root, "register-preview")[0].disabled, false, "open with a repository and a number");
+  const calls: unknown[] = [];
+  const sent = await regPanel({ repos: REG_ONE, initial: { issue: "47" }, onPreview: (t: unknown) => calls.push(t) });
+  sent.press(within(sent.root, "register-preview")[0]);
+  assert.deepEqual(calls, [{ repo: "o/web", issue: 47 }]);
+  const noNumber = await regPanel({ repos: REG_ONE, initial: { issue: "0" } });
+  assert.equal(within(noNumber.root, "register-preview")[0].disabled, true, "a number outside the grammar keeps 「미리 보기」 closed");
+});
+
+expectedFailure("C102 (R50·R51·R58): each of the nine verdicts shows its table icon and short phrase once in register-verdict, and 「등록」 is closed or absent", async () => {
+  for (const [blocked, [icon, phrase]] of Object.entries(VERDICT_TABLE)) {
+    const r = await regPanel({ preview: { ...REG_PREVIEW, open: false, blocked, labeled: true }, initial: { repo: "o/web", issue: "47", provider: "claude" } });
+    const [verdict] = r.byTestID("register-verdict");
+    assert.ok(verdict, `${blocked}: a verdict`);
+    assert.deepEqual(iconNames(verdict), [icon], `${blocked}: one icon`);
+    assert.equal(texts(verdict).filter((t) => t.text === phrase).length, 1, `${blocked}: 「${phrase}」 once`);
+    const run = runButton(r);
+    assert.ok(run.length === 0 || run[0].disabled, `${blocked}: 「등록」 closed`);
+  }
+});
+
+expectedFailure("C102 (U32): a has-session verdict with no epic label adds the label warning line; with the label it does not", async () => {
+  const props = (labeled: boolean) => ({ preview: { ...REG_PREVIEW, open: false, blocked: "has-session", labeled }, initial: { repo: "o/web", issue: "47", provider: "claude" } });
+  const without = await regPanel(props(false));
+  assert.ok(texts(without.root).some((t) => t.text.includes(U32_LINE)), "the warning line");
+  const withLabel = await regPanel(props(true));
+  assert.ok(!texts(withLabel.root).some((t) => t.text.includes(U32_LINE)), "no warning line with the label");
+});
+
+expectedFailure("C102 (R51·R58): an open preview shows the no-tasks warning and the label state, and 「등록」 sends registerRequest's value once", async () => {
+  const sent: unknown[] = [];
+  const ready = { repo: "o/web", issue: "47", provider: "claude" };
+  const r = await regPanel({ preview: { ...REG_PREVIEW, warnings: ["no-tasks"] }, initial: ready, onRegister: (i: unknown) => sent.push(i) });
+  assert.ok(iconNames(r.root).includes("TriangleAlert"));
+  assert.ok(texts(r.root).some((t) => t.text === "태스크 절 없음"));
+  assert.ok(iconNames(r.root).includes("Tag") && texts(r.root).some((t) => t.text === "라벨 추가"), "unlabeled: 「라벨 추가」");
+  const [run] = runButton(r);
+  assert.equal(run.disabled, false);
+  r.press(run);
+  assert.deepEqual(sent, [{ repo: "o/web", issue: 47, expectedFingerprint: "0123456789abcdef", prompt: REG_PREVIEW.prompt, provider: "claude", model: null }]);
+  const labeled = await regPanel({ preview: { ...REG_PREVIEW, labeled: true }, initial: ready });
+  assert.ok(texts(labeled.root).some((t) => t.text === "라벨 있음") && iconNames(labeled.root).includes("Tag"), "labeled: 「라벨 있음」");
+});
+
+expectedFailure("C102 (R52·D87): 「등록」 is closed with no provider chosen, while busy, and when the panel's number or repository is not the preview's", async () => {
+  const preview = REG_PREVIEW;
+  const ready = { repo: "o/web", issue: "47", provider: "claude" };
+  const cases: [string, Record<string, unknown>][] = [
+    ["no provider", { preview, initial: { ...ready, provider: undefined } }],
+    ["busy", { preview, busy: true, initial: ready }],
+    ["another number", { preview, initial: { ...ready, issue: "48" } }],
+    ["another repository", { preview, repos: REG_REPOS, initial: { ...ready, repo: "o/infra" } }],
+  ];
+  for (const [why, props] of cases) {
+    const r = await regPanel(props);
+    const run = runButton(r);
+    assert.equal(run.length, 1, `${why}: the button is drawn`);
+    assert.equal(run[0].disabled, true, `${why}: closed`);
+  }
+});
+
+expectedFailure("C103 (R18·R57): a new session id gives 「탭 열기」 calling onOpenTab once; without navigation the button closes and the id shows", async () => {
+  const tabs: string[] = [];
+  const r = await regPanel({ preview: REG_PREVIEW, result: REG_ACCEPTED, onOpenTab: (id: string) => tabs.push(id), initial: { repo: "o/web", issue: "47", provider: "claude" } });
+  const tab = buttons(r.root).find((b) => b.text.includes("탭 열기"));
+  assert.ok(tab, "a 「탭 열기」 button");
+  r.press(tab);
+  assert.deepEqual(tabs, [NEW_ID]);
+  const bare = await regPanel({ preview: REG_PREVIEW, result: REG_ACCEPTED }, false);
+  const closed = buttons(bare.root).find((b) => b.text.includes("탭 열기"));
+  assert.ok(!closed || closed.disabled, "no enabled 「탭 열기」 without navigation");
+  assert.ok(texts(bare.root).some((t) => t.text.includes(NEW_ID.slice(0, 8))), "the id is shown");
+});
+
+expectedFailure("C104 (R29): the header button and every panel stage keep fixed text chunks to 12 characters and pass the icon pairing check", async () => {
+  const header = await render({ screen: "overview", data: { overview: regOverview(["o/web"]) } });
+  const [button] = header.byTestID("register-open");
+  assert.ok(button, "the header button");
+  for (const t of fixedTexts(button)) assert.ok(chars(t.text) <= 12, `「${t.text}」 is ${chars(t.text)} chars (B2: 12 max)`);
+  const ready = { repo: "o/web", issue: "47", provider: "claude" };
+  const stages: [string, Record<string, unknown>][] = [
+    ["input", { repos: REG_REPOS }],
+    ...Object.keys(VERDICT_TABLE).map((blocked): [string, Record<string, unknown>] => [`verdict ${blocked}`, { preview: { ...REG_PREVIEW, open: false, blocked, labeled: false }, initial: ready }]),
+    ["open preview", { preview: { ...REG_PREVIEW, warnings: ["no-tasks"] }, initial: ready }],
+    ["open preview, labeled", { preview: { ...REG_PREVIEW, labeled: true }, initial: ready }],
+    ["result accepted", { preview: REG_PREVIEW, result: REG_ACCEPTED, initial: ready }],
+    ["result label failed", { preview: REG_PREVIEW, result: REG_LABEL_FAILED, initial: ready }],
+    ["result run failed", { preview: REG_PREVIEW, result: REG_RUN_FAILED, initial: ready }],
+  ];
+  for (const [name, props] of stages) {
+    const r = await regPanel(props);
+    assertChunksShort(r, `RegisterPanel ${name}`);
+    assert.deepEqual(iconPairingProblems(r.root), [], `RegisterPanel ${name}: icons keep their meaning unpainted`);
   }
 });

@@ -5,9 +5,10 @@ import { z } from "zod";
 import {
   answerRpc, approveRpc, cancelPauseRpc, closeRecordRpc, messageRpc, parallelPreviewRpc, parallelRpc, pauseAfterTaskRpc,
   recheckRpc, rejectRpc, resumePreviewRpc, resumeRpc, stopNowRpc,
-  type ControlResult, type ParallelPreviewOutput, type RejectReason, type ResumePreviewOutput, type StepOutcome,
+  type ControlResult, type ParallelPreviewOutput, type RegisterPreviewOutput, type RejectReason, type ResumePreviewOutput, type StepOutcome,
 } from "../shared/control-contracts";
 import { delivery, type Sent } from "../shared/delivery";
+import { NotImplementedError } from "../shared/not-implemented";
 import { impactAge } from "../shared/impact";
 import { AGENT_ID } from "../shared/patterns";
 import { validateConfig, type Config } from "./config";
@@ -36,6 +37,9 @@ export interface Control {
   /** R47: the parallel-session preview and run; lock key `parallel:<repo>#<issue>`. */
   parallelPreview(input: unknown): Promise<ParallelPreviewOutput>;
   parallel(input: unknown): Promise<ControlResult>;
+  /** #47 R50–R57: the register preview and run; lock keys `register:<repo>#<issue>` and `epic:<repo>#<issue>`. */
+  registerPreview(input: unknown): Promise<RegisterPreviewOutput>;
+  register(input: unknown): Promise<ControlResult>;
 }
 
 // Fixed strings (spec 「고정 전송 문구」, 「T7 제어」).
@@ -380,6 +384,15 @@ export function createControl({ exec, readSettings, now = Date.now }: ServiceDep
     return result;
   });
 
+  // #47 T0 stubs: T2 writes them (C92–C100).
+  async function registerPreview(_input: unknown): Promise<RegisterPreviewOutput> {
+    throw new NotImplementedError("C92");
+  }
+
+  async function register(_input: unknown): Promise<ControlResult> {
+    throw new NotImplementedError("C93");
+  }
+
   // ---- chain controls (R15–R17) ----
 
   const message = change(messageRpc.input, (i) => i.agentId, async ({ agentId, behavior, text }) => {
@@ -533,5 +546,5 @@ export function createControl({ exec, readSettings, now = Date.now }: ServiceDep
     return accepted({ steps: [] });
   });
 
-  return { resumePreview, resume, message, stopNow, pauseAfterTask, cancelPause, approve, reject, answer, recheck, closeRecord, parallelPreview, parallel };
+  return { resumePreview, resume, message, stopNow, pauseAfterTask, cancelPause, approve, reject, answer, recheck, closeRecord, parallelPreview, parallel, registerPreview, register };
 }

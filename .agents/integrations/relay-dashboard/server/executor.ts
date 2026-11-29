@@ -1,6 +1,7 @@
 import { execCommand } from "@getpaseo/plugin/server";
 import { basename, isAbsolute, join } from "node:path";
 import { AGENT_ID, REPO } from "../shared/patterns";
+import { NotImplementedError } from "../shared/not-implemented";
 import { epicLabel } from "./epic-label";
 
 /** The process runner (spec R20): `execCommand` in the plugin, a fake in tests. */
@@ -13,11 +14,14 @@ export type Runner = (
 export const TIMEOUT_MS = 15_000;
 /** `paseo run` only (spec R20). */
 export const RUN_TIMEOUT_MS = 30_000;
+/** The one label the dashboard writes (R56) and the list read filters on. */
+export const EPIC_LABEL = "epic";
 export const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
 
 export type ReadCommand =
   | { kind: "gh-issue-list"; repo: string }
   | { kind: "gh-issue-view"; repo: string; issue: number }
+  | { kind: "gh-issue-labels"; repo: string; issue: number }
   | { kind: "gh-pr-list"; repo: string }
   | { kind: "gh-repo-owner"; repo: string }
   | { kind: "paseo-ls" }
@@ -31,12 +35,17 @@ export type ControlCommand =
   | { kind: "paseo-run"; provider: string; model: string | null; mode: string | null; thinking: string | null; cwd: string; handoffFrom: string | null; epic: string; task?: string; prompt: string }
   | { kind: "paseo-send"; agentId: string; behavior: "interrupt" | "steer"; message: string }
   | { kind: "paseo-stop"; agentId: string }
-  | { kind: "paseo-detach"; agentId: string };
+  | { kind: "paseo-detach"; agentId: string }
+  | { kind: "gh-add-epic-label"; repo: string; issue: number };
 
 export type Command = ReadCommand | ControlCommand;
 
-const CONTROL_KINDS = new Set<string>(["paseo-run", "paseo-send", "paseo-stop", "paseo-detach"]);
-const isControl = (cmd: Command): cmd is ControlCommand => CONTROL_KINDS.has(cmd.kind);
+export const READ_KINDS = [
+  "gh-issue-list", "gh-issue-view", "gh-issue-labels", "gh-pr-list", "gh-repo-owner", "paseo-ls", "paseo-inspect", "paseo-provider-ls", "paseo-successors", "context",
+] as const;
+export const CONTROL_KINDS = ["paseo-run", "paseo-send", "paseo-stop", "paseo-detach", "gh-add-epic-label"] as const;
+const controlKinds = new Set<string>(CONTROL_KINDS);
+const isControl = (cmd: Command): cmd is ControlCommand => controlKinds.has(cmd.kind);
 
 export interface Tools {
   paseoCli: string;
@@ -46,7 +55,7 @@ export interface Tools {
 export type ExecError = "unsupported-os" | "rejected" | "failed" | "timeout" | "too-large" | "not-found";
 export type ExecOutcome =
   | { ok: true; stdout: string }
-  | { ok: false; error: ExecError; exitCode: number | null; stdout: string };
+  | { ok: false; error: ExecError; exitCode: number | null; stdout: string; stderr?: string };
 export type Executor = (command: Command, tools: Tools) => Promise<ExecOutcome>;
 
 const ISSUE_FIELDS = "number,title,state,author,body,comments,closedAt,updatedAt,url";
@@ -114,9 +123,11 @@ const paseoArgv = (tools: Tools, args: string[]) => {
 export function readArgv(cmd: ReadCommand, tools: Tools): { command: string; args: string[] } {
   switch (cmd.kind) {
     case "gh-issue-list":
-      return { command: "gh", args: ["issue", "list", "-R", repo(cmd.repo), "--label", "epic", "--state", "all", "--limit", "100", "--json", ISSUE_FIELDS] };
+      return { command: "gh", args: ["issue", "list", "-R", repo(cmd.repo), "--label", EPIC_LABEL, "--state", "all", "--limit", "100", "--json", ISSUE_FIELDS] };
     case "gh-issue-view":
       return { command: "gh", args: ["issue", "view", issue(cmd.issue), "-R", repo(cmd.repo), "--json", ISSUE_FIELDS] };
+    case "gh-issue-labels":
+      throw new NotImplementedError("C90");
     case "gh-pr-list":
       return { command: "gh", args: ["pr", "list", "-R", repo(cmd.repo), "--state", "all", "--limit", String(PR_LIMIT), "--json", PR_FIELDS] };
     case "gh-repo-owner":
@@ -160,6 +171,8 @@ export function controlArgv(cmd: ControlCommand, tools: Tools): { command: strin
       return paseoArgv(tools, ["stop", agent(cmd.agentId)]);
     case "paseo-detach":
       return paseoArgv(tools, ["agent", "detach", agent(cmd.agentId)]);
+    case "gh-add-epic-label":
+      throw new NotImplementedError("C90");
   }
 }
 

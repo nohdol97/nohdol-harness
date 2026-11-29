@@ -1,5 +1,6 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { endReasons, ParallelReason } from "../../shared/contracts";
+import type { RegisterBlocked } from "../../shared/control-contracts";
 import type { ChainState } from "./view";
 
 // Icon and tone tables (spec 「아이콘 집합」·「상태 색 토큰」, D50·D51): the one place Lucide names and tone colors are decided.
@@ -96,6 +97,9 @@ export const PARALLEL_ICON = {
   declared: entry("Flag", "idle", "선언됨"),
   "pr-open": entry("GitPullRequest", "idle", "PR 열림"),
 } satisfies Record<ParallelReason | "parallel", IconEntry>;
+
+/** #47 (R58, 「아이콘과 짧은 문구」): T0 leaves it empty and out of ENTRIES; T3 fills it from the spec table and adds it to ENTRIES (C105). */
+export const REGISTER_ICON = {} as Record<"open" | "preview" | "run" | RegisterBlocked | "no-tasks" | "labeled" | "unlabeled", IconEntry>;
 
 const ENTRIES = [
   ...Object.values(STATE_ICON), ...Object.values(NODE_ICON), ...Object.values(REASON_ICON), ...Object.values(TASK_ICON),

@@ -3,6 +3,7 @@ export { Approvals, ConfirmStageBody } from "../../client/approvals";
 export { Controls } from "../../client/controls";
 export { EpicDetail } from "../../client/epic";
 export { Overview } from "../../client/overview";
+export { RegisterPanel } from "../../client/issue-register";
 export { ParallelPanel } from "../../client/parallel";
 export { keys } from "../../client/logic/keys";
 export { queryClient } from "../../client/query";

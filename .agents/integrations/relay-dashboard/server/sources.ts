@@ -25,6 +25,8 @@ export const ghIssue = z.object({
   comments: z.array(ghComment),
   author,
 }) satisfies z.ZodType<GhIssue>;
+export const ghIssueLabels = ghIssue.extend({ labels: z.array(z.object({ name: z.string() })) });
+export type GhIssueLabels = z.infer<typeof ghIssueLabels>;
 export const ghPr = z.object({
   number: z.number().int().positive(),
   title: safe,
