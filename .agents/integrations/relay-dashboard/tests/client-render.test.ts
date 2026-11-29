@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -177,6 +177,17 @@ expectedFailure("C45 (R37): npm run preview writes the seven screens as script-f
   const out = mkdtempSync(join(tmpdir(), "relay-preview-"));
   const inside = join(PLUGIN_DIR, `preview-out-${process.pid}`);
   try {
+    const refused = preview("--out", inside);
+    assert.notEqual(refused.status, 0, "an --out inside the plugin directory exits non-zero");
+    assert.ok(!existsSync(inside), "and writes nothing");
+    const dotted = join(PLUGIN_DIR, `..bypass-${process.pid}`);
+    const refusedDotted = preview("--out", dotted);
+    assert.notEqual(refusedDotted.status, 0, "an --out child named ..x is inside, not outside");
+    assert.ok(!existsSync(dotted), "and writes nothing there");
+    symlinkSync(PLUGIN_DIR, join(out, "link"));
+    const refusedLink = preview("--out", join(out, "link", `out-${process.pid}`));
+    assert.notEqual(refusedLink.status, 0, "an --out reached through a symlink into the plugin directory exits non-zero");
+    assert.ok(!existsSync(join(PLUGIN_DIR, `out-${process.pid}`)), "and writes nothing through the link");
     const run = preview("--out", out);
     assert.equal(run.status, 0, run.stdout + run.stderr);
     for (const [file, rootId] of PREVIEW_FILES) {
@@ -185,12 +196,11 @@ expectedFailure("C45 (R37): npm run preview writes the seven screens as script-f
       assert.ok(html.includes(`data-testid="${rootId}"`), `${file} carries its root testID ${rootId}`);
       assert.ok(!html.includes("<script"), `${file} has no <script`);
     }
-    const refused = preview("--out", inside);
-    assert.notEqual(refused.status, 0, "an --out inside the plugin directory exits non-zero");
-    assert.ok(!existsSync(inside), "and writes nothing");
   } finally {
     rmSync(out, { recursive: true, force: true });
     rmSync(inside, { recursive: true, force: true });
+    rmSync(join(PLUGIN_DIR, `..bypass-${process.pid}`), { recursive: true, force: true });
+    rmSync(join(PLUGIN_DIR, `out-${process.pid}`), { recursive: true, force: true });
   }
 });
 

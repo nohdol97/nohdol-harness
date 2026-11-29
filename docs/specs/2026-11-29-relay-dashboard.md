@@ -1019,17 +1019,17 @@ export function renderScreen(input: RenderInput): Promise<Rendered>;
 | T9 설치 연동 | C39~C42 | `.agents/integrations/relay-dashboard/setup.py`·`setup_test.py`, `.agents/skills/harness-install/SKILL.md` 단계 | T6, T7, T8a | implementer | 가짜 CLI 시험 통과, 이 기기에서 이미 설치된 상태로 실행한 출력(설치 0회·등록 확인) |
 | T8b 독립 리뷰·문서 (이슈 T8 뒷부분) | C29, C30 | README·ADR·changelog·MOC·§4 | T8a, T9 | reviewer(독립) + doc-writer | team-review PASS(C1~C28·C31~C43), integrity-check fail 0 |
 
-**#45 화면 충실도** — T1 리뷰 후 확정. T4~T7의 증거가 T2 미리 보기 결과(스크린샷)를 쓰므로 모두 T2 뒤에 둔다. T4와 T6은 둘 다 `client/screen.tsx`를 고치므로 T6을 T4 뒤에 둔다. T4·T5·T6은 `client/logic/view.ts`에 서로 다른 함수를 더하므로, 병렬로 하면 뒤에 머지하는 쪽이 rebase한다. `pendingFor`·`PendingCallout`은 T3이 만들어 T4·T5가 함께 쓰고, `chainControls`는 T6만 고친다.
+**#45 화면 충실도** — T1 리뷰 후 확정. T4~T7의 증거가 T2 미리 보기 결과(스크린샷)를 쓰므로 모두 T2 뒤에 둔다. T4와 T6은 둘 다 `client/screen.tsx`를 고치므로 T6을 T4 뒤에 두고, C45가 보는 에픽 상세 `hero`는 T5가 달므로 T6을 T5 뒤에도 둔다(T4와 T5는 서로 병렬). T4·T5·T6은 `client/logic/view.ts`에 서로 다른 함수를 더하므로, 병렬로 하면 뒤에 머지하는 쪽이 rebase한다. `pendingFor`·`PendingCallout`은 T3이 만들어 T4·T5가 함께 쓰고, `chainControls`는 T6만 고친다.
 
 | 태스크 | 완료 기준 | 산출물 | depends_on | 담당·방식 | 기대 증거 |
 |---|---|---|---|---|---|
 | #45 T1 스펙 개정 | C44 | 이 스펙의 화면 충실도 개정 | — | architect 초안 → 오케스트레이터 확정 | 스펙 diff, C44 시험(T0에서 통과) |
 | #45 T0 시험 골격 | C45~C64(실패 예정), C44(표시 없음) | `tests/render/`, `tests/fixtures/mock-ui.json`, `tests/client-render.test.ts`, `tests/spec-fidelity.test.ts`, 새 순수 함수 스텁, `expectedFailure` 되살림, devDependencies 2개 | T1 | implementer, 루트 `main` 커밋 전 team-review Scaffold check | 표시를 끈 실행에서 C45~C64가 단언 또는 `NotImplementedError`로 실패, `npm test` 초록 |
-| #45 T2 미리 보기 렌더 | C45, C46 | `tests/render/preview.ts`, `npm run preview` | T0 | implementer | 대상 시험 통과, 이 기기에서 HTML 7개·스크린샷 7장 생성 출력 |
+| #45 T2 미리 보기 렌더 | C45, C46 | `tests/render/preview.ts`, `npm run preview` | T0 | implementer | C45·C46은 기대 실패로 남는다. 표시 없이 돌리면 뿌리 `testID` 부재나 T6 스텁 때문에만 실패한다. 이 기기에서 그려지는 화면마다 HTML과 스크린샷이 생긴 출력 |
 | #45 T3 공통 표시 요소 | C47~C52 | `client/ui.tsx`(`StateBadge`·`ProgressBar`·`Gauge`·`Freshness`·`Data`·`PendingCallout`), `client/logic/icons.ts`, `view.ts`(`contextView`·`freshnessOf`·`progressView`·`pendingFor`), `sidebar.tsx` 아이콘 표 | T0 | implementer | 대상 시험 통과, 100k 눈금을 지우는 변이에서 C48 빨강 |
 | #45 T4 홈·에픽 카드 | C53~C55 | `client/overview.tsx`, `client/screen.tsx`, `view.ts`(`overviewGroups`) | T2, T3 | implementer | 대상 시험 통과, 미리 보기 `home` 스크린샷 |
 | #45 T5 에픽 상세·세션 체인 | C56~C60 | `client/epic.tsx`, `view.ts`(`heroView`·`taskStatus`·`plannedNode`·`timeRange`·`doneStats`) | T2, T3 | implementer | 대상 시험 통과, `epic-*` 스크린샷 4장 |
-| #45 T6 승인 대기함·제어 | C61~C64 | `client/approvals.tsx`, `client/controls.tsx`, `client/resume.tsx`, `logic/approval.ts`(`nextStage`), `logic/message.ts`, `view.ts`(`chainControls().resume`) | T2, T3, T4 | implementer | 대상 시험 통과, `approvals`·`approval-confirm` 스크린샷 |
+| #45 T6 승인 대기함·제어 | C61~C64, C45, C46 | `client/approvals.tsx`, `client/controls.tsx`, `client/resume.tsx`, `logic/approval.ts`(`nextStage`), `logic/message.ts`, `view.ts`(`chainControls().resume`) | T2, T3, T4, T5 | implementer | 대상 시험 통과, C45·C46의 기대 실패 표시 제거(마지막 뿌리 `testID`와 스텁이 T6에서 닿는다), `approvals`·`approval-confirm` 스크린샷 |
 | #45 T7 독립 리뷰 | C65 | 나란히 비교 기록, 스펙 상태 「구현됨」, 변경 이력·MOC | T2, T4, T5, T6 | reviewer(독립) | team-review PASS(C44~C64), integrity-check fail 0 |
 
 ## 미해결 질문
@@ -1082,3 +1082,4 @@ export function renderScreen(input: RenderInput): Promise<Rendered>;
 | 2026-11-29 | T8b 독립 리뷰 판정 — C29·C30 완료 표시, 상태 「구현됨」. team-review 팀 모드(정확성·시험·보안·규약 4관점 + 통합): 1차 BLOCK(필수 2 — 미래 `impactCheckedAt`이 10분 신선도 게이트를 영원히 열어 둠, T0 골격 잔존), 1차 재작업 뒤 시험 관점 BLOCK(필수 2 — 60초 경계·일반 파일/16 KiB 검사를 붙잡는 시험 없음), 2차 재작업 뒤 4관점 모두 PASS(필수 0). 보안 S2b(표지 쓰기의 FIFO 행) 함께 수정 — R16·C25에 FIFO 사례 추가. 판정은 C1~C28·C31~C43 전부 충족 | 이 스펙 머리·R16·C25·C29·C30·변경 이력 | 에픽 #43 T8b — §13-3 독립 리뷰, C29가 판정과 C30 문서를 한 커밋에 요구 |
 | 2026-11-29 | #45 T1 화면 충실도 개정 — 「화면 충실도」 절 신설(목업 요소 97개 대조표: 아이콘화 23·유지 29·삭제 18·기록된 변경 27, 글자 예산 B1~B7, 아이콘 집합 30개 — Paseo 0.18.1 앱 번들에서 이름 확인, 상태 색 토큰, 승인 단계 상태도), R28~R37·C44~C65·D49~D61·U14~U20 추가, D25에 「D49가 일부 대체」 표시, G1·R4·R7·R23 문구 정정(R23의 「다른 점은 D11~D14·R17 문구뿐」이라는 범위가 실제 차이의 절반 남짓을 빠뜨림), 「#45 화면 렌더」 시험 접점(react-dom 대역 렌더·미리 보기), #45 태스크 분해. 독립 리뷰 3라운드(1차 BLOCK 필수 4·권장 4 — 「확인」 배지와 캡션 금지 충돌, 형식화 값 분류 누락, 승인 대기 단계 단추 범위, T2 의존 누락 / 2차 BLOCK 필수 1 — 화면 단위 단언이 T3에 배정됨 / 3차 PASS, 권장 1·경미 1 반영 — 체인 제어는 `Controls` 직접 렌더) 반영: 「값 글자」 분류, 화면 공통 단언(C52 정의, C55·C60·C64 적용), T4~T7이 T2에 의존 | 이 스펙 목표·요구사항·설계 개요·시험 접점·완료 기준·잠정 결정·태스크 분해·미해결 질문 | 이슈 #45 — 출시된 화면이 목업과 크게 달랐고(약 53% 기록 없는 차이), R7 ⑤ 게이지가 그려지지 않았다. 사용자 지시(2026-11-29): 목업을 잘 반영하고, 글자는 핵심만, 아이콘으로 바로 알 수 있는 것은 아이콘으로 |
 | 2026-11-29 | #45 T0 시험 골격 — 「화면이 다는 testID」에 C45가 화면별로 쓰는 뿌리 testID(`section:need`·`hero`·`stage:idle`·`stage:confirm`)를 적음 | 「시험 접점 (T0)」 「#45 화면 렌더」 | 시험이 정한 값을 스펙이 몰라 뒤 태스크가 다른 값을 쓸 수 있었다(시험 골격 리뷰 지적) |
+| 2026-11-29 | #45 T2 미리 보기 — C45·C46의 기대 실패 표시를 T2에서 T6으로 옮김. T2 행·T6 행의 「완료 기준」·「기대 증거」 열 정정, T6의 depends_on에 T5 추가(C45가 보는 `hero`를 T5가 달기 때문) | 「태스크 분해」 T2·T6 행 | T2에 C45·C46을 배정했지만 두 기준은 T4~T6이 그리는 뿌리 `testID`와 `ConfirmStageBody` 구현에 기대므로 T2 단독으로는 초록이 될 수 없었다. 미리 보기는 그려지는 화면만 쓰고 실패한 화면을 보고하도록 했다 |
