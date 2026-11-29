@@ -39,17 +39,20 @@ export function Approvals(props: Common) {
   };
   const gone = goneRecordKeys(Object.keys(outcomes), query.data);
   if (query.isPending) return <Muted testID="loading" colors={colors}>승인 대기함을 읽는 중…</Muted>;
-  if (query.isError) return <Warn colors={colors}>{requestErrorText(query.error)}</Warn>;
+  if (!query.data) return <Warn colors={colors}>{requestErrorText(query.error)}</Warn>;
+  // A failed re-read keeps the data on screen with the error as one line above it (R41).
+  const failure = query.isError ? <Warn colors={colors}>{requestErrorText(query.error)}</Warn> : null;
   const inbox = query.data.inbox;
   const fresh = <Freshness values={[inbox]} now={now} colors={colors} />;
   if (inbox.state === "unknown") {
-    return <Section title="승인 대기함" extra={fresh} colors={colors}><Data colors={colors} testID="warn" color={colors.foregroundMuted} size={12}>{unknownLabel(inbox.reason)}</Data></Section>;
+    return <View style={{ gap: 12 }}>{failure}<Section title="승인 대기함" extra={fresh} colors={colors}><Data colors={colors} testID="warn" color={colors.foregroundMuted} size={12}>{unknownLabel(inbox.reason)}</Data></Section></View>;
   }
   const { confirm, question, malformed } = inbox.value;
   // F-A1: the two sections and their count pills stand in for the mockup's kind filter.
   const head = (count: number) => <><CountPill count={String(count)} color={colors.statusWarning} colors={colors} />{fresh}</>;
   return (
     <View style={{ gap: 12 }}>
+      {failure}
       <Section title="사용자 확인 대기" extra={head(confirm.length)} colors={colors}>
         {confirm.length === 0 ? <Muted colors={colors}>없음</Muted> : null}
         {confirm.map((r) => <ConfirmCard key={`${r.recordId}:${r.fingerprint}`} {...props} {...card(r)} record={r} />)}

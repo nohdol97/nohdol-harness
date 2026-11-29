@@ -271,7 +271,7 @@ export function createService({ exec, readSettings, now = Date.now }: ServiceDep
             freshness: { state: listed.state, source: "github", checkedAt: listed.checkedAt },
             state: present(read, at),
             session: present(session, at),
-            parallel: parallelCounts.get(`${repo}#${issue.number}`) ?? null,
+            parallel: issue.state === "OPEN" ? parallelCounts.get(`${repo}#${issue.number}`) ?? null : null,
             lanesAlive: split.ok ? split.value.lanes.filter((l) => l.nodes.some((n) => n.alive)).length : 0,
           },
         });

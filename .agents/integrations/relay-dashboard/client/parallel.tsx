@@ -71,6 +71,8 @@ export function ParallelPanel({ colors, compact = false, preview, result, busy, 
   const drift = parallelDrift(preview, draft.basedOnTask);
   const accepted = result?.status === "accepted" ? result : null;
   const outcome = result ? controlResultView("parallel", result) : null;
+  // A `failed` result whose run step succeeded left a session behind (R47): opening again would launch a second one.
+  const launched = result !== null && result.status !== "rejected" && result.steps.some((st) => st.step === "run" && st.ok);
   return (
     <View style={{ gap: 8, padding: 10, borderRadius: 8, borderWidth: 1, borderColor: colors.accent }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
@@ -106,7 +108,7 @@ export function ParallelPanel({ colors, compact = false, preview, result, busy, 
       <Row compact={compact}>
         <Button label="기본 프롬프트로" onPress={() => setDraft({ prompt: preview.prompt, basedOnTask: preview.expectedTask })} colors={colors} />
         <Button
-          label="열기" icon={ACTION_ICON.start} active disabled={request === null || busy || accepted !== null}
+          label="열기" icon={ACTION_ICON.start} active disabled={request === null || busy || launched}
           onPress={() => { if (request) onRun(request); }} colors={colors}
         />
         {accepted?.newAgentId ? (

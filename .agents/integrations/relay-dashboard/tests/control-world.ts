@@ -47,6 +47,8 @@ export class ControlWorld {
   clock = NOW;
   /** #46: awaited before `run` answers (the parallel lock, C82). */
   runGate: Promise<void> | null = null;
+  /** #46 SF1: what `paseo run` prints instead of the new session's JSON (a run that succeeds but cannot be parsed). */
+  runReply: Reply | null = null;
   failing = new Set<string>();
   sendReply: Reply = "";
   /** Awaited before a `send` answers (C27 concurrency). */
@@ -102,7 +104,7 @@ export class ControlWorld {
       };
     }
     if (joined === "provider ls --json") return PROVIDERS;
-    if (args[0] === "run") return { agentId: NEW, status: "running" };
+    if (args[0] === "run") return this.runReply ?? { agentId: NEW, status: "running" };
     if (args[0] === "agent" && args[1] === "detach") return "";
     if (args[0] === "stop") {
       this.onStop(args[1]);

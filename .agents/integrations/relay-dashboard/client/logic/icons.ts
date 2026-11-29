@@ -89,6 +89,7 @@ export const ACTION_ICON = {
 /** #46 (D77, 「아이콘 집합」 병렬 rows): the parallel button, candidate and lane counts, and the verdict reasons with their short phrases. */
 export const PARALLEL_ICON = {
   parallel: entry("GitFork", "run", "병렬"),
+  lane: entry("Layers", "run", "병렬 레인"),
   "deps-unparsed": entry("CircleHelp", "idle", "해석 불가"),
   "deps-pending": entry("Hourglass", "idle", "선행 대기"),
   "t0-hold": entry("FlaskConical", "idle", "T0 먼저"),
@@ -96,7 +97,7 @@ export const PARALLEL_ICON = {
   "held-main": entry("Lock", "idle", "본 체인"),
   declared: entry("Flag", "idle", "선언됨"),
   "pr-open": entry("GitPullRequest", "idle", "PR 열림"),
-} satisfies Record<ParallelReason | "parallel", IconEntry>;
+} satisfies Record<ParallelReason | "parallel" | "lane", IconEntry>;
 
 /** #47 (R58, 「아이콘과 짧은 문구」): T0 leaves it empty and out of ENTRIES; T3 fills it from the spec table and adds it to ENTRIES (C105). */
 export const REGISTER_ICON = {} as Record<"open" | "preview" | "run" | RegisterBlocked | "no-tasks" | "labeled" | "unlabeled", IconEntry>;

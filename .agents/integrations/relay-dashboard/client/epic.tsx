@@ -33,10 +33,11 @@ export function EpicDetail(props: Props) {
   const query = useEpic(repo, issue);
   const approvals = useApprovals().data;
   if (query.isPending) return <Muted testID="loading" colors={colors}>{`${repo} #${issue} 읽는 중…`}</Muted>;
-  if (query.isError) return <Warn colors={colors}>{requestErrorText(query.error)}</Warn>;
+  if (!query.data) return <Warn colors={colors}>{requestErrorText(query.error)}</Warn>;
   const pass = { epic: query.data, colors, now };
   return (
     <View style={{ gap: 12 }}>
+      {query.isError ? <Warn colors={colors}>{requestErrorText(query.error)}</Warn> : null}
       <Header {...pass} />
       <Controls {...props} epic={query.data} />
       <Row compact={compact}>

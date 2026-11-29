@@ -348,5 +348,5 @@ test("C80 (R45·R46): the service feeds the verdict the main chain's life and OP
   const d3 = await t.service.epic({ repo: REPO, issue: 3 });
   assert.deepEqual(d3.parallel.state === "fresh" && d3.parallel.value, [], "a closed epic has no candidates");
   const card = (await t.service.overview()).cards.find((c) => c.number === 3);
-  assert.equal(card?.parallel, 0, "the closed epic's card counts no candidates");
+  assert.equal(card?.parallel, null, "the closed epic's card carries no candidate count (SF4)");
 });

@@ -694,7 +694,7 @@ test("C82 (R47): refused on a new 착수 선언 for the task", () =>
 test("C82 (R47): refused when the task line differs from expectedTask", () =>
   refusedWithoutRun(parallelWorld(), "task-changed", parallelInput(), (w) => (w.body = PBODY.replace(T3_LINE, "T3 판정 다시 (선행: T1)"))));
 
-test("C82 (R47): refused as busy while a parallel run of the same epic is in flight", async () => {
+test("C82 (R47): refused as busy while a parallel run of the same epic is in flight", { timeout: 5000 }, async () => {
   const world = parallelWorld();
   let open = () => {};
   world.runGate = new Promise((r) => (open = r));
@@ -716,6 +716,31 @@ test("C82 (R47): refused when the same task was launched within 2 minutes and ls
   assert.equal(parsed(await s.control.parallel(parallelInput())).status, "accepted");
   rejected(await s.control.parallel(parallelInput()), "not-candidate");
   assert.equal(s.ran("run").length, 1);
+});
+
+test("C82 (R47): a run that succeeded but printed no readable id still holds the task for 2 minutes", async () => {
+  const world = parallelWorld();
+  world.runReply = "started";
+  const s = setupControl(world);
+  const first = parsed(await s.control.parallel(parallelInput()));
+  assert.equal(first.status, "failed");
+  assert.deepEqual(first.status === "failed" && first.steps, [{ step: "run", ok: true }]);
+  rejected(await s.control.parallel(parallelInput()), "not-candidate");
+  assert.equal(s.ran("run").length, 1, "the second 「열기」 did not run again");
+  world.clock += 121_000;
+  assert.equal(parsed(await s.control.parallel(parallelInput())).status, "failed", "after 2 minutes the hold is gone");
+  assert.equal(s.ran("run").length, 2);
+});
+
+test("C82 (R47): a run that failed holds nothing — the next 「열기」 runs again", async () => {
+  const world = parallelWorld();
+  world.runReply = { exitCode: 1 };
+  const s = setupControl(world);
+  const first = parsed(await s.control.parallel(parallelInput()));
+  assert.equal(first.status, "failed");
+  assert.deepEqual(first.status === "failed" && first.steps, [{ step: "run", ok: false }]);
+  assert.equal(parsed(await s.control.parallel(parallelInput())).status, "failed", "not refused as not-candidate");
+  assert.equal(s.ran("run").length, 2, "the second 「열기」 ran again");
 });
 
 test("C82 (R47): refused when the task became the latest 「다음」's head", () =>

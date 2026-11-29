@@ -16,7 +16,7 @@ export function Overview({ colors, compact, now, onOpen, onOpenApprovals }: {
   const query = useOverview();
   const approvals = useApprovals().data;
   if (query.isPending) return <Muted testID="loading" colors={colors}>전체 현황을 읽는 중…</Muted>;
-  if (query.isError) return <Warn colors={colors}>{requestErrorText(query.error)}</Warn>;
+  if (!query.data) return <Warn colors={colors}>{requestErrorText(query.error)}</Warn>;
   const { repos, cards } = query.data;
   // F-H12: no repository section, but an unread repository keeps one line (R4).
   const unread = repos.state === "unknown"
@@ -26,6 +26,7 @@ export function Overview({ colors, compact, now, onOpen, onOpenApprovals }: {
     c.state.state !== "unknown" && c.state.value === "응답 대기" ? pendingFor(approvals, c.repo, c.number, now) : null;
   return (
     <View style={{ gap: 28 }}>
+      {query.isError ? <Warn colors={colors}>{requestErrorText(query.error)}</Warn> : null}
       {unread.map((line) => (
         <View key={line} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           <ToneIcon entry={STATE_ICON.unknown} colors={colors} />
@@ -118,7 +119,7 @@ function EpicCard({ card, pending, colors, compact, now, onOpen, onOpenApprovals
           <Data colors={colors} testID="value" color={colors.foregroundMuted} size={12}>{activity}</Data>
         </View>
         {card.parallel ? <Count entry={PARALLEL_ICON.parallel} name="병렬 후보" n={card.parallel} dim={github} colors={colors} /> : null}
-        {card.lanesAlive ? <Count entry={PARALLEL_ICON.parallel} name="살아 있는 병렬 레인" n={card.lanesAlive} dim={dim(staleAt(session, now))} colors={colors} /> : null}
+        {card.lanesAlive ? <Count entry={PARALLEL_ICON.lane} name="살아 있는 병렬 레인" n={card.lanesAlive} dim={dim(staleAt(session, now))} colors={colors} /> : null}
         <Freshness values={values} now={now} colors={colors} />
         {ended ? (
           <Pressable
@@ -143,7 +144,7 @@ function EpicCard({ card, pending, colors, compact, now, onOpen, onOpenApprovals
     <Pressable
       testID="card"
       accessibilityRole="button"
-      accessibilityLabel={`${card.repo} #${card.number} ${card.title} 상세`}
+      accessibilityLabel={`${card.repo} #${card.number} ${card.title}${card.parallel ? ` · 병렬 후보 ${card.parallel}` : ""}${card.lanesAlive ? ` · 살아 있는 병렬 레인 ${card.lanesAlive}` : ""} 상세`}
       onPress={onOpen}
       style={({ pressed }) => ({ ...frame, opacity: pressed ? 0.7 : 1 })}
     >

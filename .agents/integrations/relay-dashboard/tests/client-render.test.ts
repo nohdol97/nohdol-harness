@@ -939,6 +939,21 @@ test("C72 (R41): with overview and epic in the cache there is no loading, fetchi
   assert.equal(blank.byTestID("loading").length, 1, "epic without a cached value: one loading");
 });
 
+test("C72 (R41): a query in error that still holds data keeps drawing it, with one warning line above", async () => {
+  const data = { overview: UI.data.overview, epic: epics[41], approvals: UI.data.approvals };
+  const cases = [
+    { screen: "overview", erroring: ["overview"], drawn: (r: Rendered) => r.byTestID("card").length >= 1 },
+    { screen: "epic", erroring: ["epic"], drawn: (r: Rendered) => r.byTestID("task").length >= 1 },
+    { screen: "approvals", erroring: ["approvals"], drawn: (r: Rendered) => r.root.text.includes("사용자 확인 대기") },
+  ] as const;
+  for (const c of cases) {
+    const r = await render({ screen: c.screen, data, erroring: [...c.erroring] });
+    assert.ok(c.drawn(r), `${c.screen}: the cached data is still drawn`);
+    assert.equal(r.byTestID("loading").length, 0, `${c.screen}: no loading`);
+    assert.ok(r.byTestID("warn").some((w) => w.text.includes("요청 결과 확인 안 됨")), `${c.screen}: the error is one warning line`);
+  }
+});
+
 test("C84 (R48): parallelView gives each verdict reason the table's icon, idle tone and short phrase", async () => {
   const { parallelView } = await import("../client/logic/view");
   for (const [reason, [icon, label]] of Object.entries(REASON_TABLE)) {
@@ -1012,6 +1027,14 @@ test("C84 (R48): ParallelPanel — 「열기」 runs once with the preview's tas
   assert.deepEqual(tabs, [L2_ID]);
 });
 
+test("C84 (R47): ParallelPanel keeps 「열기」 closed after a failed result whose run step succeeded, and open after a failed one whose run did not", async () => {
+  const failedRun = { status: "failed", steps: [{ step: "run", ok: true }], warnings: [], detail: "새 세션 id 확인 안 됨 — Paseo에서 확인" };
+  const closed = await panel({ result: failedRun });
+  assert.equal(buttons(closed.root).find((b) => b.text === "열기")?.disabled, true, "run ok: 「열기」 stays closed");
+  const noRun = await panel({ result: { ...failedRun, steps: [{ step: "run", ok: false }], detail: "paseo run: exit 1" } });
+  assert.equal(buttons(noRun.root).find((b) => b.text === "열기")?.disabled, false, "run failed: 「열기」 reopens");
+});
+
 test("C84 (R44·R48): lane nodes carry only 「탭 열기」, no control buttons", async () => {
   const r = await render({ screen: "epic", data: { epic: parallelEpic41() } });
   const lane: RNode[] = [];
@@ -1038,12 +1061,22 @@ test("C85 (R29·R48): parallel icons come from the icons table, the new chunks k
   const lanes = await render({ screen: "overview", data: { overview: parallelOverview({ 41: { parallel: null, lanesAlive: 3 } }) } });
   const c41 = cardOf(lanes, 41);
   assert.ok(c41, "card #41");
-  const forks = gitForks(c41);
-  assert.equal(forks.length, 1, "#41: one GitFork, for the live lanes");
-  const pair = parentOf(c41, forks[0]);
+  assert.equal(gitForks(c41).length, 0, "#41: no GitFork — the lane count has its own icon (SF3)");
+  const laneIcon = PARALLEL_ICON.lane.icon;
+  assert.notEqual(laneIcon, PARALLEL_ICON.parallel.icon, "the lane icon differs from the candidate icon");
+  const laneIcons = icons(c41).filter((i) => i.attrs["data-icon"] === laneIcon);
+  assert.equal(laneIcons.length, 1, "#41: one lane icon");
+  const pair = parentOf(c41, laneIcons[0]);
   assert.ok(pair, "the lane count's group");
   assert.equal(icons(pair).length, 1, "one icon");
   assert.deepEqual(texts(pair).map((t) => t.text), ["3"], "the live-lane count is the number only");
+
+  const both = await render({ screen: "overview", data: { overview: parallelOverview({ 41: { parallel: 2, lanesAlive: 3 } }) } });
+  const c41both = cardOf(both, 41);
+  assert.ok(c41both, "card #41 with both counts");
+  assert.equal(gitForks(c41both).length, 1, "candidates keep GitFork");
+  assert.equal(icons(c41both).filter((i) => i.attrs["data-icon"] === laneIcon).length, 1, "lanes carry the lane icon");
+  assert.ok(c41both.label?.includes("병렬 후보 2") && c41both.label.includes("살아 있는 병렬 레인 3"), `the pressable card's name carries both counts: ${c41both.label}`);
 
   const shots: Rendered[] = [
     await render({ screen: "overview", data: { overview: parallelOverview({ 41: { parallel: 2, lanesAlive: 1 } }) } }),

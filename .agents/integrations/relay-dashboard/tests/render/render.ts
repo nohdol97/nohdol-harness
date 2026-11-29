@@ -21,6 +21,8 @@ export interface RenderInput {
   navigation?: boolean;
   /** #46: these queries keep their value but report `fetchStatus: "fetching"`; a query absent from `data` stays an empty cache. */
   fetching?: ("overview" | "epic" | "approvals")[];
+  /** #46 SF2: these queries keep their value but sit in `status: "error"` (a failed re-read over cached data, C72). */
+  erroring?: ("overview" | "epic" | "approvals")[];
   /** #46: the epic screen's repo and issue when `data.epic` is absent (it then renders from an empty cache). */
   epicKey?: { repo: string; issue: number };
 }
@@ -101,6 +103,13 @@ export async function renderScreen(input: RenderInput): Promise<Rendered> {
       : epicKey ? b.keys.epic(epicKey.repo, epicKey.issue) : null;
     if (!key) throw new Error("render seam: fetching epic needs data.epic or epicKey");
     b.queryClient.getQueryCache().find({ queryKey: key, exact: true })?.setState({ fetchStatus: "fetching" });
+  }
+  for (const name of input.erroring ?? []) {
+    const key = name === "overview" ? b.keys.overview()
+      : name === "approvals" ? b.keys.approvals()
+      : epicKey ? b.keys.epic(epicKey.repo, epicKey.issue) : null;
+    if (!key) throw new Error("render seam: erroring epic needs data.epic or epicKey");
+    b.queryClient.getQueryCache().find({ queryKey: key, exact: true })?.setState({ status: "error", error: new Error("boom") });
   }
   const navigation = input.navigation === false ? undefined : {
     openAgent: ({ agentId }: { agentId: string }) => void calls.openAgent.push(agentId),

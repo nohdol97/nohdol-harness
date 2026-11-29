@@ -89,11 +89,11 @@ function blockedBy(verdicts: Read<Verdict[]>, task: string): ParallelPreviewOutp
 
 /**
  * Lane sessions this process launched (R47): (epic, task, new id) held for LAUNCH_HOLD_MS while `ls` may not show them
- * yet (U27). Memory only (R5), keyed by the executor that ran them, so the service built over the same executor
+ * yet (U27); the id is null when `run` succeeded but printed none. Memory only (R5), keyed by the executor that ran them, so the service built over the same executor
  * (index.server.ts hands both one `deps`) reads the same launches into its verdict.
  */
 export const LAUNCH_HOLD_MS = 120_000;
-type Launch = { epic: string; task: string; agentId: string; at: number };
+type Launch = { epic: string; task: string; agentId: string | null; at: number };
 const launches = new WeakMap<Executor, Launch[]>();
 
 function recordLaunch(exec: Executor, launch: Launch): void {
@@ -380,7 +380,10 @@ export function createControl({ exec, readSettings, now = Date.now }: ServiceDep
     const epic = `${input.repo}#${input.issue}`;
     const info = s.chain.ok ? lastOf(s.chain.value).info : null;
     const result = await launch(tools, input, info, { epic, handoffFrom: null, task: input.task });
-    if (result.status === "accepted" && result.newAgentId) recordLaunch(exec, { epic, task: input.task, agentId: result.newAgentId, at: now() });
+    // A run that succeeded holds the lane whether or not its output named the new session.
+    if (result.status !== "rejected" && result.steps.some((st) => st.step === "run" && st.ok)) {
+      recordLaunch(exec, { epic, task: input.task, agentId: result.status === "accepted" ? result.newAgentId : null, at: now() });
+    }
     return result;
   });
 
