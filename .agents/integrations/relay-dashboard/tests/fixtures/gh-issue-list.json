@@ -1,0 +1,234 @@
+{
+  "_source": {
+    "command": "gh issue list -R nohdol97/nohdol-harness --label epic --state all --limit 100 --json number,title,state,author,body,comments,closedAt,updatedAt,url",
+    "measuredAt": "2026-11-29",
+    "note": "gh 2.86.0, public issues; author objects abridged to login/is_bot"
+  },
+  "data": [
+    {
+      "author": {
+        "is_bot": false,
+        "login": "nohdol97"
+      },
+      "body": "## 배경\n긴 작업은 GitHub 이슈(epic) → 세션이 태스크를 하나씩 처리 → 컨텍스트 교대나 세션 종료 시 진행 로그를 남기고 Paseo에 후속 세션을 띄우는 체인으로 돌아간다. 지금은 진행 상황을 보려면 이슈 코멘트와 Paseo 탭을 번갈아 열어야 하고, 체인 제어는 채팅 입력뿐이다. 이를 한 화면에서 보고 제어하는 대시보드(이어달리기 관제)를 Paseo와 연계해 만든다. Claude Design 목업(홈·에픽 상세 4상태·승인 대기함·체인 시각화 3안·컴포넌트)이 나와 있다.\n\n## 스펙\n`docs/specs/2026-11-29-relay-dashboard.md` (태스크 분해·의존 관계는 스펙의 태스크 분해 절이 정본)\n\n## 흐름\nUI 제어가 GitHub·Paseo·에이전트를 거치는 순서(행위자 4 이상, 메시지 3 이상 — 임계값 ⓐ):\n\n```mermaid\nsequenceDiagram\n    participant U as 사용자(대시보드)\n    participant S as 플러그인 서버\n    participant G as GitHub(gh)\n    participant P as Paseo 데몬\n    participant A as 에이전트 세션\n    U->>S: 화면 열기\n    S->>G: epic 이슈·체크리스트·진행 로그·PR 조회\n    S->>P: ls --label handoff-from / inspect\n    S-->>U: 상태 + 마지막 확인 시각\n    U->>S: 재개(프롬프트 미리 보기 후 전송)\n    S->>P: run (handoff-from 라벨)\n    P->>A: 새 세션 시작\n    A->>G: 태스크 처리 · 진행 로그 코멘트\n    A-->>S: 승인 대기 기록(새 형식)\n    U->>S: 1건 승인(체크 + 대상 이름 입력)\n    S->>P: send <id> 승인 메시지\n    P->>A: 승인 전달 → 작업 재개\n```\n\n## 태스크\n- [x] T1 스펙 작성 — Paseo 0.18.1 플러그인 API·CLI 실측, 폐기된 Paperclip 패널(ADR 066 이전 이력) 재사용 범위, 요구사항·완료 기준 확정\n- [x] T2 승인·질문 대기 기록 형식 — 에이전트가 사용자 확인·질문을 기계가 읽는 형식으로 남기고 해소 시 지우는 규칙과 도우미, 시험\n- [ ] T3 「현재 태스크 뒤 멈춤」 신호 — orchestrate 이어 달리기와 `session-handoff.py spawn`이 읽어 후속 세션을 띄우지 않음, 시험\n- [x] T4 외부에서 세션 컨텍스트 사용량 조회 — 에이전트 id로 transcript를 찾아 토큰 수 산출(불가하면 「확인 안 됨」), 시험\n- [ ] T5 상태 어댑터 — gh 이슈 본문·코멘트·PR과 Paseo 목록을 하나의 상태 모델(확인 시각 포함)로 변환, fixture 시험\n- [ ] T6 대시보드 UI — 목업 반영(홈·에픽 상세·승인 대기함), 목업 수정 3건(메시지 전달 문구 `interrupt/steer`, #30 목 데이터 모순, 재개 시 제공자 선택 범위)\n- [ ] T7 제어 연결 — 재개·메시지·중지·멈춤 예약·탭 열기·1건 승인/거절, 모의 데몬 시험\n- [ ] T8a 실환경 검증\n- [ ] T9 `harness-install` 연동 — Paseo 미설치 시 공식 배포 경로로 최신 버전을 **묻지 않고** 설치(사용자 결정 2026-11-29), 플러그인 기능 켜기, 이어달리기 UI 설치·설정·등록 확인(이미 설치돼 있으면 버전 비교 후 재설치, 다른 플러그인 설정 보존, 지원 안 되는 OS는 「미확인」 보고)\n- [ ] T8b 독립 리뷰·운영 문서·변경 이력 (T9까지 포함해 검토)\n\n## 진행 로그\n(세션이 끝나거나 중단할 때 코멘트로 추가)\n\n\n\n\n\n",
+      "closedAt": null,
+      "comments": [
+        {
+          "id": "IC_kwDOTV3X288AAAABsBwL4g",
+          "author": {
+            "login": "nohdol97"
+          },
+          "authorAssociation": "OWNER",
+          "body": "착수: T1 스펙 작성 진행 중 (Paseo 0.18.1 플러그인 API·CLI 실측 수집 중)",
+          "createdAt": "2026-11-29T02:42:22Z",
+          "includesCreatedEdit": false,
+          "isMinimized": false,
+          "minimizedReason": "",
+          "reactionGroups": [],
+          "url": "https://github.com/nohdol97/nohdol-harness/issues/43#issuecomment-7249595362",
+          "viewerDidAuthor": true
+        },
+        {
+          "id": "IC_kwDOTV3X288AAAABsCE4UA",
+          "author": {
+            "login": "nohdol97"
+          },
+          "authorAssociation": "OWNER",
+          "body": "### 진행 로그 (2026-11-29)\n- 완료: T1 스펙 작성 — `docs/specs/2026-11-29-relay-dashboard.md` (dbb78ea). 요구사항 28·완료 기준 43. 독립 리뷰 3라운드 끝에 PASS. Paseo 0.18.1 실측: 클라이언트·서버 플러그인 지원, 플러그인 API에 중지 없음(→ `paseo stop` 고정 인자), `paseo send`는 `--no-wait` 필요, 이슈·PR에는 `authorAssociation`이 없어 `author.login`으로 신뢰 판정.\n- 다음: T2 승인·질문 대기 기록 도우미(`.agents/hooks/relay-pending.py`)와 orchestrate 규칙 — 스펙 C1~C5부터 실패 시험 작성. T3은 같은 SKILL.md를 고치므로 T2 뒤에 진행.\n- 이월(리뷰 should-fix, 해당 태스크에서 반영):\n  - T5: stop을 따르지 않는 에이전트가 재개를 영구히 막을 때 UI에 「Paseo 탭에서 닫기」 안내(R3-1) · `trustedLogins` 기본값이 조직 소유 저장소·협업자 에픽을 숨기는 문제(R3-3)\n  - T9: `plugin ls --json` 형태를 모르면 실패로 판정, D22 표현 축소(R3-2) · 설치 보고에 「설정 필요」 안내(R3-4)\n  - 스펙 정리: C43 태스크 배정, 남은 「T8」 표기를 T8a/T8b로(R3-5)\n- 막힘: 없음\n",
+          "createdAt": "2026-11-29T03:15:10Z",
+          "includesCreatedEdit": false,
+          "isMinimized": false,
+          "minimizedReason": "",
+          "reactionGroups": [],
+          "url": "https://github.com/nohdol97/nohdol-harness/issues/43#issuecomment-7249934416",
+          "viewerDidAuthor": true
+        },
+        {
+          "id": "IC_kwDOTV3X288AAAABsCFqxQ",
+          "author": {
+            "login": "nohdol97"
+          },
+          "authorAssociation": "OWNER",
+          "body": "착수: T2 대기 기록 도우미(relay-pending.py)·orchestrate 규칙 — C1~C5 (implementer 진행 중)",
+          "createdAt": "2026-11-29T03:16:26Z",
+          "includesCreatedEdit": false,
+          "isMinimized": false,
+          "minimizedReason": "",
+          "reactionGroups": [],
+          "url": "https://github.com/nohdol97/nohdol-harness/issues/43#issuecomment-7249947333",
+          "viewerDidAuthor": true
+        },
+        {
+          "id": "IC_kwDOTV3X288AAAABsCIfeQ",
+          "author": {
+            "login": "nohdol97"
+          },
+          "authorAssociation": "OWNER",
+          "body": "착수: T4 외부 컨텍스트 조회(`session-handoff.py context --agent`) — C10·C11·C12 일부. T2는 다른 세션이 진행 중이라 건너뜀. T3과는 같은 파일(`session-handoff.py`)이라 순서를 바꿔 T4를 먼저 커밋하고, T3은 그 뒤에 rebase 없이 이어서 진행하면 됨.",
+          "createdAt": "2026-11-29T03:20:58Z",
+          "includesCreatedEdit": false,
+          "isMinimized": false,
+          "minimizedReason": "",
+          "reactionGroups": [],
+          "url": "https://github.com/nohdol97/nohdol-harness/issues/43#issuecomment-7249993593",
+          "viewerDidAuthor": true
+        },
+        {
+          "id": "IC_kwDOTV3X288AAAABsCNZCQ",
+          "author": {
+            "login": "nohdol97"
+          },
+          "authorAssociation": "OWNER",
+          "body": "### 진행 로그 (2026-11-29)\n- 완료: T2 대기 기록 도우미 `relay-pending.py`·시험 21건·orchestrate 「Dashboard pending records」 규칙 (40d302e). 독립 리뷰 PASS, should-fix 2건(스펙 스키마 세부 제한 명시, 69 경로 `__pycache__` 방지) 반영. 에이전트 id는 소문자 UUID만 허용 — T3·T5도 같은 정규식을 쓸 것.\n- 다음: T3 멈춤 신호·에픽 라벨 — T4가 `session-handoff.py`를 수정 중이라 T4 커밋 뒤 착수.\n- 이월(T2 리뷰 watch, 해당 태스크에서 판단): 원자적 쓰기 무시험, secret-gate `PATTERNS`가 비면 기록을 그대로 받음, `<private>` 변형 표기(`<PRIVATE >`) 통과, T5는 대기 디렉터리의 점으로 시작하는 `*.tmp`를 무시할 것.",
+          "createdAt": "2026-11-29T03:28:59Z",
+          "includesCreatedEdit": false,
+          "isMinimized": false,
+          "minimizedReason": "",
+          "reactionGroups": [],
+          "url": "https://github.com/nohdol97/nohdol-harness/issues/43#issuecomment-7250073865",
+          "viewerDidAuthor": true
+        },
+        {
+          "id": "IC_kwDOTV3X288AAAABsCPlUw",
+          "author": {
+            "login": "nohdol97"
+          },
+          "authorAssociation": "OWNER",
+          "body": "### 진행 로그 (2026-11-29)\n- 완료: T4 외부 컨텍스트 조회 `session-handoff.py context --agent <id> --json` — 시험 6건 추가(파일 전체 21건 OK), 가드 변이 6건 각각 빨강, 실제 레코드에서 인자 없는 `context`와 같은 값 (24c9a13). 독립 리뷰 PASS. 권고 S1은 스펙 R12에 세부 계약 한 문장으로 반영했고(`PASEO_HOME`, UUID가 아니면 `no-record`/`no-transcript`, 형식 밖 인자는 64), 관찰 W1은 제공자 타입 시험으로 반영.\n- 다음: T3 멈춤 신호·에픽 라벨 — 앞 진행 로그대로 T2 세션이 T4 커밋(24c9a13) 뒤 착수. `session-handoff.py`가 이제 `UUID` 정규식을 갖고 있으니 T3의 `PASEO_AGENT_ID` 검사에 재사용할 것. T3 머지 뒤 T5.\n- 이월(T4 리뷰 watch, T5에서 판단):\n  - usage 값이 숫자가 아니면 `claude_total`이 예외로 끝남(인자 없는 `context`도 같음) — 플러그인은 `python3` 실패를 「확인 안 됨」으로 처리할 것(C17)\n  - 읽을 수 없는 transcript는 `no-usage`로 나옴\n  - `PASEO_HOME`·`CLAUDE_CONFIG_DIR` 경로는 glob 이스케이프 안 됨\n  - `session-handoff_test.py`의 Paseo 레코드 fixture `_source`에 실측 명령이 없음 — C34 출처 검사를 만들 때 함께 맞출 것",
+          "createdAt": "2026-11-29T03:32:31Z",
+          "includesCreatedEdit": false,
+          "isMinimized": false,
+          "minimizedReason": "",
+          "reactionGroups": [],
+          "url": "https://github.com/nohdol97/nohdol-harness/issues/43#issuecomment-7250109779",
+          "viewerDidAuthor": true
+        },
+        {
+          "id": "IC_kwDOTV3X288AAAABsCQbIg",
+          "author": {
+            "login": "nohdol97"
+          },
+          "authorAssociation": "OWNER",
+          "body": "착수: T3 멈춤 신호·에픽 라벨 — C6~C9, C12 일부 (24c9a13 위에서, 이어달리기 후속 세션)",
+          "createdAt": "2026-11-29T03:33:51Z",
+          "includesCreatedEdit": false,
+          "isMinimized": false,
+          "minimizedReason": "",
+          "reactionGroups": [],
+          "url": "https://github.com/nohdol97/nohdol-harness/issues/43#issuecomment-7250123554",
+          "viewerDidAuthor": true
+        },
+        {
+          "id": "IC_kwDOTV3X288AAAABsCcBLA",
+          "author": {
+            "login": "nohdol97"
+          },
+          "authorAssociation": "OWNER",
+          "body": "### 진행 로그 (2026-11-29)\n- 완료: T3 멈춤 신호·에픽 라벨 — `session-handoff.py paused [--honor]`, `spawn` 판정 순서 64→69→77→73, `spawn --epic`(`relay-epic` 라벨, UTF-8 소문자 16진, 없으면 `ls`에서 상속), orchestrate·inflight-survey 규칙, 공유 인코딩 fixture `.agents/integrations/relay-dashboard/tests/fixtures/epic-label-encoding.json` (37a3e73). 시험 46건 OK, 변이 7종 빨강. 독립 리뷰 PASS, should-fix 2건 반영(`--honor` 쓰기 실패 74, C9 TS 절반을 T5로 넘긴 것을 스펙 표에 기록). C6~C8 체크.\n- 다음: T5 상태 어댑터·실행기 — C13~C18, C31~C34와 C9 TS 절반(위 fixture로 파이썬 `epic_label`과 같은 값 확인). T2·T3·T4 모두 머지됨.\n- 이월(T3 리뷰 watch, T5·T7에서 판단):\n  - `\"honoredAt\": null`은 키 존재로 판정하므로 기록되지 않음 — T5·T7도 같은 판정(키 존재)을 쓸 것\n  - `--honor`는 읽은 뒤 교체하므로 그 사이 대시보드 수정은 옛 `reason`으로 덮임\n  - `relay-pending.py:47`에 UUID 정규식 중복 정의\n  - `labels` 키가 없는 `ls` 항목도 「agent list unreadable」 경고(동작은 맞음)\n  - 참고: 다른 세션이 코드 에픽 T0(테스트 골격 선행) 규칙(ADR 067)을 작업 중 — 머지되면 T5 착수 전 적용 여부 확인\n- 막힘: 없음\n",
+          "createdAt": "2026-11-29T03:52:38Z",
+          "includesCreatedEdit": false,
+          "isMinimized": false,
+          "minimizedReason": "",
+          "reactionGroups": [],
+          "url": "https://github.com/nohdol97/nohdol-harness/issues/43#issuecomment-7250313516",
+          "viewerDidAuthor": true
+        },
+        {
+          "id": "IC_kwDOTV3X288AAAABsCcnYw",
+          "author": {
+            "login": "nohdol97"
+          },
+          "authorAssociation": "OWNER",
+          "body": "착수: T5 상태 어댑터·실행기 — C13~C18, C31~C34, C9 TS 절반 (37a3e73 위에서, 이어달리기 후속 세션). ADR 067(T0 테스트 골격)은 아직 다른 세션 미커밋 상태라 이번 태스크에 적용하지 않음.",
+          "createdAt": "2026-11-29T03:53:37Z",
+          "includesCreatedEdit": false,
+          "isMinimized": false,
+          "minimizedReason": "",
+          "reactionGroups": [],
+          "url": "https://github.com/nohdol97/nohdol-harness/issues/43#issuecomment-7250323299",
+          "viewerDidAuthor": true
+        }
+      ],
+      "number": 43,
+      "state": "OPEN",
+      "title": "이어달리기 관제 대시보드 — 에픽 진행 상황 보기·제어 (Paseo 연계)",
+      "updatedAt": "2026-11-29T03:53:37Z",
+      "url": "https://github.com/nohdol97/nohdol-harness/issues/43"
+    },
+    {
+      "author": {
+        "is_bot": false,
+        "login": "nohdol97"
+      },
+      "body": "## 배경\n\n지식 소스(§7 8항, ADR 033)를 라우팅에 편입하면서 실제로 조회해 보니, 하네스 설계에 직결되는 항목이 다수 쌓여 있음을 확인했다. 대부분 모델 학습 시점 이후이거나 큐레이션으로만 접근 가능한 것들이라 자력으로는 발견되지 않는다.\n\n한 건씩 원문을 열어 확인해야 하므로 여러 세션에 걸친다.\n\n## 스펙\n\n별도 스펙 없음 — 검토 결과물은 항목별 `docs/proposals/` 또는 기존 proposal 갱신.\n\n## 검토 시 제약\n\n- **한 줄 요약은 근거가 아니다**(§7 8항). 항목마다 원문 URL을 열어 확인한 뒤에만 판단에 반영한다.\n- 설계 착안(A)은 proposal 초안 → 채택 시 ADR. 도구 후보(B)는 `tool-eval` 스킬 경유.\n- 하네스 규칙 변경으로 이어지면 `metaskill` + 독립 reviewer 검증.\n\n## 태스크\n\n### 우선순위 A — 하네스 설계 직결\n\n- [x] **Claude 5 컨텍스트 엔지니어링 규칙** (07-25) https://news.hada.io/topic?id=31782 — 시스템 프롬프트 80% 감축·progressive disclosure 주장. **ADR 032 상시 로드 예산과 직결, 최우선**\n- [x] **하네스 엔지니어링: 에이전트 우선 세계에서 Codex 활용** (03-13, 89P) https://news.hada.io/topic?id=27457 — OpenAI 내부 5개월 수동 코딩 0. §11 Codex 병행\n- [x] **장기 실행 애플리케이션용 하네스 설계** (03-26, 62P) https://news.hada.io/topic?id=27863 — Anthropic GAN 기반 멀티 에이전트. orchestrate 생성-검증 패턴\n- [x] **Meta HyperAgents — 에이전트가 스스로 하네스를 설계** (04-12, 46P) https://news.hada.io/topic?id=28430 — metaskill·harness-review 자기참조 구조\n- [x] **Managed Agents: 두뇌와 손 분리** (04-12, 21P) https://news.hada.io/topic?id=28427 — §9 티어→모델 매핑(모델명 미고정) 근거 보강\n- [x] **작업별 맞춤 하네스: Claude Code 동적 워크플로우** (06-03, 17P) https://news.hada.io/topic?id=30136 — 스킬 라우팅\n\n### 우선순위 B — 도구 채택 후보 (tool-eval 경유)\n\n- [x] **VHK — 모델·에이전트를 갈아타도 안 무너지는 풀사이클 하네스** (07-03) https://news.hada.io/topic?id=31080 — **§11 멀티 CLI 호환과 정면으로 같은 문제. B 중 최우선**\n- [x] **DeerFlow 2.0 — ByteDance 장기 실행 SuperAgent 하네스** (05-15, 19P) https://news.hada.io/topic?id=29518 — orchestrate와 겹칠 가능성 높음\n- [x] **Impeccable — 하네스 디자인 품질 스킬 패키지** (03-23, 39P) https://news.hada.io/topic?id=27750 — 레지스트리에 프론트 프로젝트 0건이라 현재 값 낮음. **프론트 프로젝트 등록 시 재평가**\n- [x] **OpenHarness — 개인 에이전트 내장 오픈 하네스** (04-15, 20P) https://news.hada.io/topic?id=28531 — Python 인프라라 문서 기반인 이 하네스와 범주 다름\n\n## 중복 제외 (이미 검토됨 — 재검토 말 것)\n\n- `oh-my-agent` (03-16, 32P) → **채택**, ADR 026\n- `loop-engineering` 계열 → 시크릿 게이트만 이식(ADR 023), 나머지 기각\n- 하네스 엔지니어링 개념·철학 글 (04-08 75P, 04-28 60P, 06-01 43P, 03-20 30P) → 즉시 행동 대상 아님, 읽을거리\n\n## 진행 로그\n\n(세션이 끝나거나 중단할 때 코멘트로 추가)\n\n",
+      "closedAt": "2026-07-26T04:22:58Z",
+      "comments": [
+        {
+          "id": "IC_kwDOTV3X288AAAABLuVyHQ",
+          "author": {
+            "login": "nohdol97"
+          },
+          "authorAssociation": "OWNER",
+          "body": "### 진행 로그 (2026-07-26)\n\n- 완료: 항목 발굴·중복 제거·우선순위 분류. 기존 proposal 14건과 대조해 `oh-my-agent`(채택, ADR 026)·`loop-engineering`(부분 이식, ADR 023)을 제외했다. 이 에픽 자체가 §7 8항(3d04fb4)의 첫 적용 결과다.\n- 다음: 우선순위 A 1번 **Claude 5 컨텍스트 엔지니어링 규칙**(https://news.hada.io/topic?id=31782) 원문을 `defuddle`로 열어 \"시스템 프롬프트 80% 감축\" 주장의 근거를 확인하고, 이 하네스의 상시 로드 구성(AGENTS.md 22,356B / R14 예산 32,768B, 스킬 description 합계 R19 9,000B)과 대조한다. ADR 032가 이미 압축을 한 차례 수행했으므로 **추가 여지가 있는지, 아니면 이미 수렴했는지**가 판정 대상이다.\n- 막힘: 없음",
+          "createdAt": "2026-07-26T03:13:38Z",
+          "includesCreatedEdit": false,
+          "isMinimized": false,
+          "minimizedReason": "",
+          "reactionGroups": [],
+          "url": "https://github.com/nohdol97/nohdol-harness/issues/41#issuecomment-5081756189",
+          "viewerDidAuthor": true
+        },
+        {
+          "id": "IC_kwDOTV3X288AAAABLuXfPQ",
+          "author": {
+            "login": "nohdol97"
+          },
+          "authorAssociation": "OWNER",
+          "body": "### 진행 로그 (2026-07-26) — A-1 완료\n\n- **완료**: 우선순위 A-1 **Claude 5 컨텍스트 엔지니어링 규칙**. §7 8항대로 GeekNews 큐레이션을 근거로 쓰지 않고 1차 출처(https://claude.com/blog/the-new-rules-of-context-engineering-for-claude-5-generation-models)를 따라가 확인했다. 검토 문서: `docs/proposals/2026-07-26-context-engineering-rules-review.md` (커밋 51917bd)\n- **판정**: **부분 채택 — 원문 8축 중 6축은 이미 수렴**. 실측 상시 로드 32,637B : 지연 로드 197,590B = 1:6.1\n  - \"80% 감축\"은 **제품 시스템 프롬프트의 행동 미시 제어 규칙**(원문이 인용한 삭제 대상: 주석 금지·문서 생성 금지)이 대상이라, 라우팅·가드레일·조직 규약인 AGENTS.md에 옮기면 범주 오적용 → 목표 수치로 기각\n  - AGENTS.md의 스킬 분산도 기각 — 스킬은 세션 cwd 상대 로드라 §11·§12 전제상 Codex 세션에서 가드레일이 소실됨\n  - 남은 여지는 CLAUDE.md 순수 중복 앵커 3개(Skill priority·Interview-first·User comprehension) 1,039B = 상시 로드의 3.2%\n  - ADR 021 앵커 근거 2개 중 원문이 무효화하는 것은 \"주목도 희석 방어\"(구형 모델 position bias) 일반론뿐. \"관측된 실패 방어\"(2026-07-16 §15 영어 누수)는 무효화되지 않아 Output language 앵커는 유지\n- **부수 발견**: Skill priority 앵커가 미설치 도구를 상시 지목 중 — SuperClaude(2026-07-18 제거), gstack(설치 흔적 0건)\n- **미결(승인 대기)**: proposal의 Layer 1(미설치 도구명 제거)·Layer 2(순수 중복 앵커 축소)는 하네스 규칙 변경이라 metaskill + 독립 reviewer 별건. Layer 3(rubric 기반 검증 에이전트·비-markdown 스펙)은 등록 프로젝트 0건이라 프로젝트 등록 시 재평가\n- **다음**: 우선순위 A-2 **하네스 엔지니어링: 에이전트 우선 세계에서 Codex 활용** (https://news.hada.io/topic?id=27457) — §11 Codex 병행 축\n- **막힘**: 없음. 참고로 원문이 권하는 `/doctor`(세션 내 컨텍스트 rightsizing)는 슬래시 명령이라 모델이 호출할 수 없다 — 사용자가 직접 입력해야 한다(CLI `claude doctor`는 설치 진단만 수행)",
+          "createdAt": "2026-07-26T03:23:59Z",
+          "includesCreatedEdit": false,
+          "isMinimized": false,
+          "minimizedReason": "",
+          "reactionGroups": [],
+          "url": "https://github.com/nohdol97/nohdol-harness/issues/41#issuecomment-5081784125",
+          "viewerDidAuthor": true
+        },
+        {
+          "id": "IC_kwDOTV3X288AAAABLuiU0g",
+          "author": {
+            "login": "nohdol97"
+          },
+          "authorAssociation": "OWNER",
+          "body": "### 진행 로그 (2026-07-26) — 남은 9건 전부 완료\n\n**완료**: 우선순위 A 5건(A-2~A-6) + B 4건. §7 8항대로 항목마다 큐레이션 페이지에서 1차 출처 URL을 뽑아 원문을 열었고, 인용은 따라간 1차 출처로만 했다. 커밋 `b5dfd50`.\n\n- 검토 문서: `docs/proposals/2026-07-26-harness-design-sources-review.md` (A 5건)\n- 검토 문서: `docs/proposals/2026-07-26-harness-tool-candidates-review.md` (B 4건, tool-eval 경유)\n\n**이번 검토의 가장 큰 소득 — 5건 중 3건에서 큐레이션 전제가 틀렸다**\n\n| 항목 | 큐레이션이 말한 것 | 1차 출처가 말하는 것 |\n|---|---|---|\n| A-4 | \"에이전트가 스스로 하네스를 설계\" | 논문 LaTeX 전문에 `harness` **0회**. 6구성요소 하네스 모델은 블로거(Kore.ai) 자기 프레임이고, 큐레이션이 원문으로 지목한 Medium 글 자체가 2차 논평이다. 진짜 1차는 arXiv:2603.19461 |\n| A-5 | \"두뇌와 손 분리\" = 모델 분리 | **하네스 대 샌드박스** 분리. Claude는 하나뿐이고 모델-역할 배정 개념이 없어 §9 근거로 인용 불가 |\n| A-3 | \"GAN 기반\" | GAN에서 **영감받음**. 적대적 학습·그래디언트·판별자 손실·가중치 갱신 전무, 프롬프트만 다른 동결 인스턴스 2개 |\n\n원문을 열지 않았다면 세 건 모두 틀린 전제 위에서 설계 판단을 했을 것이다. §7 8항이 \"한 줄 요약은 근거가 아니다\"라고 못박은 이유가 실제로 확인됐다.\n\n**우선순위 A 판정**\n\n- **A-2 기각** — §11 Codex 축을 실제로 미접촉(`hook`·`Claude`·`multi-CLI`·`sandbox` 0회). 핵심 관행(에이전트 자기 PR squash 머지·블로킹 게이트 최소화·flaky 재실행)이 §5·§13-4·§13-2와 정면 충돌하며, 원문 스스로 고처리량 한정이라며 \"저처리량 환경에서는 무책임하다\"고 쓴다. 근거도 낮음(`measur*` 0회, 간판 수치 \"1/10 시간\"은 `We estimate` 헤지)\n- **A-3 부분 채택** — generate-verify 불변식의 독립 실무 증거. 다만 품질 주장은 전부 N=1 미반복이고 절제 실험 결과가 미공개다. 비용 조건부 검증(모델이 솔로로 잘하면 평가자 생략)은 기각 — 독립성 침식\n- **A-4 기각** — 범주·규모 불일치(Python RL, 100반복 8,860만 토큰, CC BY-NC-SA). 값있는 사실 1건만 관찰 보류: 논문이 자기 평가자·선택자를 자기수정 대상에서 **뺀다**는 한계 진술로, §8이 metaskill로 metaskill을 바꾸는 구조와 반대 방향이다. 단 우리에겐 사용자 승인 게이트가 있어 등가 비교는 아님\n- **A-5 기각(원 목적)** — 위 표 참조. §3 자격증명 격리 패턴만 관찰(인프라 프로젝트 등록 시 재검토)\n- **A-6 기각** — 실축이 §9가 아니라 §7이고 orchestrate와 기수렴. 동적 워크플로는 스킬이 아니라 Claude가 작성하는 JS 파일이다. 원문의 런타임 모델 선택은 **정의 시점 대 실행 시점** 층위 차이라 §9와 충돌하지 않음(명확화만 기록)\n\n**우선순위 B 판정 — 전건 미채택 (사용자 결정: 개인 설치도 안 함). 설치·실행 0건**\n\n- **B-1 VHK 기각(구조 침해 — 새 축)** — `src/commands/sync.ts:512`의 `SYNC_TARGETS`에 `AGENTS.md`가 **순수 미러**로 들어 있어 `vhk sync` 1회로 단일 진실 소스가 RULES.md 파생물로 강등된다(헤더가 \"직접 수정 금지\"를 박음). `.agents/rules/`에 쓰고(§11 예약 영역), `vhk init`이 `core.hooksPath`를 점유해 tdd-gate·secret-gate가 **조용히** 죽는다. 셋 다 소스에서 확인 — 큐레이션은 뒤 둘을 언급조차 안 한다. 성숙도도 스타 12·주간 214다운로드·단일 메인테이너\n- **B-2 DeerFlow 기각** — 오버레이가 아니라 자체 Gateway·nginx·DB·Docker를 요구하는 독립 LangGraph 런타임(로컬 평가에 8vCPU/16GB). 채택 = 에이전트 루프를 다른 엔진으로 이전 → Hermes 선례와 동일 범주\n- **B-3 Impeccable 연기** — 프론트 전용이 **추정이 아니라 원문으로 확인**(SKILL.md \"Not for backend-only or non-UI tasks\", 플레이북 34개 전부 UI, 탐지 규칙 60개가 HTML/CSS/DOM). 레지스트리 등록 프로젝트 0건이라 대상 부재. 재평가 시 `impeccable.style/api` 익명 핑과 `settings.local.json` 훅 매니페스트 설치를 §3으로 함께 볼 것\n- **B-4 OpenHarness 기각** — `pyproject.toml`이 스스로 \"Open-source Python port of Claude Code\"라 명시하는 대체재. \"추가 API 키 불필요\"는 `~/.claude/.credentials.json`·`~/.codex/auth.json`을 읽어 성립하고, 세션을 Feishu·Slack 등으로 중계한다\n\n**별건으로 함께 처리한 것**: A-1의 승인 대기 항목 중 **Layer 1**(Skill priority 앵커의 미설치 도구 고유명 제거) 적용. metaskill 경유, 독립 reviewer PASS. Layer 2는 사용자 보류.\n\n**남은 것 — 승인 대기 1건**\n\n9건 전체에서 나온 규칙 변경 후보는 하나다. A-3(2026-03-24)과 A-5(2026-04-08)가 서로 인용 없이 독립 도달했다: **하네스가 모델 결함을 우회하려 넣은 장치는 모델이 좋아지면 이득이 아니라 순비용이 된다.** A-3은 Sonnet 4.5의 context anxiety 때문에 넣은 컨텍스트 리셋을 Opus 4.5에서 통째로 제거했고, A-5는 같은 사례를 \"dead weight\"라 부른다.\n\n이 하네스의 §8 신호 ④는 판정 기준이 **사용 횟수**(3주 미호출)와 토큰 비용이라, 존재 이유가 사라졌어도 **여전히 호출되는 장치는 영원히 걸리지 않는다.** §8이 \"신호 집합 고정\"을 명시하므로 5번째 신호를 만들지 않고, `harness-review` 주간 ④ 안에 발화 조건 한 줄을 넣는 형태를 제안한다 — 모델 메이저 버전이 직전 주간 점검 이후 바뀌었을 때만 발화, 대상은 \"무엇을 막으려 만들었는가\"가 특정 모델의 관측된 행동인 규칙·훅·앵커, 판정은 그 행동의 현재 모델 재현 실측.\n\n적용은 안 했다. metaskill + 독립 reviewer가 필요하고 사용자 승인이 선행이다.\n\n**막힘**: 없음. 이 에픽의 정의된 범위(미검토 10건)는 전부 끝났고, 남은 것은 위 규칙 변경 후보 하나뿐이다 — 별건이라 이 이슈는 닫아도 된다.",
+          "createdAt": "2026-07-26T04:12:46Z",
+          "includesCreatedEdit": false,
+          "isMinimized": false,
+          "minimizedReason": "",
+          "reactionGroups": [],
+          "url": "https://github.com/nohdol97/nohdol-harness/issues/41#issuecomment-5081961682",
+          "viewerDidAuthor": true
+        },
+        {
+          "id": "IC_kwDOTV3X288AAAABLulRgA",
+          "author": {
+            "login": "nohdol97"
+          },
+          "authorAssociation": "OWNER",
+          "body": "### 결정 — 규칙 변경 후보 보류, 에픽 종료\n\n앞 코멘트의 승인 대기 1건(모델 업그레이드 시 우회 장치 재검토)은 **관측 후 규칙화**로 결정했다(사용자, 2026-07-26). 커밋 `843eac4`.\n\n**사유**: §8의 선제 생성 금지·관측 후 승격 원칙. 확인된 후보 장치가 2건뿐이고, **모델 업그레이드 후 죽은 장치 때문에 손해를 본 관측은 0건**이다 — ADR 021 건은 손해가 아니라 발견이었다. 이 규모면 규칙을 세우는 비용이 그때그때 처리하는 비용보다 크다.\n\n| 후보 장치 | 전제된 모델 행동 |\n|---|---|\n| ADR 021 상시 앵커의 \"주목도 희석 방어\" | 긴 문서 속 개별 규칙을 놓치는 position bias — A-1에서 이미 1건 적중(Layer 2 보류 중) |\n| ADR 028 gate-reminder 훅 | 진단→구현 미끄러짐, 자가 정정이 트리거 조건에 갇힘 |\n\n**이 결정의 약점과 처리**: 발화 조건이 없으면 정작 업그레이드 시점에 제안 문서를 아무도 열지 않는다 — 제안 문서는 **주제**로 색인되기 때문이다. 그래서 규칙 대신 **상황**으로 색인되는 메모리(`model-upgrade-dead-workarounds`)에 남겼다. 모델 업그레이드 후 하네스를 손대는 상황에서 떠오르므로 발견 경로는 유지된다.\n\n**규칙화 재검토 조건**: 죽은 보정 장치로 인한 실제 손해(오발화 마찰, 무효 규칙에 따른 오판정)가 관측될 때. §8이 \"신호 집합 고정\"을 명시하므로 그때도 5번째 신호가 아니라 주간 ④ 안의 발화 조건 형태다.\n\n---\n\n에픽의 정의된 범위(미검토 10건)가 전부 끝났고 파생 결정도 마무리됐으므로 이 이슈를 닫는다.",
+          "createdAt": "2026-07-26T04:22:57Z",
+          "includesCreatedEdit": false,
+          "isMinimized": false,
+          "minimizedReason": "",
+          "reactionGroups": [],
+          "url": "https://github.com/nohdol97/nohdol-harness/issues/41#issuecomment-5082009984",
+          "viewerDidAuthor": true
+        }
+      ],
+      "number": 41,
+      "state": "CLOSED",
+      "title": "GeekNews 하네스 관련 항목 검토 (미검토 10건)",
+      "updatedAt": "2026-07-26T04:22:58Z",
+      "url": "https://github.com/nohdol97/nohdol-harness/issues/41"
+    }
+  ]
+}

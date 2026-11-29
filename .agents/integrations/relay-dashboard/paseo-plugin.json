@@ -1,0 +1,7 @@
+{
+  "id": "nohdol-relay-dashboard",
+  "name": "이어달리기 관제",
+  "requirements": {
+    "paseo": ">=0.18.1"
+  }
+}

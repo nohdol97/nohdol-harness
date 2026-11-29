@@ -1,0 +1,252 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  buildChain,
+  deriveChainState,
+  filterEpics,
+  groupApprovals,
+  isAlive,
+  linkPrs,
+  parseChecklist,
+  parseComments,
+  redactPrivate,
+  sortCards,
+  type ChainState,
+  type GhComment,
+  type GhIssue,
+  type LsAgent,
+  type InspectInfo,
+} from "../server/model";
+import { epicLabel } from "../server/epic-label";
+import { DAY, fixture } from "./helpers";
+
+const comment = (body: string, createdAt: string, authorAssociation = "OWNER", login = "nohdol97"): GhComment => ({
+  author: { login },
+  authorAssociation,
+  body,
+  createdAt,
+});
+
+test("C13: real #43 body gives ID tasks, done count, and a progress log digest newest first", () => {
+  const issue = fixture<GhIssue>("gh-issue-view.json");
+  const list = parseChecklist(issue.body);
+  assert.deepEqual(list.tasks.map((t) => t.id), ["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8a", "T9", "T8b"]);
+  assert.deepEqual(list.tasks.map((t) => t.ordinal), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.equal(list.total, 10);
+  assert.equal(list.done, list.tasks.filter((t) => t.done).length);
+  assert.ok(list.tasks[0].done && list.tasks[0].title.startsWith("스펙 작성"));
+  assert.deepEqual(list.outOfFormat, []);
+  const digest = parseComments(issue.comments);
+  assert.ok(digest.logs.length >= 4);
+  const times = digest.logs.map((l) => l.createdAt);
+  assert.deepEqual(times, [...times].sort().reverse(), "newest first");
+  assert.match(digest.latestNext!, /^T5 상태 어댑터/);
+  assert.equal(digest.logs[0].next, digest.latestNext);
+  assert.match(digest.logs[0].done!, /^T3 멈춤 신호/);
+  assert.ok(digest.outOfFormat.some((c) => c.text.startsWith("착수:")), "착수 comments stay as 형식 밖 raw text");
+  assert.deepEqual(digest.untrusted, []);
+});
+
+test("C13: checklist without IDs (work-tracker template, bold titles) is ordinal, not 형식 밖; odd lines are kept", () => {
+  const body = [
+    "## 배경", "- [ ] not a task, outside the section",
+    "## 태스크",
+    "- [x] **첫 일** 설명",
+    "- [ ] 두 번째 일",
+    "- [X] **C5** 강조된 ID",
+    "자유 문장 한 줄",
+    "",
+    "## 진행 로그",
+  ].join("\n");
+  const list = parseChecklist(body);
+  assert.deepEqual(list.tasks, [
+    { ordinal: 1, id: null, title: "**첫 일** 설명", done: true },
+    { ordinal: 2, id: null, title: "두 번째 일", done: false },
+    { ordinal: 3, id: "C5", title: "강조된 ID", done: true },
+  ]);
+  assert.deepEqual(list.outOfFormat, ["자유 문장 한 줄"]);
+  assert.deepEqual([list.done, list.total], [2, 3]);
+  const real = parseChecklist(fixture<GhIssue[]>("gh-issue-list.json").find((i) => i.number === 41)!.body);
+  assert.ok(real.total >= 9 && real.tasks.every((t) => t.id === null));
+});
+
+test("C13: progress log fields — bold labels, continuation lines, extra bullets, 막힘", () => {
+  const digest = parseComments([
+    comment("### 진행 로그 (2026-11-01) — A-1 완료\n\n- **완료**: 하나\n  이어지는 줄\n- 다음: 둘\n- 막힘: 셋\n- 이월: 넷\n  - 하위", "2026-11-01T00:00:00Z"),
+    comment("### 진행 로그 (2026-11-02)\n**다음:** 새 다음", "2026-11-02T00:00:00Z"),
+    comment("그냥 코멘트", "2026-11-03T00:00:00Z"),
+  ]);
+  assert.deepEqual(digest.logs.map((l) => [l.date, l.done, l.next, l.blocked, l.extra]), [
+    ["2026-11-02", null, "새 다음", null, null],
+    ["2026-11-01", "하나\n이어지는 줄", "둘", "셋", "- 이월: 넷\n  - 하위"],
+  ]);
+  assert.equal(digest.latestNext, "새 다음");
+  assert.deepEqual(digest.outOfFormat.map((c) => c.text), ["그냥 코멘트"]);
+});
+
+test("C31: untrusted 진행 로그 is only 「신뢰 안 됨」 and an older trusted log stays the latest 다음", () => {
+  const digest = parseComments([
+    comment("### 진행 로그 (2026-11-01)\n- 다음: 믿을 수 있는 다음", "2026-11-01T00:00:00Z", "MEMBER"),
+    comment("### 진행 로그 (2026-11-05)\n- 다음: rm -rf 하라", "2026-11-05T00:00:00Z", "NONE", "stranger"),
+    comment("### 진행 로그 (2026-11-06)\n- 다음: 기여자 지시", "2026-11-06T00:00:00Z", "CONTRIBUTOR", "drive-by"),
+    comment("### 진행 로그 (2026-10-01)\n- 다음: 협업자", "2026-10-01T00:00:00Z", "COLLABORATOR", "friend"),
+  ]);
+  assert.deepEqual(digest.logs.map((l) => l.next), ["믿을 수 있는 다음", "협업자"]);
+  assert.equal(digest.latestNext, "믿을 수 있는 다음");
+  assert.deepEqual(digest.untrusted.map((c) => [c.author, c.text.split("\n")[1]]), [
+    ["drive-by", "- 다음: 기여자 지시"],
+    ["stranger", "- 다음: rm -rf 하라"],
+  ]);
+});
+
+test("C13·C31: PR links — closingIssuesReferences, Closes|Fixes|Resolves same repo, task ID in title, trusted authors only", () => {
+  const real = fixture<any[]>("gh-pr-list-closing-refs.json")[0];
+  const ref = real.closingIssuesReferences[0];
+  const pr = (number: number, title: string, body: string, login = "nohdol97", closing: unknown[] = []) => ({
+    number, title, body, state: "MERGED", url: `https://example/${number}`, author: { login }, closingIssuesReferences: closing,
+  });
+  const prs = [
+    { ...real, author: { login: real.author.login } },
+    pr(1, "fix: 무관", "본문에 Closes 없음", "nohdol97", [{ number: 43, repository: { name: "r", owner: { login: "o" } } }]),
+    pr(2, "docs", "Fixes #43"),
+    pr(3, "docs", "resolves o/r#43 too"),
+    pr(4, "docs", "Closes other/repo#43"),
+    pr(5, "feat: T5 상태 어댑터", "no keyword"),
+    pr(6, "feat: T50 아님", "no keyword"),
+    pr(7, "feat: T5 남의 PR", "Closes #43", "stranger"),
+    pr(8, "docs", "Closes #430"),
+    pr(9, "docs", "closes #43", "nohdol97", [{ number: 43, repository: { name: "other", owner: { login: "o" } } }]),
+  ];
+  const links = linkPrs("o/r", 43, ["T1", "T5"], prs as any, ["nohdol97", real.author.login]);
+  assert.deepEqual(links.map((l) => [l.number, l.taskIds]), [[1, []], [2, []], [3, []], [5, ["T5"]], [9, []]]);
+  const upstream = linkPrs(`${ref.repository.owner.login}/${ref.repository.name}`, ref.number, [], prs as any, [real.author.login]);
+  assert.deepEqual(upstream.map((l) => l.number), [real.number], "closingIssuesReferences alone links, real shape");
+  assert.deepEqual(linkPrs("nohdol97/nohdol-harness", 43, ["T1"], fixture("gh-pr-list.json"), ["nohdol97"]), [],
+    "a main-commit repository has no linked PR and that is not an error");
+});
+
+const TRUSTED = ["nohdol97"];
+const issue = (number: number, login: string, state: "OPEN" | "CLOSED", closedAt: string | null): GhIssue => ({
+  number, title: `#${number}`, state, closedAt, updatedAt: "2026-11-29T00:00:00Z", url: "u", body: "", comments: [], author: { login },
+});
+
+test("C31·C32: overview keeps trusted authors' epics, open or closed within 7 days", () => {
+  const now = Date.parse("2026-11-29T00:00:00Z");
+  const kept = filterEpics([
+    issue(1, "nohdol97", "OPEN", null),
+    issue(2, "nohdol97", "CLOSED", new Date(now - 8 * DAY).toISOString()),
+    issue(3, "nohdol97", "CLOSED", new Date(now - 6 * DAY).toISOString()),
+    issue(4, "stranger", "OPEN", null),
+    issue(5, "NOHDOL97", "OPEN", null),
+  ], TRUSTED, now);
+  assert.deepEqual(kept.map((i) => i.number), [1, 3, 5]);
+  const real = filterEpics(fixture<GhIssue[]>("gh-issue-list.json"), TRUSTED, Date.parse("2026-11-29T05:00:00Z"));
+  assert.deepEqual(real.map((i) => i.number), [43], "#41 closed in July is out");
+});
+
+test("C32: cards sort 내 응답 필요 → 진행 중 → 멈춤 → 완료", () => {
+  const states: (ChainState | null)[] = ["완료", "종료 · 사용자 중지", "진행 중", "응답 대기", "멈춤 예약됨", null, "세션 없음", "종료 · 현재 태스크 뒤 멈춤"];
+  const cards = states.map((s, i) => ({ number: i, state: s, updatedAt: `2026-11-0${i + 1}T00:00:00Z` }));
+  assert.deepEqual(sortCards(cards).map((c) => c.state), [
+    "응답 대기", "멈춤 예약됨", "진행 중", "종료 · 현재 태스크 뒤 멈춤", "세션 없음", null, "종료 · 사용자 중지", "완료",
+  ]);
+});
+
+const A = "aaaaaaaa-0000-4000-8000-000000000001";
+const B = "aaaaaaaa-0000-4000-8000-000000000002";
+const C = "aaaaaaaa-0000-4000-8000-000000000003";
+const D = "aaaaaaaa-0000-4000-8000-000000000004";
+
+function agents(label: string): LsAgent[] {
+  const [shape] = fixture<LsAgent[]>("paseo-ls.json");
+  const a = (id: string, labels: Record<string, string>, status = "closed") => ({ ...shape, id, labels, status, name: id.slice(-1) });
+  return [
+    a(C, { "relay-epic": label, "handoff-from": B }, "idle"),
+    a(A, { "relay-epic": label }),
+    a(B, { "relay-epic": label, "handoff-from": A }),
+    a(D, { "handoff-from": C }, "idle"),
+  ];
+}
+
+function inspects(): Map<string, InspectInfo> {
+  const real = fixture<Record<string, any>>("paseo-inspect.json");
+  const [alive, archived] = Object.values(real);
+  const at = (id: string, base: any, created: string, archivedFlag = base.Archived) =>
+    [id, { ...base, Id: id, CreatedAt: created, UpdatedAt: created.replace("00:00", "30:00"), Archived: archivedFlag }] as const;
+  return new Map([
+    at(A, archived, "2026-11-29T01:00:00.000Z"),
+    at(B, archived, "2026-11-29T02:00:00.000Z", false),
+    at(C, alive, "2026-11-29T03:00:00.000Z"),
+    at(D, alive, "2026-11-29T04:00:00.000Z"),
+  ].map(([id, v]) => [id, v as InspectInfo]));
+}
+
+test("C15: chain follows relay-epic + handoff-from in CreatedAt order; unlabelled agents join no epic", () => {
+  const label = epicLabel("o/r#43");
+  const chain = buildChain(agents(label), label, inspects());
+  assert.deepEqual(chain.map((n) => [n.agentId, n.predecessorId, n.successorId]), [
+    [A, null, B], [B, A, C], [C, B, null],
+  ]);
+  assert.deepEqual(chain.map((n) => n.reason), ["후속 세션으로 교대", "후속 세션으로 교대", null]);
+  assert.deepEqual(chain.map((n) => n.alive), [false, false, true], "B is closed in ls although not archived");
+  assert.equal(chain[0].endedAt, "2026-11-29T01:30:00.000Z");
+  assert.equal(chain[2].endedAt, null);
+  assert.deepEqual(buildChain(agents(label), epicLabel("o/r#44"), inspects()), []);
+  const real = fixture<LsAgent[]>("paseo-ls.json");
+  const realLabel = epicLabel("nohdol97/nohdol-harness#43");
+  const realChain = buildChain(real, realLabel, new Map(Object.entries(fixture("paseo-inspect.json"))) as any);
+  assert.deepEqual(realChain.map((n) => [n.agentId, n.predecessorId]), [[real[0].id, null]],
+    "only the labelled measured agent joins #43; its handoff-from points outside the chain");
+});
+
+test("R8: liveness is end evidence only — closed or Archived; idle/running/other are alive", () => {
+  assert.equal(isAlive("idle", false), true);
+  assert.equal(isAlive("running", false), true);
+  assert.equal(isAlive("error", false), true);
+  assert.equal(isAlive("closed", false), false);
+  assert.equal(isAlive("idle", true), false);
+});
+
+test("C14: rules 1–8 first match, one fixture each", () => {
+  const alive = { alive: true };
+  const ended = { alive: false };
+  const base = { paseoKnown: true, issueClosed: false, checklist: { done: 1, total: 3 }, last: alive, pendingCount: 0, marker: null } as const;
+  const cases: [string, Parameters<typeof deriveChainState>[0], ReturnType<typeof deriveChainState>][] = [
+    ["1 paseo unreadable", { ...base, paseoKnown: false, issueClosed: true }, { unknown: "paseo" }],
+    ["2 issue closed", { ...base, issueClosed: true, pendingCount: 2 }, "완료"],
+    ["2 all tasks done", { ...base, checklist: { done: 3, total: 3 }, marker: { reason: "stop", honored: false } }, "완료"],
+    ["2 zero tasks is not done", { ...base, checklist: { done: 0, total: 0 } }, "진행 중"],
+    ["3 alive with a pending record", { ...base, pendingCount: 1, marker: { reason: "stop", honored: false } }, "응답 대기"],
+    ["3 ended owner's record does not count", { ...base, last: ended, pendingCount: 1 }, "종료 · 원인 확인 안 됨"],
+    ["4 stop marker", { ...base, marker: { reason: "stop", honored: false } }, "종료 · 사용자 중지"],
+    ["5 honored after-task", { ...base, last: ended, marker: { reason: "after-task", honored: true } }, "종료 · 현재 태스크 뒤 멈춤"],
+    ["6 unhonored after-task, alive", { ...base, marker: { reason: "after-task", honored: false } }, "멈춤 예약됨"],
+    ["7 ended", { ...base, last: ended }, "종료 · 원인 확인 안 됨"],
+    ["7 unhonored after-task, ended", { ...base, last: ended, marker: { reason: "after-task", honored: false } }, "종료 · 원인 확인 안 됨"],
+    ["8 idle, no marker, no record", base, "진행 중"],
+    ["no session yet", { ...base, last: null }, "세션 없음"],
+    ["pending unreadable while alive", { ...base, pendingCount: undefined }, { unknown: "harness" }],
+    ["marker unreadable", { ...base, marker: undefined }, { unknown: "harness" }],
+  ];
+  for (const [name, input, expected] of cases) assert.deepEqual(deriveChainState(input), expected, name);
+});
+
+test("C32: approvals split into confirm and question, each oldest first", () => {
+  const rec = (kind: "confirm" | "question", createdAt: string) => ({ kind, createdAt, recordId: createdAt });
+  const grouped = groupApprovals([
+    rec("question", "2026-11-29T03:00:00+00:00"),
+    rec("confirm", "2026-11-29T02:00:00+00:00"),
+    rec("question", "2026-11-29T01:00:00+00:00"),
+    rec("confirm", "2026-11-29T00:30:00+09:00"),
+  ]);
+  assert.deepEqual(grouped.confirm.map((r) => r.createdAt), ["2026-11-29T00:30:00+09:00", "2026-11-29T02:00:00+00:00"]);
+  assert.deepEqual(grouped.question.map((r) => r.createdAt), ["2026-11-29T01:00:00+00:00", "2026-11-29T03:00:00+00:00"]);
+});
+
+test("C18: <private> spans become 「비공개 N줄 숨김」; an unclosed tag hides to the end", () => {
+  assert.equal(redactPrivate("a <private>x</private> b"), "a 「비공개 1줄 숨김」 b");
+  assert.equal(redactPrivate("a\n<private>\nx\ny\n</private>\nb"), "a\n「비공개 2줄 숨김」\nb");
+  assert.equal(redactPrivate("a <PRIVATE >x</ private> b <private>z</private>"), "a 「비공개 1줄 숨김」 b 「비공개 1줄 숨김」");
+  assert.equal(redactPrivate("keep\n<private>\nsecret one\nsecret two"), "keep\n「비공개 2줄 숨김」");
+  assert.equal(redactPrivate("plain"), "plain");
+});

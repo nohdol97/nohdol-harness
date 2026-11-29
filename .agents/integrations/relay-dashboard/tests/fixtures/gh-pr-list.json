@@ -1,0 +1,45 @@
+{
+  "_source": {
+    "command": "gh pr list -R nohdol97/nohdol-harness --state all --limit 100 --json number,title,state,author,body,url,closingIssuesReferences",
+    "measuredAt": "2026-11-29",
+    "note": "gh 2.86.0; first 3 of 41 items, body cut to 200 chars, author abridged"
+  },
+  "data": [
+    {
+      "author": {
+        "is_bot": false,
+        "login": "nohdol97"
+      },
+      "body": "## 요약\n\n사용자 지적에서 출발했습니다 — *\"README 문서에 사내 반입 체크리스트 등 내용이 있어야 할 필요가 없는 것 같다. 이게 README의 역할이 맞아?\"*\n\n두 문제가 얽혀 있었습니다.\n\n1. **README가 한 파일인데 소유가 둘로 갈려 있었습니다.** 사내 반입 체크리스트·CI 연동·사내 후속 비목표는 사내(inside) 세션이 유지하",
+      "closingIssuesReferences": [],
+      "number": 42,
+      "state": "MERGED",
+      "title": "fix(harness): 사내 반입 체크리스트를 README 밖으로, 스펙 완료 기준에 문서 층 명시 의무 신설",
+      "url": "https://github.com/nohdol97/nohdol-harness/pull/42"
+    },
+    {
+      "author": {
+        "is_bot": false,
+        "login": "nohdol97"
+      },
+      "body": "## 요약\n\n내부 통신을 케이브어(전보체)로 전환하는 안의 검토 결과를 **기각으로 기록**합니다(사용자 승인). 기각도 근거와 함께 남겨 같은 검토의 반복을 막는 것이 목적입니다(제안=과정, §6).\n\n## 변경 내용\n\n- `docs/proposals/2026-07-22-caveman-internal-comms.md` 신설: 기각 근거 3개(손실 압축 실",
+      "closingIssuesReferences": [],
+      "number": 40,
+      "state": "MERGED",
+      "title": "docs(harness): 케이브어 내부 통신 전환 검토 — 기각 기록",
+      "url": "https://github.com/nohdol97/nohdol-harness/pull/40"
+    },
+    {
+      "author": {
+        "is_bot": false,
+        "login": "nohdol97"
+      },
+      "body": "## 요약\n\n입력 토큰 실측 검토에서 나온 사용자 승인 4건 — 같은 브랜치 스택(§5 ③). ① CLAUDE.md 앵커 다이어트, ② 리뷰 diff 10KB 인라인 임계, ③ integrity-check 기계 검사 R14·R15, ④ 리뷰 검증 범위 상한. 배칭·리뷰 생략 같은 가드 완화안은 트레이드오프가 커서 기각하고, 검증 강도를 유지하는 축만 채택했",
+      "closingIssuesReferences": [],
+      "number": 39,
+      "state": "MERGED",
+      "title": "feat(harness): 입력 토큰·리뷰어 비용 절감 4건 (앵커 다이어트·10KB 임계·R14/R15·리뷰 상한)",
+      "url": "https://github.com/nohdol97/nohdol-harness/pull/39"
+    }
+  ]
+}

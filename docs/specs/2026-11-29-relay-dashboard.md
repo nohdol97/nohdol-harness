@@ -277,7 +277,7 @@ stateDiagram-v2
 - [x] C6 (R10): 시험은 임시 루트에 복사한 스크립트로 돈다. 멈춤 표지가 있으면 `spawn`은 `paseo`를 한 번도 부르지 않고 77로 끝난다. 표지 파일을 읽을 수 없게 하거나, `relay/pause/` 디렉터리를 읽을 수 없게 하거나, 표지 JSON을 깨뜨려도 77이다(사례마다 1건). 표지가 없으면 기존 시험이 모두 통과한다. `PASEO_AGENT_ID`가 없으면 표지가 있어도 69다(순서 64 → 69 → 77 → 73). `PASEO_AGENT_ID`가 `../x`처럼 형식이 틀리면 77이다.
 - [x] C7 (R10): `paused`는 표지에 따라 `pause after-task`·`pause stop`을, 표지·디렉터리가 없으면 `none`을, 권한 오류·JSON 오류·모르는 `reason`·다른 `agentId`·형식이 틀린 `PASEO_AGENT_ID`면 `pause unreadable`을 출력한다(사례마다 1건). cwd를 다른 디렉터리로 바꿔 실행해도 같은 표지를 읽는다. `paused --honor` 뒤 표지에 `honoredAt`이 생긴다.
 - [x] C8 (R10·R13): orchestrate 「Completed-task context rotation」에 ① 태스크 경계마다 `paused`를 실행 ② `none`·69만 계속, 그 밖의 결과는 사용자 중지로 끝냄 ③ 진행 로그를 먼저 남기고 그 뒤 `--honor` 실행(즉시 중지 문구를 받았을 때도) ④ `spawn` 종료 코드 77 ⑤ 에픽을 가리키는 상시 지시면 `--epic` 전달이라는 문구가 있고, `orchestrate/references/inflight-survey.md`의 Wait and watch 절에 매 확인마다 `paused`를 실행하고 같은 규칙으로 판정한다는 문구가 있음을 문구 계약 시험이 확인한다.
-- [ ] C9 (R13): `spawn --epic o/r#43`이면 `run` 인자에 16진 인코딩된 `relay-epic` 라벨이 들어간다. 인자가 없고 `ls` 결과의 이 세션 항목에 라벨이 있으면 같은 값이 들어간다. `ls`가 실패하면 라벨 없이 `run`이 실행되고 stderr에 경고가 나온다. 같은 인코딩 fixture에서 파이썬과 TS 함수가 같은 문자열을 내고, 결과 문자열이 `[0-9a-f]`만 담는다.
+- [x] C9 (R13): `spawn --epic o/r#43`이면 `run` 인자에 16진 인코딩된 `relay-epic` 라벨이 들어간다. 인자가 없고 `ls` 결과의 이 세션 항목에 라벨이 있으면 같은 값이 들어간다. `ls`가 실패하면 라벨 없이 `run`이 실행되고 stderr에 경고가 나온다. 같은 인코딩 fixture에서 파이썬과 TS 함수가 같은 문자열을 내고, 결과 문자열이 `[0-9a-f]`만 담는다.
 
 **T4 외부 컨텍스트**
 
@@ -287,16 +287,16 @@ stateDiagram-v2
 
 **T5 상태 어댑터**
 
-- [ ] C13 (R6·R7): `gh` fixture(이슈 본문·코멘트·PR)를 넣으면 태스크 목록·완료 수·태스크별 PR·진행 로그(완료/다음/막힘, 최신순)가 나온다. 형식 밖 코멘트·줄은 「형식 밖」 항목으로 남는다. ID 없는 체크리스트(`- [x] **제목**` 형태, work-tracker 템플릿 형태)는 순번 태스크로 나오고 「형식 밖」이 아니다. `closingIssuesReferences`로 연결된 PR은 본문에 `Closes`가 없어도 연결된다. PR이 하나도 없는 에픽은 오류 없이 「연결된 PR 없음」이 나온다.
-- [ ] C14 (R8): 판정 규칙 1~8과 「후속 세션으로 교대」에 fixture 1건씩을 넣으면 그 상태가 나온다. `idle`이고 표지·기록이 없는 마지막 세션은 `진행 중`이다. 체크리스트 항목 0개인 열린 이슈는 `완료`가 아니다.
-- [ ] C15 (R8·R13): `relay-epic`·`handoff-from` 라벨 fixture로 체인 순서가 `CreatedAt` 순으로 이어지고, 라벨 없는 에이전트는 어느 에픽에도 붙지 않는다.
-- [ ] C16 (R4): 모든 출력 값에 `checkedAt`이 있다. 10분 지난 값은 `stale`, 읽기 실패 값은 마지막 값 없이 `unknown`으로 나온다. GitHub 조회는 60초 안에 두 번 불러도 실행기가 한 번만 실행된다.
-- [ ] C17 (R3·R4): 설정이 비었거나 `harnessRoot`·`paseoCli`가 검증에 실패하거나 `python3`·`gh`·`paseo` 실행이 실패하면 해당 영역이 `unknown`(설정 필요 또는 확인 안 됨)이 되고 다른 영역은 정상으로 나온다.
-- [ ] C18 (R22): 이슈 본문·코멘트·기록의 `<private>…</private>` 구간은 클라이언트 응답에 문자열로 남지 않고 숨긴 줄 수로 바뀐다. 닫는 태그가 없으면 여는 태그 뒤 전부가 응답에 없다. 클라이언트 응답 스키마에 환경 변수·transcript·원시 타임라인 필드가 없다.
-- [ ] C31 (R3·R6·R7·R22): `authorAssociation`이 `NONE`·`CONTRIBUTOR`인 작성자의 `### 진행 로그` 코멘트는 진행 로그 목록에 없고 「신뢰 안 됨」 항목으로만 나오며, 그보다 오래된 신뢰 작성자 로그가 최신 「다음」이 된다. `author.login`이 `trustedLogins`에 없는 PR은 태스크에 연결되지 않고, 그런 작성자의 `epic` 이슈는 전체 현황에 없다. `trustedLogins`가 비면 `gh repo view --json owner` fixture의 소유자 로그인이 신뢰 목록이 된다.
-- [ ] C32 (R6·R9): 전체 현황 fixture에서 정렬이 내 응답 필요 → 진행 중 → 멈춤 → 완료이고, 8일 전에 닫힌 에픽은 없고 6일 전에 닫힌 에픽은 있다. 승인 대기함은 `confirm`과 `question`을 따로 묶고 각 묶음을 `createdAt` 오름차순으로 낸다.
-- [ ] C33 (R20): `process.platform`을 `win32`로 둔 실행기는 아무 명령도 실행하지 않고 「미지원 OS」를 돌려준다. 다른 플랫폼에서 모든 `execCommand` 호출에 `shell: false`가 들어간다.
-- [ ] C34 (R12·R20, 교차 플랫폼 ③): `tests/fixtures/`와 `.agents/hooks/` 시험의 `paseo ls`·`inspect`·Paseo 레코드·`gh` fixture 파일마다 출처(실측 명령과 날짜) 필드가 있음을 시험이 확인한다.
+- [x] C13 (R6·R7): `gh` fixture(이슈 본문·코멘트·PR)를 넣으면 태스크 목록·완료 수·태스크별 PR·진행 로그(완료/다음/막힘, 최신순)가 나온다. 형식 밖 코멘트·줄은 「형식 밖」 항목으로 남는다. ID 없는 체크리스트(`- [x] **제목**` 형태, work-tracker 템플릿 형태)는 순번 태스크로 나오고 「형식 밖」이 아니다. `closingIssuesReferences`로 연결된 PR은 본문에 `Closes`가 없어도 연결된다. PR이 하나도 없는 에픽은 오류 없이 「연결된 PR 없음」이 나온다.
+- [x] C14 (R8): 판정 규칙 1~8과 「후속 세션으로 교대」에 fixture 1건씩을 넣으면 그 상태가 나온다. `idle`이고 표지·기록이 없는 마지막 세션은 `진행 중`이다. 체크리스트 항목 0개인 열린 이슈는 `완료`가 아니다.
+- [x] C15 (R8·R13): `relay-epic`·`handoff-from` 라벨 fixture로 체인 순서가 `CreatedAt` 순으로 이어지고, 라벨 없는 에이전트는 어느 에픽에도 붙지 않는다.
+- [x] C16 (R4): 모든 출력 값에 `checkedAt`이 있다. 10분 지난 값은 `stale`, 읽기 실패 값은 마지막 값 없이 `unknown`으로 나온다. GitHub 조회는 60초 안에 두 번 불러도 실행기가 한 번만 실행된다.
+- [x] C17 (R3·R4): 설정이 비었거나 `harnessRoot`·`paseoCli`가 검증에 실패하거나 `python3`·`gh`·`paseo` 실행이 실패하면 해당 영역이 `unknown`(설정 필요 또는 확인 안 됨)이 되고 다른 영역은 정상으로 나온다.
+- [x] C18 (R22): 이슈 본문·코멘트·기록의 `<private>…</private>` 구간은 클라이언트 응답에 문자열로 남지 않고 숨긴 줄 수로 바뀐다. 닫는 태그가 없으면 여는 태그 뒤 전부가 응답에 없다. 클라이언트 응답 스키마에 환경 변수·transcript·원시 타임라인 필드가 없다.
+- [x] C31 (R3·R6·R7·R22): `authorAssociation`이 `NONE`·`CONTRIBUTOR`인 작성자의 `### 진행 로그` 코멘트는 진행 로그 목록에 없고 「신뢰 안 됨」 항목으로만 나오며, 그보다 오래된 신뢰 작성자 로그가 최신 「다음」이 된다. `author.login`이 `trustedLogins`에 없는 PR은 태스크에 연결되지 않고, 그런 작성자의 `epic` 이슈는 전체 현황에 없다. `trustedLogins`가 비면 `gh repo view --json owner` fixture의 소유자 로그인이 신뢰 목록이 된다.
+- [x] C32 (R6·R9): 전체 현황 fixture에서 정렬이 내 응답 필요 → 진행 중 → 멈춤 → 완료이고, 8일 전에 닫힌 에픽은 없고 6일 전에 닫힌 에픽은 있다. 승인 대기함은 `confirm`과 `question`을 따로 묶고 각 묶음을 `createdAt` 오름차순으로 낸다.
+- [x] C33 (R20): `process.platform`을 `win32`로 둔 실행기는 아무 명령도 실행하지 않고 「미지원 OS」를 돌려준다. 다른 플랫폼에서 모든 `execCommand` 호출에 `shell: false`가 들어간다.
+- [x] C34 (R12·R20, 교차 플랫폼 ③): `tests/fixtures/`와 `.agents/hooks/` 시험의 `paseo ls`·`inspect`·Paseo 레코드·`gh` fixture 파일마다 출처(실측 명령과 날짜) 필드가 있음을 시험이 확인한다.
 
 **T6 화면**
 
@@ -415,3 +415,4 @@ stateDiagram-v2
 | 2026-11-29 | 2차 리뷰 반영 — 이슈·PR 신뢰는 `author.login`+`trustedLogins`, 모든 `send`에 `--no-wait`와 전달 확인(R20a), 매니페스트 상한 제거(D22), 설정 쓰기 격리(U12·D24), id 형식 실패 방향, 진행 로그 뒤 `--honor`, T8a/T8b 분리, 기록 닫기 거절 사례, `사내` 동작(D23), D0 사용자 원문 | 이 스펙 | 2차 리뷰 BLOCK(필수 4건·권고 7건) |
 | 2026-11-29 | 독립 리뷰 반영 — 생사 판정을 끝남 증거로, 진행 로그 작성자 신뢰 필터·봉투, `run` 위치 인자, 지문 16자·`check` 범위, 멈춤 판정 실패 방향 전부 정의, R5·R18 기준 추가, 사용자 결정 D0, 승인·중지 시퀀스 다이어그램, T9 설치 연동(R27, C39~C42) | 이 스펙 | 리뷰 BLOCK(필수 7건·권고 12건), 사용자 결정 2026-11-29 |
 | 2026-11-29 | R12에 구현이 정한 세부 계약 추가 — `PASEO_HOME`, UUID 형식 검사와 실패 사유, 레코드 형태 불일치, 사용법 오류 64 | 이 스펙 R12 | T4 독립 리뷰 권고(S1) |
+| 2026-11-29 | T5 구현이 정한 세부 계약 추가 — 읽기 RPC `relay.overview`·`relay.epic`·`relay.approvals`(`shared/contracts.ts`), 값마다 `{state: fresh\|stale\|unknown, source: github\|paseo\|harness\|context, checkedAt}`(unknown은 값 없이 `reason`·`detail`), 미확인 사유에 「신뢰 안 됨」(신뢰 목록 밖 작성자의 에픽 상세) 추가, 체인 상태에 「세션 없음」(라벨 붙은 세션이 하나도 없음, 정렬은 멈춤 묶음) 추가, 판정 규칙이 읽지 못한 표지·대기 기록에 닿으면 `확인 안 됨`(원본 harness), 태스크 ID는 `T8a`처럼 소문자 한 글자 접미를 허용(#43 실제 형태), 진행 로그 머리말 뒤 덧붙임(`— A-1 완료`)·굵은 항목 이름(`**완료**:`) 허용과 완료·다음·막힘 밖 글머리는 `extra`로 원문 보존, 체인 노드의 이전·다음 세션은 같은 `relay-epic` 라벨 안에서만 잇기, 대기 기록 형식 오류는 버리고 건수(`malformed`)만 표시, 설정은 SDK `registerSettings`(id `relay`, scope `host`), 로그인 비교는 대소문자 무시, `gh issue list`·`gh pr list`는 최근 100건 | 이 스펙 R4·R7·R8·R9 | T5 구현(C9·C13~C18·C31~C34) — 스펙에 없던 값 형태를 T6·T7이 그대로 쓰도록 고정 |

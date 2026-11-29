@@ -1,0 +1,13 @@
+{
+  "_source": {
+    "command": "python3 .agents/hooks/session-handoff.py context --agent 29a613f7-4c19-4290-8416-8f4a3c2801b4 --json",
+    "measuredAt": "2026-11-29",
+    "note": "exit 0; T4 helper output"
+  },
+  "data": {
+    "agentId": "29a613f7-4c19-4290-8416-8f4a3c2801b4",
+    "provider": "claude",
+    "tokens": 107856,
+    "reason": null
+  }
+}

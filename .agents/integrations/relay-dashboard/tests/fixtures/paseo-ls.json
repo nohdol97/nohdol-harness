@@ -1,0 +1,70 @@
+{
+  "_source": {
+    "command": "paseo ls -a -g --json",
+    "measuredAt": "2026-11-29",
+    "note": "Paseo 0.18.1; 4 of 211 items, names that are not public issue text replaced by (redacted); cwd as printed"
+  },
+  "data": [
+    {
+      "id": "29a613f7-4c19-4290-8416-8f4a3c2801b4",
+      "shortId": "29a613f",
+      "name": "이어서 하자 — #43 이어달리기 관제 대시보드 — 에픽 진행 상황 보기·제어 (Paseo 연계). 첫 행동",
+      "provider": "claude/claude-opus-5-5",
+      "thinking": "medium",
+      "status": "idle",
+      "cwd": "~/nohdol-harness",
+      "created": "3 minutes ago",
+      "background": false,
+      "labels": {
+        "handoff-from": "0100b437-bb5e-4d6b-a7a9-28c16c796288",
+        "relay-epic": "6e6f68646f6c39372f6e6f68646f6c2d6861726e657373233433"
+      },
+      "workspaceId": "wks_2f53dd92e0208fab"
+    },
+    {
+      "id": "0100b437-bb5e-4d6b-a7a9-28c16c796288",
+      "shortId": "0100b43",
+      "name": "(redacted)",
+      "provider": "claude/claude-opus-5-5",
+      "thinking": "medium",
+      "status": "idle",
+      "cwd": "~/nohdol-harness",
+      "created": "22 minutes ago",
+      "background": false,
+      "labels": {
+        "handoff-from": "a9af1de0-28a1-4eb2-95b2-0dddfb2442a0"
+      },
+      "workspaceId": "wks_2f53dd92e0208fab"
+    },
+    {
+      "id": "a9af1de0-28a1-4eb2-95b2-0dddfb2442a0",
+      "shortId": "a9af1de",
+      "name": "이어달리기 #43 T2",
+      "provider": "claude/claude-opus-5-5",
+      "thinking": "medium",
+      "status": "idle",
+      "cwd": "~/nohdol-harness",
+      "created": "40 minutes ago",
+      "background": false,
+      "labels": {
+        "handoff-from": "9ba3a44e-d42a-4e25-887f-3a993d3cdc07"
+      },
+      "workspaceId": "wks_2f53dd92e0208fab"
+    },
+    {
+      "id": "033fbf50-c150-4811-98c6-d024318555d5",
+      "shortId": "033fbf5",
+      "name": "(redacted)",
+      "provider": "claude/claude-opus-5-5",
+      "thinking": "medium",
+      "status": "closed",
+      "cwd": "~/nohdol-harness",
+      "created": "4 days ago",
+      "background": false,
+      "labels": {
+        "handoff-from": "92461378-28eb-450b-9af5-0e0d1184d338"
+      },
+      "workspaceId": "wks_2f53dd92e0208fab"
+    }
+  ]
+}

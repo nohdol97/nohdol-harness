@@ -1,0 +1,164 @@
+import { defineRpc } from "@getpaseo/plugin";
+import { z } from "zod";
+import { AGENT_ID, REPO } from "./patterns";
+
+// Read RPC contracts (spec R4, R6–R9, R21). Outputs carry screen fields only: no environment,
+// settings, raw CLI output, timeline or transcript (C18). External text is already redacted (R22).
+
+const agentId = z.string().regex(AGENT_ID);
+const repo = z.string().regex(REPO);
+const issueNumber = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+const time = z.string().max(40);
+const text = z.string().max(65_536);
+
+export const unknownReasons = ["설정 필요", "확인 안 됨", "미지원 OS", "신뢰 안 됨"] as const;
+export const sources = ["github", "paseo", "harness", "context"] as const;
+export const chainStates = [
+  "완료", "세션 없음", "응답 대기", "종료 · 사용자 중지", "종료 · 현재 태스크 뒤 멈춤", "멈춤 예약됨", "종료 · 원인 확인 안 됨", "진행 중",
+] as const;
+export const endReasons = ["완료", "후속 세션으로 교대", "현재 태스크 뒤 멈춤", "사용자 중지", "원인 확인 안 됨"] as const;
+
+/** A value with its source and read time; `unknown` never carries a value (R4). */
+export function sourced<T extends z.ZodType>(value: T) {
+  const source = z.enum(sources);
+  return z.discriminatedUnion("state", [
+    z.strictObject({ state: z.enum(["fresh", "stale"]), source, checkedAt: time, value }),
+    z.strictObject({ state: z.literal("unknown"), source, checkedAt: time, reason: z.enum(unknownReasons), detail: z.string().max(200) }),
+  ]);
+}
+
+const context = z.strictObject({
+  tokens: z.number().int().nonnegative().nullable(),
+  reason: z.enum(["no-record", "unsupported-provider", "no-transcript", "no-usage"]).nullable(),
+});
+
+const session = z.strictObject({
+  agentId,
+  provider: text,
+  model: text.nullable(),
+  status: text,
+  alive: z.boolean(),
+  context: sourced(context),
+});
+
+const card = z.strictObject({
+  repo,
+  number: issueNumber,
+  title: text,
+  url: text,
+  issueState: text,
+  closedAt: time.nullable(),
+  updatedAt: time,
+  done: z.number().int().nonnegative(),
+  total: z.number().int().nonnegative(),
+  latestNext: text.nullable(),
+  freshness: z.strictObject({ state: z.enum(["fresh", "stale"]), source: z.literal("github"), checkedAt: time }),
+  state: sourced(z.enum(chainStates)),
+  session: sourced(session.nullable()),
+});
+
+export const overviewRpc = defineRpc({
+  name: "relay.overview",
+  input: z.strictObject({}),
+  output: z.strictObject({
+    repos: sourced(z.array(z.strictObject({ repo, read: sourced(z.number().int().nonnegative()) }))),
+    cards: z.array(card),
+  }),
+});
+
+const rawComment = z.strictObject({ author: text, createdAt: time, text });
+
+const epic = z.strictObject({
+  title: text,
+  url: text,
+  issueState: text,
+  closedAt: time.nullable(),
+  done: z.number().int().nonnegative(),
+  total: z.number().int().nonnegative(),
+  tasks: z.array(z.strictObject({ ordinal: z.number().int().positive(), id: text.nullable(), title: text, done: z.boolean() })),
+  taskOutOfFormat: z.array(text),
+  logs: z.array(z.strictObject({
+    date: time, createdAt: time, author: text,
+    done: text.nullable(), next: text.nullable(), blocked: text.nullable(), extra: text.nullable(),
+  })),
+  untrusted: z.array(rawComment),
+  outOfFormat: z.array(rawComment),
+  latestNext: text.nullable(),
+});
+
+const node = z.strictObject({
+  agentId,
+  name: text,
+  provider: text,
+  model: text.nullable(),
+  status: text,
+  alive: z.boolean(),
+  createdAt: time,
+  endedAt: time.nullable(),
+  predecessorId: agentId.nullable(),
+  successorId: agentId.nullable(),
+  reason: z.enum(endReasons).nullable(),
+  context: sourced(context),
+});
+
+export const marker = z.strictObject({ reason: z.enum(["after-task", "stop"]), requestedAt: time.nullable(), honored: z.boolean() });
+
+export const epicInput = z.strictObject({ repo, issue: issueNumber });
+
+export const epicRpc = defineRpc({
+  name: "relay.epic",
+  input: epicInput,
+  output: z.strictObject({
+    repo,
+    number: issueNumber,
+    epic: sourced(epic),
+    prs: sourced(z.strictObject({
+      links: z.array(z.strictObject({ number: issueNumber, title: text, url: text, state: text, taskIds: z.array(text) })),
+    })),
+    chain: sourced(z.strictObject({ nodes: z.array(node) })),
+    state: sourced(z.enum(chainStates)),
+    pause: sourced(marker.nullable()),
+  }),
+});
+
+const owner = sourced(z.strictObject({ ended: z.boolean() }));
+const recordBase = {
+  recordId: z.string().regex(/^[0-9a-f]{12}$/),
+  fingerprint: z.string().regex(/^[0-9a-f]{16}$/),
+  agentId,
+  epic: z.strictObject({ repo, issue: issueNumber }).nullable(),
+  task: text.nullable(),
+  what: text,
+  why: text,
+  createdAt: time,
+  owner,
+};
+
+export const approvalsRpc = defineRpc({
+  name: "relay.approvals",
+  input: z.strictObject({}),
+  output: z.strictObject({
+    inbox: sourced(z.strictObject({
+      confirm: z.array(z.strictObject({
+        ...recordBase,
+        kind: z.literal("confirm"),
+        impact: z.array(text),
+        impactCheckedAt: time,
+        undo: text,
+        irreversible: z.boolean(),
+        confirmWord: text,
+      })),
+      question: z.array(z.strictObject({
+        ...recordBase,
+        kind: z.literal("question"),
+        options: z.array(z.strictObject({ id: text, label: text, suggested: z.boolean() })),
+        freeText: z.boolean(),
+      })),
+      malformed: z.number().int().nonnegative(),
+    })),
+  }),
+});
+
+export type OverviewOutput = z.infer<typeof overviewRpc.output>;
+export type EpicOutput = z.infer<typeof epicRpc.output>;
+export type ApprovalsOutput = z.infer<typeof approvalsRpc.output>;

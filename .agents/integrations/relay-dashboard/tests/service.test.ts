@@ -1,0 +1,447 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { z } from "zod";
+import { approvalsRpc, epicRpc, overviewRpc } from "../shared/contracts";
+import { epicLabel } from "../server/epic-label";
+import { createExecutor } from "../server/executor";
+import { present } from "../server/model";
+import { createService } from "../server/service";
+import { DAY, MIN, PLUGIN_DIR, ago, fakeRunner, fixture, harnessRoot, writeJson, type Reply } from "./helpers";
+
+const NOW = Date.parse("2026-11-29T05:00:00Z");
+const REPO = "o/r";
+const REPO2 = "o/second";
+const id = (n: number) => `bbbbbbbb-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const [LS_SHAPE] = fixture<any[]>("paseo-ls.json");
+const [ALIVE, ARCHIVED] = Object.values(fixture<Record<string, any>>("paseo-inspect.json"));
+const CONTEXT = fixture<any>("session-handoff-context.json");
+
+interface Session { id: string; epic?: string; from?: string; alive: boolean; created: number; name?: string }
+
+class World {
+  issues: Record<string, any[]> = { [REPO]: [], [REPO2]: [] };
+  prs: Record<string, any[]> = { [REPO]: [], [REPO2]: [] };
+  owner: Record<string, string> = { [REPO]: "nohdol97", [REPO2]: "nohdol97" };
+  sessions: Session[] = [];
+  failing = new Set<string>();
+  tokens = 107_856;
+  contextReply: ((agent: string) => Reply) | null = null;
+
+  route = (command: string, args: string[]): Reply | undefined => {
+    const tool = command === "gh" ? "gh" : command === "python3" ? "python3" : "paseo";
+    if (this.failing.has(tool)) return { fail: "enoent" };
+    if (tool === "gh") {
+      const verb = `${args[0]} ${args[1]}`;
+      const repo = verb === "issue view" ? args[4] : verb === "repo view" ? args[2] : args[3];
+      if (this.failing.has(`gh:${repo}`)) return { exitCode: 1 };
+      if (verb === "issue list") return this.issues[repo];
+      if (verb === "issue view") return this.issues[repo].find((i) => String(i.number) === args[2]) ?? { exitCode: 1 };
+      if (verb === "pr list") return this.prs[repo];
+      if (verb === "repo view") return { owner: { id: "x", login: this.owner[repo] } };
+    }
+    if (tool === "paseo") {
+      if (args[0] === "ls") return this.sessions.map((s) => ({
+        ...LS_SHAPE, id: s.id, shortId: s.id.slice(0, 7), name: s.name ?? "세션", status: s.alive ? "idle" : "closed",
+        labels: { ...(s.epic ? { "relay-epic": epicLabel(s.epic) } : {}), ...(s.from ? { "handoff-from": s.from } : {}) },
+      }));
+      if (args[0] === "inspect") {
+        const s = this.sessions.find((x) => x.id === args[1]);
+        if (!s) return { exitCode: 1 };
+        const base = s.alive ? ALIVE : ARCHIVED;
+        return { ...base, Id: s.id, Name: s.name ?? "세션", CreatedAt: new Date(s.created).toISOString(), UpdatedAt: new Date(s.created + MIN).toISOString() };
+      }
+    }
+    if (tool === "python3") {
+      const agent = args[3];
+      if (this.contextReply) return this.contextReply(agent);
+      return this.tokens ? { ...CONTEXT, agentId: agent, tokens: this.tokens } : { exitCode: 3, stdout: JSON.stringify({ agentId: agent, provider: "claude", tokens: null, reason: "no-usage" }) };
+    }
+    return undefined;
+  };
+}
+
+const epicIssue = (number: number, extra: Record<string, unknown> = {}) => ({
+  number, title: `에픽 ${number}`, state: "OPEN", closedAt: null, updatedAt: ago(NOW, number * MIN), url: `https://github.com/o/r/issues/${number}`,
+  author: { login: "nohdol97", is_bot: false }, body: "## 태스크\n- [x] T1 하나\n- [ ] T2 둘\n", comments: [], ...extra,
+});
+
+function setup(settings: Record<string, unknown> | (() => Record<string, unknown>), world = new World(), pluginDir = PLUGIN_DIR) {
+  let clock = NOW;
+  const { run, calls } = fakeRunner(world.route);
+  const service = createService({
+    exec: createExecutor(run),
+    readSettings: async () => (typeof settings === "function" ? settings() : settings),
+    pluginDir,
+    now: () => clock,
+  });
+  return { service, calls, world, tick: (ms: number) => (clock += ms) };
+}
+
+function pendingRecord(root: string, agentId: string, kind: "confirm" | "question", createdAt: string, extra: Record<string, unknown> = {}) {
+  const rid = createHash("sha256").update(agentId + createdAt).digest("hex").slice(0, 12);
+  const body = kind === "confirm"
+    ? { impact: ["클러스터 a"], impactCheckedAt: createdAt, undo: "되돌리기", irreversible: false, confirmWord: "cluster-a" }
+    : { options: [{ id: "yes", label: "예", suggested: true }], freeText: false };
+  const rec = { version: 1, id: rid, agentId, createdAt, kind, epic: { repo: REPO, issue: 1 }, task: "T2", what: "무엇", why: "왜", ...body, ...extra };
+  const bytes = writeJson(join(root, "_workspace/relay/pending", agentId, `${rid}.json`), rec);
+  return { rid, fingerprint: createHash("sha256").update(bytes).digest("hex").slice(0, 16) };
+}
+
+function marker(root: string, agentId: string, reason: string, extra: Record<string, unknown> = {}) {
+  writeJson(join(root, "_workspace/relay/pause", `${agentId}.json`), { version: 1, agentId, reason, requestedAt: ago(NOW, MIN), ...extra });
+}
+
+/** Every freshness-bearing object in an output, with its path. */
+function freshnessNodes(value: unknown, path = "$", out: [string, any][] = []): [string, any][] {
+  if (Array.isArray(value)) value.forEach((v, i) => freshnessNodes(v, `${path}[${i}]`, out));
+  else if (value && typeof value === "object") {
+    if ("state" in value && ["fresh", "stale", "unknown"].includes((value as any).state)) out.push([path, value]);
+    for (const [k, v] of Object.entries(value)) freshnessNodes(v, `${path}.${k}`, out);
+  }
+  return out;
+}
+
+test("C16: present() — checkedAt always, stale past 10 minutes, unknown carries no last value", () => {
+  const ok = (age: number) => present({ ok: true, value: 7, checkedAt: NOW - age, source: "github" }, NOW);
+  assert.deepEqual(ok(9 * MIN), { state: "fresh", source: "github", checkedAt: ago(NOW, 9 * MIN), value: 7 });
+  assert.equal(ok(10 * MIN + 1).state, "stale");
+  const failed = present({ ok: false, reason: "확인 안 됨", detail: "gh: exit 1", checkedAt: NOW, source: "github" }, NOW);
+  assert.deepEqual(failed, { state: "unknown", source: "github", checkedAt: ago(NOW, 0), reason: "확인 안 됨", detail: "gh: exit 1" });
+  assert.equal("value" in failed, false);
+});
+
+test("C16: GitHub reads are reused for 60 s; a later failure shows unknown without the last value", async () => {
+  const root = harnessRoot();
+  const world = new World();
+  world.issues[REPO] = [epicIssue(1)];
+  const { service, calls, tick } = setup({ harnessRoot: root, repositories: [REPO] }, world);
+  const gh = () => calls.filter((c) => c.command === "gh").map((c) => c.args.slice(0, 2).join(" "));
+  const first = overviewRpc.output.parse(await service.overview());
+  assert.equal(first.cards.length, 1);
+  tick(59_000);
+  await service.overview();
+  assert.deepEqual(gh(), ["repo view", "issue list"], "second call within 60 s ran no gh command");
+  tick(2_000);
+  world.failing.add(`gh:${REPO}`);
+  const later = overviewRpc.output.parse(await service.overview());
+  assert.deepEqual(later.cards, []);
+  const repos = later.repos;
+  assert.ok(repos.state === "fresh");
+  const read = repos.value[0].read;
+  assert.ok(read.state === "unknown" && read.reason === "확인 안 됨" && !("value" in read));
+});
+
+test("C16: every output value carries checkedAt (overview, detail, approvals)", async () => {
+  const root = harnessRoot();
+  const world = new World();
+  world.issues[REPO] = [epicIssue(1)];
+  world.sessions = [{ id: id(1), epic: `${REPO}#1`, alive: true, created: NOW - DAY }];
+  pendingRecord(root, id(1), "confirm", ago(NOW, MIN));
+  const { service } = setup({ harnessRoot: root, repositories: [REPO] }, world);
+  const outputs = [await service.overview(), await service.epic({ repo: REPO, issue: 1 }), await service.approvals()];
+  for (const out of outputs) {
+    const nodes = freshnessNodes(out);
+    assert.ok(nodes.length >= 2);
+    for (const [path, node] of nodes) assert.match(node.checkedAt, /^\d{4}-\d{2}-\d{2}T/, path);
+  }
+  const card = overviewRpc.output.parse(outputs[0]).cards[0];
+  assert.match(card.freshness.checkedAt, /^\d{4}-/);
+});
+
+test("C17: empty settings — GitHub and harness areas say 설정 필요, nothing runs", async () => {
+  const { service, calls } = setup({}, new World(), "/nonexistent/a/b/c");
+  const overview = overviewRpc.output.parse(await service.overview());
+  assert.deepEqual([overview.repos.state, overview.repos.state === "unknown" && overview.repos.reason], ["unknown", "설정 필요"]);
+  const approvals = approvalsRpc.output.parse(await service.approvals());
+  assert.deepEqual([approvals.inbox.state, approvals.inbox.state === "unknown" && approvals.inbox.reason], ["unknown", "설정 필요"]);
+  assert.equal(calls.length, 0);
+});
+
+test("C17: harnessRoot defaults to three levels above the plugin when that validates", async () => {
+  const root = harnessRoot();
+  const pluginDir = join(root, ".agents/integrations/relay-dashboard");
+  mkdirSync(pluginDir, { recursive: true });
+  pendingRecord(root, id(1), "question", ago(NOW, MIN));
+  const world = new World();
+  world.sessions = [{ id: id(1), alive: true, created: NOW }];
+  const { service } = setup({ repositories: [REPO] }, world, pluginDir);
+  const inbox = approvalsRpc.output.parse(await service.approvals()).inbox;
+  assert.ok(inbox.state === "fresh" && inbox.value.question.length === 1);
+});
+
+test("C17: each failing source makes only its own area unknown", async () => {
+  const build = () => {
+    const root = harnessRoot();
+    const world = new World();
+    world.issues[REPO] = [epicIssue(1)];
+    world.issues[REPO2] = [epicIssue(2)];
+    world.sessions = [{ id: id(1), epic: `${REPO}#1`, alive: true, created: NOW - DAY }];
+    return { root, world };
+  };
+  const cardOf = async (settings: Record<string, unknown>, world: World) => {
+    const out = overviewRpc.output.parse(await setup(settings, world).service.overview());
+    return { out, card: out.cards.find((c) => c.number === 1) };
+  };
+  const reasonOf = (s: any) => (s.state === "unknown" ? `${s.source}:${s.reason}` : s.state);
+
+  {
+    const { root, world } = build();
+    const { out, card } = await cardOf({ harnessRoot: root, repositories: [REPO, REPO2] }, world);
+    assert.equal(out.cards.length, 2);
+    assert.equal(card!.state.state === "fresh" && card!.state.value, "진행 중");
+    assert.equal(card!.session.state === "fresh" && card!.session.value!.context.state, "fresh");
+  }
+  {
+    const { root, world } = build();
+    world.failing.add("python3");
+    const { card } = await cardOf({ harnessRoot: root, repositories: [REPO] }, world);
+    assert.equal(card!.state.state === "fresh" && card!.state.value, "진행 중");
+    assert.equal(card!.session.state === "fresh" && reasonOf(card!.session.value!.context), "context:확인 안 됨");
+  }
+  {
+    const { root, world } = build();
+    world.tokens = 0;
+    const { card } = await cardOf({ harnessRoot: root, repositories: [REPO] }, world);
+    const context = card!.session.state === "fresh" ? card!.session.value!.context : null;
+    assert.deepEqual(context && context.state === "fresh" && context.value, { tokens: null, reason: "no-usage" }, "exit 3 with a reason is a normal answer");
+  }
+  {
+    // Only exit 0 with tokens, or exit 3 with a reason, is an answer; python3 failing any other way is 확인 안 됨.
+    const odd: [string, (agent: string) => Reply][] = [
+      ["exit 1 with JSON", (agent) => ({ exitCode: 1, stdout: JSON.stringify({ agentId: agent, provider: "claude", tokens: null, reason: "no-usage" }) })],
+      ["exit 0 without tokens", (agent) => ({ agentId: agent, provider: "claude", tokens: null, reason: "no-usage" })],
+      ["exit 3 with tokens", (agent) => ({ exitCode: 3, stdout: JSON.stringify({ agentId: agent, provider: "claude", tokens: 5, reason: null }) })],
+      ["another agent", () => ({ agentId: id(9), provider: "claude", tokens: 5, reason: null })],
+      ["traceback", () => ({ exitCode: 1, stdout: "Traceback (most recent call last):" })],
+      ["timeout", () => ({ fail: "timeout" })],
+    ];
+    for (const [name, reply] of odd) {
+      const { root, world } = build();
+      world.contextReply = reply;
+      const { card } = await cardOf({ harnessRoot: root, repositories: [REPO] }, world);
+      assert.equal(card!.session.state === "fresh" && reasonOf(card!.session.value!.context), "context:확인 안 됨", name);
+    }
+  }
+  {
+    const { root, world } = build();
+    world.failing.add("paseo");
+    const { out, card } = await cardOf({ harnessRoot: root, repositories: [REPO] }, world);
+    assert.equal(reasonOf(card!.state), "paseo:확인 안 됨");
+    assert.equal(reasonOf(card!.session), "paseo:확인 안 됨");
+    assert.equal(card!.title, "에픽 1", "GitHub part stays normal");
+    assert.equal(out.repos.state, "fresh");
+  }
+  {
+    const { root, world } = build();
+    const { card } = await cardOf({ harnessRoot: root, repositories: [REPO], paseoCli: "/bin/sh" }, world);
+    assert.equal(reasonOf(card!.state), "paseo:설정 필요");
+    assert.equal(card!.done, 1);
+  }
+  {
+    const { world } = build();
+    const { card } = await cardOf({ harnessRoot: "/tmp", repositories: [REPO] }, world);
+    assert.equal(reasonOf(card!.state), "harness:설정 필요", "markers cannot be read without a valid harnessRoot");
+    assert.equal(card!.session.state, "fresh");
+  }
+  {
+    const { root, world } = build();
+    world.failing.add(`gh:${REPO2}`);
+    const { out } = await cardOf({ harnessRoot: root, repositories: [REPO, REPO2] }, world);
+    assert.deepEqual(out.cards.map((c) => c.repo), [REPO]);
+    const repos = out.repos.state === "fresh" ? out.repos.value : [];
+    assert.deepEqual(repos.map((r) => [r.repo, reasonOf(r.read)]), [[REPO, "fresh"], [REPO2, "github:확인 안 됨"]]);
+  }
+  {
+    const { root, world } = build();
+    const { out } = await cardOf({ harnessRoot: root, repositories: ["bad repo"] }, world);
+    assert.equal(reasonOf(out.repos), "github:설정 필요");
+    const tooMany = Array.from({ length: 21 }, (_, i) => `o/r${i}`);
+    assert.equal(reasonOf((await cardOf({ harnessRoot: root, repositories: tooMany }, world)).out.repos), "github:설정 필요");
+  }
+  {
+    const { root, world } = build();
+    const { out } = await cardOf({ harnessRoot: root, repositories: [REPO], trustedLogins: { [REPO]: ["not a login!"] } }, world);
+    const repos = out.repos.state === "fresh" ? out.repos.value : [];
+    assert.equal(reasonOf(repos[0].read), "github:설정 필요");
+  }
+});
+
+test("C17: an unreadable pending directory makes the inbox unknown, not empty", async () => {
+  const root = harnessRoot();
+  pendingRecord(root, id(1), "question", ago(NOW, MIN));
+  const dir = join(root, "_workspace/relay/pending");
+  chmodSync(dir, 0o000);
+  try {
+    const inbox = approvalsRpc.output.parse(await setup({ harnessRoot: root }).service.approvals()).inbox;
+    assert.ok(inbox.state === "unknown" && inbox.reason === "확인 안 됨" && inbox.source === "harness");
+  } finally {
+    chmodSync(dir, 0o755);
+  }
+});
+
+test("C31: empty trustedLogins trusts the gh repo view owner; explicit lists replace it", async () => {
+  const world = new World();
+  world.owner[REPO] = fixture<any>("gh-repo-owner.json").owner.login;
+  world.issues[REPO] = [epicIssue(1), epicIssue(2, { author: { login: "stranger", is_bot: false } })];
+  const viaOwner = setup({ harnessRoot: harnessRoot(), repositories: [REPO] }, world);
+  assert.deepEqual(overviewRpc.output.parse(await viaOwner.service.overview()).cards.map((c) => c.number), [1]);
+  assert.ok(viaOwner.calls.some((c) => c.args.join(" ") === `repo view ${REPO} --json owner`));
+  const explicit = setup({ harnessRoot: harnessRoot(), repositories: [REPO], trustedLogins: { [REPO]: ["stranger"] } }, world);
+  assert.deepEqual(overviewRpc.output.parse(await explicit.service.overview()).cards.map((c) => c.number), [2]);
+  assert.equal(explicit.calls.some((c) => c.args[0] === "repo"), false);
+  const detail = epicRpc.output.parse(await explicit.service.epic({ repo: REPO, issue: 1 }));
+  assert.ok(detail.epic.state === "unknown" && detail.epic.reason === "신뢰 안 됨");
+});
+
+test("C32: overview order and the 7-day window end to end", async () => {
+  const root = harnessRoot();
+  const world = new World();
+  world.issues[REPO] = [
+    epicIssue(3, { updatedAt: ago(NOW, 1) }),
+    epicIssue(4, { state: "CLOSED", closedAt: ago(NOW, 6 * DAY) }),
+    epicIssue(5, { state: "CLOSED", closedAt: ago(NOW, 8 * DAY) }),
+    epicIssue(2),
+    epicIssue(1),
+  ];
+  world.sessions = [
+    { id: id(1), epic: `${REPO}#1`, alive: true, created: NOW - DAY },
+    { id: id(2), epic: `${REPO}#2`, alive: true, created: NOW - DAY },
+    { id: id(3), epic: `${REPO}#3`, alive: false, created: NOW - DAY },
+  ];
+  pendingRecord(root, id(1), "confirm", ago(NOW, MIN));
+  const out = overviewRpc.output.parse(await setup({ harnessRoot: root, repositories: [REPO] }, world).service.overview());
+  assert.deepEqual(out.cards.map((c) => [c.number, c.state.state === "fresh" && c.state.value]), [
+    [1, "응답 대기"], [2, "진행 중"], [3, "종료 · 원인 확인 안 됨"], [4, "완료"],
+  ]);
+});
+
+test("C14·C15·C13: epic detail from the real #43 shapes — chain, pause marker, no PR, context", async () => {
+  const root = harnessRoot();
+  const world = new World();
+  const real = fixture<any>("gh-issue-view.json");
+  world.issues[REPO] = [{ ...real, number: 1 }];
+  world.prs[REPO] = fixture("gh-pr-list.json");
+  world.sessions = [
+    { id: id(2), epic: `${REPO}#1`, from: id(1), alive: true, created: NOW - 1 * DAY },
+    { id: id(1), epic: `${REPO}#1`, alive: false, created: NOW - 2 * DAY },
+    { id: id(3), from: id(2), alive: true, created: NOW },
+  ];
+  marker(root, id(2), "after-task");
+  const { service } = setup({ harnessRoot: root, repositories: [REPO] }, world);
+  const out = epicRpc.output.parse(await service.epic({ repo: REPO, issue: 1 }));
+  assert.ok(out.epic.state === "fresh");
+  assert.equal(out.epic.value.total, 10);
+  assert.match(out.epic.value.latestNext!, /^T5/);
+  assert.ok(out.prs.state === "fresh" && out.prs.value.links.length === 0, "연결된 PR 없음 is an empty list, not an error");
+  assert.ok(out.chain.state === "fresh");
+  assert.deepEqual(out.chain.value.nodes.map((n) => [n.agentId, n.reason, n.alive]), [
+    [id(1), "후속 세션으로 교대", false], [id(2), null, true],
+  ]);
+  assert.equal(out.chain.value.nodes[1].context.state === "fresh" && out.chain.value.nodes[1].context.value.tokens, 107_856);
+  assert.equal(out.state.state === "fresh" && out.state.value, "멈춤 예약됨");
+  assert.deepEqual(out.pause.state === "fresh" && out.pause.value, { reason: "after-task", requestedAt: ago(NOW, MIN), honored: false });
+
+  marker(root, id(2), "after-task", { honoredAt: null });
+  const honored = epicRpc.output.parse(await service.epic({ repo: REPO, issue: 1 }));
+  assert.equal(honored.state.state === "fresh" && honored.state.value, "종료 · 현재 태스크 뒤 멈춤", "honoredAt is judged by key presence");
+  assert.equal(honored.chain.state === "fresh" && honored.chain.value.nodes[1].reason, "현재 태스크 뒤 멈춤");
+
+  for (const bad of [{ agentId: id(9) }, { version: 2 }, { reason: "later" }]) {
+    marker(root, id(2), "stop", bad);
+    const out2 = epicRpc.output.parse(await service.epic({ repo: REPO, issue: 1 }));
+    assert.ok(out2.pause.state === "unknown" && out2.state.state === "unknown", JSON.stringify(bad));
+  }
+  const other = epicRpc.output.parse(await service.epic({ repo: "x/y", issue: 1 }));
+  assert.ok(other.epic.state === "unknown" && other.epic.reason === "설정 필요");
+});
+
+test("C14: an ended last session with a stop marker reads 사용자 중지 on the node", async () => {
+  const root = harnessRoot();
+  const world = new World();
+  world.issues[REPO] = [epicIssue(1)];
+  world.sessions = [{ id: id(1), epic: `${REPO}#1`, alive: false, created: NOW - DAY }];
+  marker(root, id(1), "stop", { honoredAt: ago(NOW, 1) });
+  const out = epicRpc.output.parse(await setup({ harnessRoot: root, repositories: [REPO] }, world).service.epic({ repo: REPO, issue: 1 }));
+  assert.equal(out.state.state === "fresh" && out.state.value, "종료 · 사용자 중지");
+  assert.equal(out.chain.state === "fresh" && out.chain.value.nodes[0].reason, "사용자 중지");
+});
+
+test("R9·C32: approvals inbox — grouped, oldest first, owner-ended flag, malformed and temp files", async () => {
+  const root = harnessRoot();
+  const world = new World();
+  world.sessions = [{ id: id(1), alive: true, created: NOW }, { id: id(2), alive: false, created: NOW }];
+  const late = pendingRecord(root, id(1), "confirm", ago(NOW, 1 * MIN));
+  const early = pendingRecord(root, id(2), "confirm", ago(NOW, 5 * MIN));
+  pendingRecord(root, id(1), "question", ago(NOW, 2 * MIN));
+  const dir = join(root, "_workspace/relay/pending");
+  writeFileSync(join(dir, id(1), ".abc.tmp"), "{partial");
+  writeJson(join(dir, id(1), "0123456789ab.json"), { version: 1, id: "0123456789ab", kind: "confirm" });
+  const stray = JSON.parse(readFileSync(join(dir, id(1), `${late.rid}.json`), "utf8"));
+  writeJson(join(dir, id(2), `${late.rid}.json`), stray); // valid record in another agent's directory
+  writeJson(join(dir, id(1), "ffffffffffff.json"), stray); // valid record under another file name
+  writeJson(join(dir, "not-an-agent", "0123456789ab.json"), {});
+  const out = approvalsRpc.output.parse(await setup({ harnessRoot: root }, world).service.approvals());
+  assert.ok(out.inbox.state === "fresh");
+  const { confirm, question, malformed } = out.inbox.value;
+  assert.deepEqual(confirm.map((r) => [r.recordId, r.fingerprint]), [[early.rid, early.fingerprint], [late.rid, late.fingerprint]]);
+  assert.deepEqual(confirm.map((r) => r.owner.state === "fresh" && r.owner.value.ended), [true, false]);
+  assert.equal(question.length, 1);
+  assert.equal(malformed, 4);
+  world.failing.add("paseo");
+  const blind = approvalsRpc.output.parse(await setup({ harnessRoot: root }, world).service.approvals());
+  assert.ok(blind.inbox.state === "fresh" && blind.inbox.value.confirm.every((r) => r.owner.state === "unknown"));
+});
+
+test("C18: <private> text never reaches a client response; unclosed hides to the end", async () => {
+  const root = harnessRoot();
+  const world = new World();
+  world.issues[REPO] = [epicIssue(1, {
+    title: "제목 <private>TITLESECRET</private>",
+    body: "## 태스크\n- [ ] T1 일 <private>TASKSECRET</private>\n<private>\n- [ ] T9 HIDDENTASK\n</private>\n- [x] T2 끝 <private>\nOPENSECRET",
+    comments: [{
+      author: { login: "nohdol97" }, authorAssociation: "OWNER", createdAt: ago(NOW, MIN),
+      body: "### 진행 로그 (2026-11-29)\n- 완료: 공개\n<private>\n- 다음: LOGSECRET\n</private>",
+    }],
+  })];
+  world.sessions = [{ id: id(1), epic: `${REPO}#1`, alive: true, created: NOW, name: "이름 <private>NAMESECRET" }];
+  pendingRecord(root, id(1), "confirm", ago(NOW, MIN), { what: "할 일 <private>RECSECRET</private>", impact: ["영향 <private>IMPACTSECRET"] });
+  const { service } = setup({ harnessRoot: root, repositories: [REPO] }, world);
+  const text = JSON.stringify([await service.overview(), await service.epic({ repo: REPO, issue: 1 }), await service.approvals()]);
+  for (const secret of ["TITLESECRET", "TASKSECRET", "HIDDENTASK", "OPENSECRET", "LOGSECRET", "NAMESECRET", "RECSECRET", "IMPACTSECRET", "private>"]) {
+    assert.equal(text.includes(secret), false, secret);
+  }
+  assert.match(text, /비공개 1줄 숨김/);
+  const detail = epicRpc.output.parse(await service.epic({ repo: REPO, issue: 1 }));
+  assert.ok(detail.epic.state === "fresh");
+  assert.deepEqual(detail.epic.value.tasks.map((t) => t.id), ["T1", "T2"]);
+  assert.equal(detail.epic.value.latestNext, null);
+});
+
+test("C18: client response schemas carry no env, raw config, timeline, transcript or stdout fields", () => {
+  const forbidden = /env|transcript|timeline|stdout|stderr|persistence|session_?id|harnessRoot|paseoCli|settings|config|raw|cwd/i;
+  const keys: string[] = [];
+  const walk = (node: unknown) => {
+    if (Array.isArray(node)) node.forEach(walk);
+    else if (node && typeof node === "object") {
+      for (const [k, v] of Object.entries(node)) {
+        if (k === "properties" && v && typeof v === "object") keys.push(...Object.keys(v));
+        walk(v);
+      }
+    }
+  };
+  for (const rpc of [overviewRpc, epicRpc, approvalsRpc]) walk(z.toJSONSchema(rpc.output, { io: "input" }));
+  assert.ok(keys.length > 30);
+  assert.deepEqual(keys.filter((k) => forbidden.test(k)), []);
+  assert.throws(() => overviewRpc.output.parse({ repos: { state: "unknown", source: "github", checkedAt: "x", reason: "설정 필요", detail: "", env: {} }, cards: [] }));
+});
+
+test("R21: RPC inputs are strict and validated", () => {
+  assert.throws(() => epicRpc.input.parse({ repo: REPO, issue: 1, extra: true }));
+  assert.throws(() => epicRpc.input.parse({ repo: "-x/y", issue: 1 }));
+  assert.throws(() => epicRpc.input.parse({ repo: REPO, issue: 0 }));
+  assert.deepEqual(epicRpc.input.parse({ repo: REPO, issue: 43 }), { repo: REPO, issue: 43 });
+  assert.throws(() => overviewRpc.input.parse({ any: 1 }));
+});

@@ -1,0 +1,85 @@
+{
+  "_source": {
+    "command": "paseo inspect <id> --json",
+    "measuredAt": "2026-11-29",
+    "note": "Paseo 0.18.1; one live (idle) and one archived (closed) agent keyed by id, Cwd home shown as ~, private name (redacted)"
+  },
+  "data": {
+    "29a613f7-4c19-4290-8416-8f4a3c2801b4": {
+      "Id": "29a613f7-4c19-4290-8416-8f4a3c2801b4",
+      "Name": "이어서 하자 — #43 이어달리기 관제 대시보드 — 에픽 진행 상황 보기·제어 (Paseo 연계). 첫 행동",
+      "Provider": "claude",
+      "Model": "claude-opus-5-5",
+      "Thinking": "medium",
+      "Status": "idle",
+      "Archived": false,
+      "ArchivedAt": null,
+      "Mode": "bypassPermissions",
+      "Cwd": "~/nohdol-harness",
+      "CreatedAt": "2026-11-29T03:52:51.396Z",
+      "UpdatedAt": "2026-11-29T03:54:55.438Z",
+      "LastUsage": {
+        "InputTokens": 28,
+        "OutputTokens": 8542,
+        "CachedTokens": 1112798,
+        "CostUsd": 1.2989335999999998
+      },
+      "Capabilities": {
+        "Streaming": true,
+        "Persistence": true,
+        "DynamicModes": true,
+        "McpServers": true
+      },
+      "AvailableModes": [
+        {
+          "id": "plan",
+          "label": "Plan Mode"
+        },
+        {
+          "id": "default",
+          "label": "Always Ask"
+        },
+        {
+          "id": "acceptEdits",
+          "label": "Accept File Edits"
+        },
+        {
+          "id": "auto",
+          "label": "Auto mode"
+        },
+        {
+          "id": "bypassPermissions",
+          "label": "Bypass"
+        }
+      ],
+      "PendingPermissions": [],
+      "Worktree": null,
+      "ParentAgentId": null
+    },
+    "033fbf50-c150-4811-98c6-d024318555d5": {
+      "Id": "033fbf50-c150-4811-98c6-d024318555d5",
+      "Name": "(redacted)",
+      "Provider": "claude",
+      "Model": "claude-opus-5-5",
+      "Thinking": "medium",
+      "Status": "closed",
+      "Archived": true,
+      "ArchivedAt": "2026-11-25T06:38:18.200Z",
+      "Mode": "auto",
+      "Cwd": "~/nohdol-harness",
+      "CreatedAt": "2026-11-24T06:24:04.066Z",
+      "UpdatedAt": "2026-11-24T07:14:50.802Z",
+      "LastUsage": null,
+      "Capabilities": {
+        "Streaming": false,
+        "Persistence": true,
+        "DynamicModes": false,
+        "McpServers": false
+      },
+      "AvailableModes": [],
+      "PendingPermissions": [],
+      "Worktree": null,
+      "ParentAgentId": null
+    }
+  }
+}

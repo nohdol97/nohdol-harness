@@ -310,7 +310,8 @@ SESSION = "97f9171c-956f-4a6b-b1ee-31db62ccb138"
 
 def paseo_record(agent_id, provider="claude", session_id=SESSION):
     # Field shape of a persisted Paseo agent record (abridged; daemon-internal format).
-    return {"_source": "~/.paseo/agents/<cwd-slug>/<id>.json, Paseo 0.18.1, measured 2026-11-29",
+    return {"_source": "measured by `python3 -m json.tool ~/.paseo/agents/<cwd-slug>/<id>.json` on 2026-11-29 "
+                       "(Paseo 0.18.1; abridged)",
             "id": agent_id, "provider": provider, "cwd": "/work", "lastStatus": "idle",
             "config": {"modeId": "auto", "model": "m-1", "thinkingOptionId": "medium"},
             "runtimeInfo": {"provider": provider, "sessionId": None, "model": "m-1", "modeId": "auto"},
@@ -349,6 +350,10 @@ class AgentContext(unittest.TestCase):
     def usage(a, b, c):
         return {"message": {"usage": {"input_tokens": a, "cache_read_input_tokens": b,
                                       "cache_creation_input_tokens": c, "output_tokens": 999}}}
+
+    def test_c34_record_fixture_names_its_measurement(self):
+        # C34: a measured-shape fixture says which command produced it and when.
+        self.assertRegex(paseo_record(AGENT)["_source"], r"measured by `[^`]*~/\.paseo/agents/[^`]+` on \d{4}-\d{2}-\d{2}")
 
     def test_counts_the_agents_transcript_like_claude_total(self):
         self.put_record(paseo_record(AGENT))

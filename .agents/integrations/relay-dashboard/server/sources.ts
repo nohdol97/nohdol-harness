@@ -1,0 +1,199 @@
+import { createHash } from "node:crypto";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { z } from "zod";
+import { AGENT_ID, REPO } from "../shared/patterns";
+import type { ExecOutcome } from "./executor";
+import { redactPrivate, type GhIssue, type GhPr, type InspectInfo, type LsAgent, type Marker, type Read, type Source } from "./model";
+
+// Adapters: CLI output and harness record files in, validated and redacted values out (spec R4, R11, R22).
+// External shapes are parsed loosely (unknown fields ignored) but every field used is type-checked.
+
+const safe = z.string().transform(redactPrivate);
+const author = z.object({ login: z.string() }).nullable().transform((a) => ({ login: a?.login ?? "ghost" }));
+
+const ghComment = z.object({ author, authorAssociation: z.string(), body: safe, createdAt: z.string() });
+export const ghIssue = z.object({
+  number: z.number().int().positive(),
+  title: safe,
+  state: z.string(),
+  closedAt: z.string().nullable(),
+  updatedAt: z.string(),
+  url: z.string(),
+  body: safe,
+  comments: z.array(ghComment),
+  author,
+}) satisfies z.ZodType<GhIssue>;
+export const ghPr = z.object({
+  number: z.number().int().positive(),
+  title: safe,
+  state: z.string(),
+  url: z.string(),
+  body: z.string(),
+  author,
+  closingIssuesReferences: z.array(z.object({
+    number: z.number().int(),
+    repository: z.object({ name: z.string(), owner: z.object({ login: z.string() }) }),
+  })),
+}) satisfies z.ZodType<GhPr>;
+export const ghOwner = z.object({ owner: z.object({ login: z.string() }) });
+
+export const lsAgents = z
+  .array(z.object({ id: z.string(), name: safe, status: z.string(), labels: z.record(z.string(), z.string()).default({}) }))
+  .transform((agents) => agents.filter((a) => AGENT_ID.test(a.id))) satisfies z.ZodType<LsAgent[]>;
+export const inspectInfo = z.object({
+  Id: z.string(),
+  Name: safe,
+  Provider: z.string(),
+  Model: z.string().nullable(),
+  Status: z.string(),
+  Archived: z.boolean(),
+  CreatedAt: z.string(),
+  UpdatedAt: z.string(),
+}) satisfies z.ZodType<InspectInfo>;
+
+const contextReasons = z.enum(["no-record", "unsupported-provider", "no-transcript", "no-usage"]);
+export const contextOutput = z.object({
+  agentId: z.string(),
+  tokens: z.number().int().positive().nullable(),
+  reason: contextReasons.nullable(),
+});
+
+/** An executor outcome as a read: a failed or malformed answer is 확인 안 됨 (미지원 OS on Windows), never a value. */
+export function fromOutcome<T>(outcome: ExecOutcome, source: Source, checkedAt: number, schema: z.ZodType<T>, tool: string): Read<T> {
+  if (!outcome.ok) {
+    const code = outcome.exitCode === null ? "" : ` ${outcome.exitCode}`;
+    return { ok: false, source, checkedAt, reason: outcome.error === "unsupported-os" ? "미지원 OS" : "확인 안 됨", detail: `${tool}: ${outcome.error}${code}` };
+  }
+  return parseJson(outcome.stdout, source, checkedAt, schema, tool);
+}
+
+export function parseJson<T>(stdout: string, source: Source, checkedAt: number, schema: z.ZodType<T>, tool: string): Read<T> {
+  let json: unknown;
+  try {
+    json = JSON.parse(stdout);
+  } catch {
+    return { ok: false, source, checkedAt, reason: "확인 안 됨", detail: `${tool}: JSON 아님` };
+  }
+  const parsed = schema.safeParse(json);
+  return parsed.success
+    ? { ok: true, source, checkedAt, value: parsed.data }
+    : { ok: false, source, checkedAt, reason: "확인 안 됨", detail: `${tool}: 형식 다름` };
+}
+
+const unreadable = (checkedAt: number, detail: string): Read<never> => ({ ok: false, source: "harness", checkedAt, reason: "확인 안 됨", detail });
+const code = (e: unknown) => (e as { code?: unknown }).code;
+
+/** Pause marker `_workspace/relay/pause/<agentId>.json` (R10), judged like session-handoff.py `paused`. */
+export async function readPause(root: string, agentId: string, checkedAt: number): Promise<Read<Marker | null>> {
+  const dir = join(root, "_workspace/relay/pause");
+  let bytes: Buffer;
+  try {
+    bytes = await readFile(join(dir, `${agentId}.json`));
+  } catch (e) {
+    if (code(e) !== "ENOENT") return unreadable(checkedAt, "멈춤 표지 읽기 실패");
+    try {
+      await readdir(dir);
+    } catch (e2) {
+      if (code(e2) !== "ENOENT") return unreadable(checkedAt, "멈춤 표지 디렉터리 읽기 실패");
+    }
+    return { ok: true, source: "harness", checkedAt, value: null };
+  }
+  let rec: Record<string, unknown>;
+  try {
+    rec = JSON.parse(bytes.toString("utf8"));
+  } catch {
+    return unreadable(checkedAt, "멈춤 표지 형식 오류");
+  }
+  if (!rec || typeof rec !== "object" || rec.version !== 1 || rec.agentId !== agentId || (rec.reason !== "after-task" && rec.reason !== "stop")) {
+    return unreadable(checkedAt, "멈춤 표지 형식 오류");
+  }
+  // Key presence, as in Python: `"honoredAt": null` counts as honored.
+  return {
+    ok: true,
+    source: "harness",
+    checkedAt,
+    value: { reason: rec.reason, requestedAt: typeof rec.requestedAt === "string" ? rec.requestedAt : null, honored: "honoredAt" in rec },
+  };
+}
+
+// Pending record schema v1 (spec table; producer relay-pending.py validate()).
+const MAX_RECORD_BYTES = 16 * 1024;
+const RECORD_ID = /^[0-9a-f]{12}$/;
+const OFFSET_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
+const offsetTime = z.string().regex(OFFSET_TIME).refine((s) => !Number.isNaN(Date.parse(s)));
+const filled = (max: number) => z.string().max(max).refine((s) => s.trim().length > 0).transform(redactPrivate);
+const common = {
+  version: z.literal(1),
+  id: z.string().regex(RECORD_ID),
+  agentId: z.string().regex(AGENT_ID),
+  createdAt: offsetTime,
+  epic: z.strictObject({ repo: z.string().regex(REPO), issue: z.number().int().positive() }).nullable(),
+  task: z.string().regex(/^[A-Z]+[0-9]+$/).nullable(),
+  what: filled(300),
+  why: z.string().max(1000).transform(redactPrivate),
+};
+const pendingSchema = z.union([
+  z.strictObject({
+    ...common,
+    kind: z.literal("confirm"),
+    impact: z.array(filled(200)).min(1).max(20),
+    impactCheckedAt: offsetTime,
+    undo: filled(500),
+    irreversible: z.boolean(),
+    confirmWord: z.string().regex(/^\S{1,80}$/).transform(redactPrivate),
+  }),
+  z
+    .strictObject({
+      ...common,
+      kind: z.literal("question"),
+      options: z.array(z.strictObject({ id: z.string().regex(/^[A-Za-z0-9_-]{1,40}$/), label: filled(200), suggested: z.boolean() })).max(6),
+      freeText: z.boolean(),
+    })
+    .refine((r) => r.options.length > 0 || r.freeText)
+    .refine((r) => new Set(r.options.map((o) => o.id)).size === r.options.length),
+]);
+type PendingRecord = z.infer<typeof pendingSchema> & { fingerprint: string };
+
+/** Every pending record under `_workspace/relay/pending/<agentId>/`; dot-prefixed temp files are skipped, bad ones counted. */
+export async function readPending(root: string, checkedAt: number): Promise<Read<{ records: PendingRecord[]; malformed: number }>> {
+  const base = join(root, "_workspace/relay/pending");
+  const records: PendingRecord[] = [];
+  let malformed = 0;
+  try {
+    let owners;
+    try {
+      owners = await readdir(base, { withFileTypes: true });
+    } catch (e) {
+      if (code(e) === "ENOENT") return { ok: true, source: "harness", checkedAt, value: { records, malformed } };
+      throw e;
+    }
+    for (const owner of owners) {
+      if (owner.name.startsWith(".")) continue;
+      if (!owner.isDirectory()) {
+        malformed++;
+        continue;
+      }
+      for (const file of await readdir(join(base, owner.name))) {
+        if (file.startsWith(".")) continue;
+        const bytes = AGENT_ID.test(owner.name) && /^[0-9a-f]{12}\.json$/.test(file) ? await readFile(join(base, owner.name, file)) : null;
+        const rec = bytes && bytes.length <= MAX_RECORD_BYTES ? parseRecord(bytes) : null;
+        if (rec && rec.agentId === owner.name && `${rec.id}.json` === file) {
+          records.push({ ...rec, fingerprint: createHash("sha256").update(bytes!).digest("hex").slice(0, 16) });
+        } else malformed++;
+      }
+    }
+  } catch {
+    return unreadable(checkedAt, "대기 기록 읽기 실패");
+  }
+  return { ok: true, source: "harness", checkedAt, value: { records, malformed } };
+}
+
+function parseRecord(bytes: Buffer) {
+  try {
+    const parsed = pendingSchema.safeParse(JSON.parse(bytes.toString("utf8")));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}

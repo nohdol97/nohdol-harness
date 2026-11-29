@@ -1,0 +1,282 @@
+import type { z } from "zod";
+import type { ApprovalsOutput, EpicOutput, OverviewOutput, epicInput } from "../shared/contracts";
+import { validateConfig, type Check, type Config } from "./config";
+import { epicLabel } from "./epic-label";
+import type { Executor, ReadCommand, Tools } from "./executor";
+import {
+  buildChain,
+  chainMembers,
+  deriveChainState,
+  filterEpics,
+  groupApprovals,
+  isAlive,
+  linkPrs,
+  parseChecklist,
+  parseComments,
+  present,
+  sameLogin,
+  sortCards,
+  withReasons,
+  type ChainNode,
+  type ChainState,
+  type GhIssue,
+  type InspectInfo,
+  type LsAgent,
+  type Marker,
+  type Read,
+  type Source,
+} from "./model";
+import { contextOutput, fromOutcome, ghIssue, ghOwner, ghPr, inspectInfo, lsAgents, parseJson, readPause, readPending } from "./sources";
+
+// Read RPC handlers (spec R4, R6–R9, R12). Each area is read on its own, so one failing source or
+// setting leaves only its area unknown (C17).
+
+export const GITHUB_CACHE_MS = 60_000;
+
+export interface ServiceDeps {
+  exec: Executor;
+  readSettings: () => Promise<unknown>;
+  /** Directory of this plugin; the R3 default harnessRoot is three levels above it. */
+  pluginDir: string;
+  now?: () => number;
+}
+
+type Failure = Extract<Read<never>, { ok: false }>;
+type Context = { tokens: number | null; reason: z.infer<typeof contextOutput>["reason"] };
+type Card = OverviewOutput["cards"][number];
+
+const needsSetting = (source: Source, checkedAt: number, check: Check<unknown>): Failure => ({
+  ok: false, source, checkedAt, reason: "설정 필요", detail: check.ok ? "" : check.detail,
+});
+
+export function createService({ exec, readSettings, pluginDir, now = Date.now }: ServiceDeps) {
+  // GitHub answers are reused for 60 s (R4); failures are not cached.
+  const ghCache = new Map<string, { checkedAt: number; stdout: string }>();
+
+  /** The reads of one RPC call; the agent list, each inspect and the pending records are read once per call. */
+  function reads(config: Config) {
+    const tools: Tools = {
+      paseoCli: config.paseoCli.ok ? config.paseoCli.value : "",
+      harnessRoot: config.harnessRoot.ok ? config.harnessRoot.value : "",
+    };
+    const memo = new Map<string, Promise<unknown>>();
+    const once = <T>(key: string, load: () => Promise<T>): Promise<T> => {
+      if (!memo.has(key)) memo.set(key, load());
+      return memo.get(key) as Promise<T>;
+    };
+
+    async function gh<T>(cmd: ReadCommand, schema: z.ZodType<T>): Promise<Read<T>> {
+      const key = JSON.stringify(cmd);
+      const hit = ghCache.get(key);
+      if (hit && now() - hit.checkedAt < GITHUB_CACHE_MS) return parseJson(hit.stdout, "github", hit.checkedAt, schema, "gh");
+      const checkedAt = now();
+      const outcome = await exec(cmd, tools);
+      if (outcome.ok) ghCache.set(key, { checkedAt, stdout: outcome.stdout });
+      return fromOutcome(outcome, "github", checkedAt, schema, "gh");
+    }
+
+    const paseo = <T>(cmd: ReadCommand, schema: z.ZodType<T>) =>
+      once(JSON.stringify(cmd), async (): Promise<Read<T>> => {
+        const checkedAt = now();
+        if (!config.paseoCli.ok) return needsSetting("paseo", checkedAt, config.paseoCli);
+        return fromOutcome(await exec(cmd, tools), "paseo", checkedAt, schema, "paseo");
+      });
+    const inspect = (agentId: string) => paseo<InspectInfo>({ kind: "paseo-inspect", agentId }, inspectInfo);
+
+    async function trusted(repo: string): Promise<Read<string[]>> {
+      const check = config.trustedLogins(repo);
+      if (!check.ok) return needsSetting("github", now(), check);
+      if (check.value.length) return { ok: true, source: "github", checkedAt: now(), value: check.value };
+      const owner = await gh({ kind: "gh-repo-owner", repo }, ghOwner);
+      return owner.ok ? { ...owner, value: [owner.value.owner.login] } : owner;
+    }
+
+    async function chain(repo: string, issue: number): Promise<Read<ChainNode[]>> {
+      const list = await paseo<LsAgent[]>({ kind: "paseo-ls" }, lsAgents);
+      if (!list.ok) return list;
+      const label = epicLabel(`${repo}#${issue}`);
+      const infos = new Map<string, InspectInfo>();
+      for (const member of chainMembers(list.value, label)) {
+        const info = await inspect(member.id);
+        if (!info.ok) return info;
+        infos.set(member.id, info.value);
+      }
+      return { ...list, value: buildChain(list.value, label, infos) };
+    }
+
+    function harness<T>(load: (root: string, checkedAt: number) => Promise<Read<T>>): Promise<Read<T>> {
+      const checkedAt = now();
+      return config.harnessRoot.ok ? load(config.harnessRoot.value, checkedAt) : Promise.resolve(needsSetting("harness", checkedAt, config.harnessRoot));
+    }
+    const pending = () => once("pending", () => harness(readPending));
+    const lastMarker = (nodes: ChainNode[]): Promise<Read<Marker | null>> => {
+      const last = nodes.at(-1);
+      return last ? harness((root, at) => readPause(root, last.agentId, at)) : Promise.resolve({ ok: true, source: "harness", checkedAt: now(), value: null });
+    };
+
+    async function context(agentId: string): Promise<Read<Context>> {
+      const checkedAt = now();
+      if (!config.harnessRoot.ok) return needsSetting("context", checkedAt, config.harnessRoot);
+      const outcome = await exec({ kind: "context", agentId }, tools);
+      // Exit 3 with a reason is the helper's normal 「no tokens」 answer (R12); any other failure is 확인 안 됨.
+      const noTokens = !outcome.ok && outcome.error === "failed" && outcome.exitCode === 3;
+      const read = fromOutcome(noTokens ? { ok: true, stdout: outcome.stdout } : outcome, "context", checkedAt, contextOutput, "python3");
+      if (!read.ok) return read;
+      const { agentId: id, tokens, reason } = read.value;
+      return id === agentId && (noTokens ? tokens === null && reason !== null : tokens !== null && reason === null)
+        ? { ...read, value: { tokens, reason } }
+        : { ok: false, source: "context", checkedAt, reason: "확인 안 됨", detail: "python3: 형식 다름" };
+    }
+
+    /** Chain state by the single rule, plus the last session's marker it read. */
+    async function state(issue: GhIssue, nodes: Read<ChainNode[]>) {
+      const last = nodes.ok ? nodes.value.at(-1) ?? null : null;
+      const records = last?.alive ? await pending() : null;
+      const marker = await lastMarker(nodes.ok ? nodes.value : []);
+      const derived = deriveChainState({
+        paseoKnown: nodes.ok,
+        issueClosed: issue.state !== "OPEN",
+        checklist: parseChecklist(issue.body),
+        last,
+        pendingCount: !records ? 0 : records.ok ? records.value.records.filter((r) => r.agentId === last!.agentId).length : undefined,
+        marker: marker.ok ? marker.value : undefined,
+      });
+      const read: Read<ChainState> = typeof derived === "string"
+        ? { ok: true, source: "paseo", checkedAt: now(), value: derived }
+        : ((!nodes.ok ? nodes : records && !records.ok ? records : marker) as Failure);
+      return { read, marker };
+    }
+
+    async function session(node: ChainNode | undefined, at: number) {
+      if (!node) return null;
+      const { agentId, provider, model, status, alive } = node;
+      return { agentId, provider, model, status, alive, context: present(await context(agentId), at) };
+    }
+
+    async function nodesWithContext(nodes: Read<ChainNode[]>, chainState: ChainState | null, at: number) {
+      if (!nodes.ok) return nodes;
+      const value = await Promise.all(withReasons(nodes.value, chainState).map(async (n) => ({ ...n, context: present(await context(n.agentId), at) })));
+      return { ...nodes, value: { nodes: value } };
+    }
+
+    return { gh, trusted, chain, state, pending, inspect, lastMarker, session, nodesWithContext };
+  }
+
+  const load = async () => {
+    const config = validateConfig(await readSettings(), pluginDir);
+    return { config, r: reads(config), at: now() };
+  };
+
+  async function overview(): Promise<OverviewOutput> {
+    const { config, r, at } = await load();
+    if (!config.repositories.ok) return { repos: present(needsSetting("github", at, config.repositories), at), cards: [] };
+    const entries: { state: ChainState | null; updatedAt: string; card: Card }[] = [];
+    const repos: OverviewOutput["repos"] & { state: "fresh" } = { state: "fresh", source: "github", checkedAt: new Date(at).toISOString(), value: [] };
+    for (const repo of config.repositories.value) {
+      const trusted = await r.trusted(repo);
+      const issues = trusted.ok ? await r.gh({ kind: "gh-issue-list", repo }, ghIssue.array()) : trusted;
+      if (!trusted.ok || !issues.ok) {
+        repos.value.push({ repo, read: present(issues as Failure, at) });
+        continue;
+      }
+      const kept = filterEpics(issues.value, trusted.value, at);
+      repos.value.push({ repo, read: present({ ...issues, value: kept.length }, at) });
+      const listed = present(issues, at) as { state: "fresh" | "stale"; checkedAt: string };
+      for (const issue of kept) {
+        const nodes = await r.chain(repo, issue.number);
+        const { read } = await r.state(issue, nodes);
+        const checklist = parseChecklist(issue.body);
+        const session = nodes.ok ? { ...nodes, value: await r.session(nodes.value.at(-1), at) } : nodes;
+        entries.push({
+          state: read.ok ? read.value : null,
+          updatedAt: issue.updatedAt,
+          card: {
+            repo,
+            number: issue.number,
+            title: issue.title,
+            url: issue.url,
+            issueState: issue.state,
+            closedAt: issue.closedAt,
+            updatedAt: issue.updatedAt,
+            done: checklist.done,
+            total: checklist.total,
+            latestNext: parseComments(issue.comments).latestNext,
+            freshness: { state: listed.state, source: "github", checkedAt: listed.checkedAt },
+            state: present(read, at),
+            session: present(session, at),
+          },
+        });
+      }
+    }
+    return { repos, cards: sortCards(entries).map((e) => e.card) };
+  }
+
+  async function epic({ repo, issue }: z.infer<typeof epicInput>): Promise<EpicOutput> {
+    const { config, r, at } = await load();
+    const nodes = await r.chain(repo, issue);
+    // Without a trusted epic issue, the GitHub areas and the state are unknown; the chain still shows.
+    const blank = async (failure: Failure): Promise<EpicOutput> => ({
+      repo, number: issue,
+      epic: present(failure, at), prs: present(failure, at), state: present(failure, at),
+      chain: present(await r.nodesWithContext(nodes, null, at), at),
+      pause: present(nodes.ok ? await r.lastMarker(nodes.value) : nodes, at),
+    });
+    if (!config.repositories.ok || !config.repositories.value.includes(repo)) {
+      return blank(needsSetting("github", at, { ok: false, detail: "repositories에 없는 저장소" }));
+    }
+    const trusted = await r.trusted(repo);
+    if (!trusted.ok) return blank(trusted);
+    const read = await r.gh({ kind: "gh-issue-view", repo, issue }, ghIssue);
+    if (!read.ok) return blank(read);
+    if (!trusted.value.some((login) => sameLogin(login, read.value.author.login))) {
+      return blank({ ok: false, source: "github", checkedAt: read.checkedAt, reason: "신뢰 안 됨", detail: "trustedLogins 밖의 작성자" });
+    }
+    const value = read.value;
+    const checklist = parseChecklist(value.body);
+    const digest = parseComments(value.comments);
+    const prs = await r.gh({ kind: "gh-pr-list", repo }, ghPr.array());
+    const taskIds = checklist.tasks.flatMap((t) => (t.id ? [t.id] : []));
+    const { read: chainState, marker } = await r.state(value, nodes);
+    return {
+      repo,
+      number: issue,
+      epic: present({
+        ...read,
+        value: {
+          title: value.title, url: value.url, issueState: value.state, closedAt: value.closedAt,
+          done: checklist.done, total: checklist.total, tasks: checklist.tasks, taskOutOfFormat: checklist.outOfFormat,
+          logs: digest.logs, untrusted: digest.untrusted, outOfFormat: digest.outOfFormat, latestNext: digest.latestNext,
+        },
+      }, at),
+      prs: present(prs.ok ? { ...prs, value: { links: linkPrs(repo, issue, taskIds, prs.value, trusted.value) } } : prs, at),
+      chain: present(await r.nodesWithContext(nodes, chainState.ok ? chainState.value : null, at), at),
+      state: present(chainState, at),
+      pause: present(nodes.ok ? marker : nodes, at),
+    };
+  }
+
+  async function approvals(): Promise<ApprovalsOutput> {
+    const { r, at } = await load();
+    const read = await r.pending();
+    if (!read.ok) return { inbox: present(read, at) };
+    const owners = new Map<string, Read<{ ended: boolean }>>();
+    for (const agentId of new Set(read.value.records.map((rec) => rec.agentId))) {
+      const info = await r.inspect(agentId);
+      owners.set(agentId, info.ok ? { ...info, value: { ended: !isAlive(info.value.Status, info.value.Archived) } } : info);
+    }
+    const shown = read.value.records.map(({ version, id, ...rec }) => ({ ...rec, recordId: id, owner: present(owners.get(rec.agentId)!, at) }));
+    const { confirm, question } = groupApprovals(shown);
+    return {
+      inbox: present({
+        ...read,
+        value: {
+          confirm: confirm.flatMap((x) => (x.kind === "confirm" ? [x] : [])),
+          question: question.flatMap((x) => (x.kind === "question" ? [x] : [])),
+          malformed: read.value.malformed,
+        },
+      }, at),
+    };
+  }
+
+  return { overview, epic, approvals };
+}

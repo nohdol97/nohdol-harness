@@ -1,0 +1,380 @@
+// Pure state model (spec R6–R9, R22): GitHub text, Paseo agents and harness records in, screen values out.
+
+export const STALE_AFTER_MS = 10 * 60_000;
+export const RECENT_CLOSED_MS = 7 * 24 * 60 * 60_000;
+export const TRUSTED_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+
+export type Source = "github" | "paseo" | "harness" | "context";
+export type UnknownReason = "설정 필요" | "확인 안 됨" | "미지원 OS" | "신뢰 안 됨";
+/** One read of one source. A failure carries no value, so nothing stale can stand in for it (R4). */
+export type Read<T> =
+  | { ok: true; value: T; checkedAt: number; source: Source }
+  | { ok: false; reason: UnknownReason; detail: string; checkedAt: number; source: Source };
+
+export type Sourced<T> =
+  | { state: "fresh" | "stale"; source: Source; checkedAt: string; value: T }
+  | { state: "unknown"; source: Source; checkedAt: string; reason: UnknownReason; detail: string };
+
+export function present<T>(read: Read<T>, now: number): Sourced<T> {
+  const checkedAt = new Date(read.checkedAt).toISOString();
+  if (!read.ok) return { state: "unknown", source: read.source, checkedAt, reason: read.reason, detail: read.detail };
+  return { state: now - read.checkedAt > STALE_AFTER_MS ? "stale" : "fresh", source: read.source, checkedAt, value: read.value };
+}
+
+// R22: `<private>` spans (tag spelling variants included) become a line count; an unclosed tag hides to the end.
+const PRIVATE_SPAN = /<\s*private\s*>([\s\S]*?)(?:<\s*\/\s*private\s*>|$)/gi;
+
+export function redactPrivate(text: string): string {
+  return text.replace(PRIVATE_SPAN, (_, inner: string) => {
+    const body = inner.replace(/^\r?\n/, "").replace(/\r?\n$/, "");
+    return `「비공개 ${body ? body.split(/\r?\n/).length : 0}줄 숨김」`;
+  });
+}
+
+// ---- GitHub issue body: `## 태스크` checklist (R7) ----
+
+export interface TaskItem {
+  ordinal: number;
+  id: string | null;
+  title: string;
+  done: boolean;
+}
+
+export interface Checklist {
+  tasks: TaskItem[];
+  outOfFormat: string[];
+  done: number;
+  total: number;
+}
+
+const CHECK_LINE = /^\s*[-*] \[([ xX])\]\s+(.*)$/;
+// A task ID like T4 or C5, optionally bold; T8a-style suffixes appear in real epics (#43).
+const TASK_ID = /^(\*\*)?([A-Z]+[0-9]+[a-z]?)\1(?=$|[\s:.,)—–-])\s*/;
+
+export function parseChecklist(body: string): Checklist {
+  const tasks: TaskItem[] = [];
+  const outOfFormat: string[] = [];
+  let inSection = false;
+  for (const line of body.split(/\r?\n/)) {
+    if (/^##\s/.test(line)) {
+      inSection = /^##\s+태스크\s*$/.test(line);
+      continue;
+    }
+    if (!inSection || !line.trim()) continue;
+    const m = CHECK_LINE.exec(line);
+    if (!m) {
+      outOfFormat.push(line.trim());
+      continue;
+    }
+    const id = TASK_ID.exec(m[2]);
+    tasks.push({ ordinal: tasks.length + 1, id: id ? id[2] : null, title: id ? m[2].slice(id[0].length) : m[2], done: m[1] !== " " });
+  }
+  return { tasks, outOfFormat, done: tasks.filter((t) => t.done).length, total: tasks.length };
+}
+
+// ---- Comments: progress logs (R7, D19) ----
+
+export interface GhComment {
+  author: { login: string };
+  authorAssociation: string;
+  body: string;
+  createdAt: string;
+}
+
+export interface ProgressLog {
+  date: string;
+  createdAt: string;
+  author: string;
+  done: string | null;
+  next: string | null;
+  blocked: string | null;
+  extra: string | null;
+}
+
+export interface RawComment {
+  author: string;
+  createdAt: string;
+  text: string;
+}
+
+export interface CommentDigest {
+  logs: ProgressLog[];
+  untrusted: RawComment[];
+  outOfFormat: RawComment[];
+  latestNext: string | null;
+}
+
+const LOG_HEADING = /^###\s+진행 로그 \((\d{4}-\d{2}-\d{2})\)/;
+const FIELD = /^(?:[-*]\s+)?(?:\*\*)?(완료|다음|막힘)(?:\*\*)?\s*[:：](?:\*\*)?\s*(.*)$/;
+const FIELD_KEYS = { 완료: "done", 다음: "next", 막힘: "blocked" } as const;
+
+function parseLog(c: GhComment, date: string, lines: string[]): ProgressLog {
+  const log: ProgressLog = { date, createdAt: c.createdAt, author: c.author.login, done: null, next: null, blocked: null, extra: null };
+  let current: "done" | "next" | "blocked" | "extra" | null = null;
+  const append = (key: NonNullable<typeof current>, text: string) => {
+    log[key] = log[key] === null ? text : `${log[key]}\n${text}`;
+  };
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    const field = FIELD.exec(line);
+    if (field) {
+      current = FIELD_KEYS[field[1] as keyof typeof FIELD_KEYS];
+      append(current, field[2].trim());
+    } else if (/^[-*]\s/.test(line) || current === null) {
+      current = "extra";
+      append(current, line);
+    } else {
+      append(current, current === "extra" ? line : line.trim());
+    }
+  }
+  return log;
+}
+
+const newestFirst = <T extends { createdAt: string }>(items: T[]) =>
+  items.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+
+/** Comment bodies must already be redacted, so a private span cannot be split across fields. */
+export function parseComments(comments: GhComment[]): CommentDigest {
+  const logs: ProgressLog[] = [];
+  const untrusted: RawComment[] = [];
+  const outOfFormat: RawComment[] = [];
+  for (const c of comments) {
+    const lines = c.body.split(/\r?\n/);
+    const first = lines.findIndex((l) => l.trim());
+    const heading = first >= 0 ? LOG_HEADING.exec(lines[first].trim()) : null;
+    const raw = { author: c.author.login, createdAt: c.createdAt, text: c.body };
+    if (!heading) outOfFormat.push(raw);
+    else if (!TRUSTED_ASSOCIATIONS.has(c.authorAssociation)) untrusted.push(raw);
+    else logs.push(parseLog(c, heading[1], lines.slice(first + 1)));
+  }
+  newestFirst(logs);
+  return {
+    logs,
+    untrusted: newestFirst(untrusted),
+    outOfFormat: newestFirst(outOfFormat),
+    latestNext: logs.find((l) => l.next !== null)?.next ?? null,
+  };
+}
+
+// ---- Issues and PRs ----
+
+export interface GhIssue {
+  number: number;
+  title: string;
+  state: string;
+  closedAt: string | null;
+  updatedAt: string;
+  url: string;
+  body: string;
+  comments: GhComment[];
+  author: { login: string };
+}
+
+export interface GhPr {
+  number: number;
+  title: string;
+  state: string;
+  url: string;
+  body: string;
+  author: { login: string };
+  closingIssuesReferences: { number: number; repository: { name: string; owner: { login: string } } }[];
+}
+
+export interface PrLink {
+  number: number;
+  title: string;
+  url: string;
+  state: string;
+  taskIds: string[];
+}
+
+export const sameLogin = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+const trustedLogin = (login: string, trusted: string[]) => trusted.some((t) => sameLogin(t, login));
+
+export function filterEpics(issues: GhIssue[], trusted: string[], now: number): GhIssue[] {
+  return issues.filter(
+    (i) =>
+      trustedLogin(i.author.login, trusted) &&
+      (i.state === "OPEN" || (i.closedAt !== null && now - Date.parse(i.closedAt) <= RECENT_CLOSED_MS)),
+  );
+}
+
+const CLOSING = /\b(?:closes|fixes|resolves)\s+(?:([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+))?#(\d+)\b/gi;
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** PRs of trusted authors that close this issue or name one of its task IDs in the title (R7). */
+export function linkPrs(repo: string, issue: number, taskIds: string[], prs: GhPr[], trusted: string[]): PrLink[] {
+  const links: PrLink[] = [];
+  for (const pr of prs) {
+    if (!trustedLogin(pr.author.login, trusted)) continue;
+    const viaRef = pr.closingIssuesReferences.some(
+      (r) => r.number === issue && sameLogin(`${r.repository.owner.login}/${r.repository.name}`, repo),
+    );
+    const viaBody = [...pr.body.matchAll(CLOSING)].some((m) => Number(m[2]) === issue && (!m[1] || sameLogin(m[1], repo)));
+    const ids = taskIds.filter((id) => new RegExp(`(?<![A-Za-z0-9])${escape(id)}(?![A-Za-z0-9])`).test(pr.title));
+    if (viaRef || viaBody || ids.length) links.push({ number: pr.number, title: pr.title, url: pr.url, state: pr.state, taskIds: ids });
+  }
+  return links;
+}
+
+// ---- Paseo agents and the chain (R8, R13) ----
+
+export interface LsAgent {
+  id: string;
+  name: string;
+  status: string;
+  labels: Record<string, string>;
+}
+
+export interface InspectInfo {
+  Id: string;
+  Name: string;
+  Provider: string;
+  Model: string | null;
+  Status: string;
+  Archived: boolean;
+  CreatedAt: string;
+  UpdatedAt: string;
+}
+
+export type EndReason = "완료" | "후속 세션으로 교대" | "현재 태스크 뒤 멈춤" | "사용자 중지" | "원인 확인 안 됨";
+
+export interface ChainNode {
+  agentId: string;
+  name: string;
+  provider: string;
+  model: string | null;
+  status: string;
+  alive: boolean;
+  createdAt: string;
+  endedAt: string | null;
+  predecessorId: string | null;
+  successorId: string | null;
+  reason: EndReason | null;
+}
+
+/** R8: only end evidence ends a session; `idle`, `running` and anything else are alive. */
+export const isAlive = (status: string, archived: boolean) => status !== "closed" && !archived;
+
+export function chainMembers(agents: LsAgent[], label: string): LsAgent[] {
+  return agents.filter((a) => a.labels["relay-epic"] === label);
+}
+
+/** Agents sharing the epic's `relay-epic` label, linked by `handoff-from`, ordered by inspect `CreatedAt`. */
+export function buildChain(agents: LsAgent[], label: string, inspects: Map<string, InspectInfo>): ChainNode[] {
+  const members = chainMembers(agents, label);
+  const ids = new Set(members.map((m) => m.id));
+  const nodes = members.map((m): ChainNode => {
+    const info = inspects.get(m.id);
+    if (!info) throw new Error(`no inspect for ${m.id}`);
+    const alive = isAlive(info.Status, info.Archived);
+    const from = m.labels["handoff-from"];
+    return {
+      agentId: m.id,
+      name: info.Name,
+      provider: info.Provider,
+      model: info.Model,
+      status: info.Status,
+      alive,
+      createdAt: info.CreatedAt,
+      endedAt: alive ? null : info.UpdatedAt,
+      predecessorId: from && ids.has(from) ? from : null,
+      successorId: null,
+      reason: null,
+    };
+  });
+  nodes.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.agentId.localeCompare(b.agentId));
+  for (const node of nodes) {
+    const next = nodes.find((n) => n.predecessorId === node.agentId);
+    if (next) {
+      node.successorId = next.agentId;
+      node.reason = "후속 세션으로 교대";
+    }
+  }
+  return nodes;
+}
+
+export type ChainState =
+  | "완료"
+  | "세션 없음"
+  | "응답 대기"
+  | "종료 · 사용자 중지"
+  | "종료 · 현재 태스크 뒤 멈춤"
+  | "멈춤 예약됨"
+  | "종료 · 원인 확인 안 됨"
+  | "진행 중";
+
+export interface Marker {
+  reason: "after-task" | "stop";
+  requestedAt: string | null;
+  honored: boolean;
+}
+
+export interface ChainInput {
+  paseoKnown: boolean;
+  issueClosed: boolean;
+  checklist: { done: number; total: number };
+  last: { alive: boolean } | null;
+  /** undefined: the pending records could not be read. */
+  pendingCount: number | undefined;
+  /** null: no marker; undefined: the marker could not be read. */
+  marker: Pick<Marker, "reason" | "honored"> | null | undefined;
+}
+
+/** The single chain-state rule (spec 「체인 상태 도출」 1–8, first match). An unreadable input yields unknown. */
+export function deriveChainState(i: ChainInput): ChainState | { unknown: "paseo" | "harness" } {
+  if (!i.paseoKnown) return { unknown: "paseo" };
+  if (i.issueClosed || (i.checklist.total > 0 && i.checklist.done === i.checklist.total)) return "완료";
+  if (!i.last) return "세션 없음";
+  if (i.last.alive) {
+    if (i.pendingCount === undefined) return { unknown: "harness" };
+    if (i.pendingCount > 0) return "응답 대기";
+  }
+  if (i.marker === undefined) return { unknown: "harness" };
+  if (i.marker?.reason === "stop") return "종료 · 사용자 중지";
+  if (i.marker?.reason === "after-task" && i.marker.honored) return "종료 · 현재 태스크 뒤 멈춤";
+  if (i.marker?.reason === "after-task" && i.last.alive) return "멈춤 예약됨";
+  if (!i.last.alive) return "종료 · 원인 확인 안 됨";
+  return "진행 중";
+}
+
+const STATE_REASON: Partial<Record<ChainState, EndReason>> = {
+  완료: "완료",
+  "종료 · 사용자 중지": "사용자 중지",
+  "종료 · 현재 태스크 뒤 멈춤": "현재 태스크 뒤 멈춤",
+  "종료 · 원인 확인 안 됨": "원인 확인 안 됨",
+};
+
+/** End reasons: a node with a successor rotated; the last node takes the chain's; other ended nodes are unexplained. */
+export function withReasons(nodes: ChainNode[], state: ChainState | null): ChainNode[] {
+  return nodes.map((n, i) => {
+    if (n.reason) return n;
+    if (i === nodes.length - 1) return { ...n, reason: (state && STATE_REASON[state]) ?? (n.alive || !state ? null : "원인 확인 안 됨") };
+    return { ...n, reason: n.alive ? null : "원인 확인 안 됨" };
+  });
+}
+
+// ---- Ordering (R6, R9) ----
+
+const GROUP: Record<ChainState, number> = {
+  "응답 대기": 0,
+  "진행 중": 1,
+  "멈춤 예약됨": 1,
+  "종료 · 사용자 중지": 2,
+  "종료 · 현재 태스크 뒤 멈춤": 2,
+  "종료 · 원인 확인 안 됨": 2,
+  "세션 없음": 2,
+  완료: 3,
+};
+
+/** 내 응답 필요 → 진행 중 → 멈춤 → 완료; an unknown state sorts with 멈춤; newest update first inside a group. */
+export function sortCards<T extends { state: ChainState | null; updatedAt: string }>(cards: T[]): T[] {
+  const group = (c: T) => (c.state === null ? 2 : GROUP[c.state]);
+  return [...cards].sort((a, b) => group(a) - group(b) || Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+}
+
+export function groupApprovals<T extends { kind: "confirm" | "question"; createdAt: string }>(records: T[]) {
+  const oldestFirst = (kind: T["kind"]) =>
+    records.filter((r) => r.kind === kind).sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+  return { confirm: oldestFirst("confirm"), question: oldestFirst("question") };
+}

@@ -1,0 +1,35 @@
+{
+  "_source": {
+    "command": "gh pr list -R cli/cli --state merged --limit 15 --json number,title,state,author,body,url,closingIssuesReferences",
+    "measuredAt": "2026-11-29",
+    "note": "gh 2.86.0, public repository chosen because it has closingIssuesReferences; first such item, body cut to 200 chars, author abridged"
+  },
+  "data": [
+    {
+      "author": {
+        "is_bot": false,
+        "login": "BagToad"
+      },
+      "body": "`gh skill install` could not target the WordPress Studio coding agent. This adds `wp-studio` as a supported agent with WordPress Studio’s global skill directory.\n\n### Description\n\n- Register `wp-studi",
+      "closingIssuesReferences": [
+        {
+          "id": "I_kwDODKw3uc8AAAABi09yxw",
+          "number": 15174,
+          "repository": {
+            "id": "MDEwOlJlcG9zaXRvcnkyMTI2MTMwNDk=",
+            "name": "cli",
+            "owner": {
+              "id": "MDEyOk9yZ2FuaXphdGlvbjU5NzA0NzEx",
+              "login": "cli"
+            }
+          },
+          "url": "https://github.com/cli/cli/issues/15174"
+        }
+      ],
+      "number": 15175,
+      "state": "MERGED",
+      "title": "Add WordPress Studio support to `gh skill`",
+      "url": "https://github.com/cli/cli/pull/15175"
+    }
+  ]
+}
