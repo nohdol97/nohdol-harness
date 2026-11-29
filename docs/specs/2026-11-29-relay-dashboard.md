@@ -1,7 +1,7 @@
 # 스펙: 이어달리기 관제 대시보드 (Paseo 연계)
 
-- 날짜: 2026-11-29 / 상태: 구현됨
-- 관련: 에픽 [#43](https://github.com/nohdol97/nohdol-harness/issues/43) (이 스펙이 T1), 선행 [2026-10-15-paseo-paperclip-panel](2026-10-15-paseo-paperclip-panel.md)·[2026-10-15-paseo-paperclip-actions](2026-10-15-paseo-paperclip-actions.md)(폐기, 보안 자세만 재사용), [ADR 064](../adr/064-session-merge-and-continuous-run.md)(이어 달리기), [ADR 066](../adr/066-retire-paperclip-integration.md)(패널 폐기)
+- 날짜: 2026-11-29 / 상태: 구현됨 — 화면 충실도 개정 중(#45)
+- 관련: 에픽 [#43](https://github.com/nohdol97/nohdol-harness/issues/43) (이 스펙이 T1), 개정 [#45](https://github.com/nohdol97/nohdol-harness/issues/45)(화면 충실도 — 이 개정이 T1), 선행 [2026-10-15-paseo-paperclip-panel](2026-10-15-paseo-paperclip-panel.md)·[2026-10-15-paseo-paperclip-actions](2026-10-15-paseo-paperclip-actions.md)(폐기, 보안 자세만 재사용), [ADR 064](../adr/064-session-merge-and-continuous-run.md)(이어 달리기), [ADR 066](../adr/066-retire-paperclip-integration.md)(패널 폐기)
 
 ## 배경
 
@@ -15,7 +15,7 @@ Claude Design 목업(홈·에픽 상세 4상태·승인 대기함·체인 시각
 
 ## 목표
 
-- G1: 사용자가 Paseo 앱 화면 하나에서 설정된 저장소의 에픽 진행 상황(태스크 체크리스트, PR, 진행 로그, 세션 체인, 컨텍스트 사용량)을 본다. 모든 값 옆에 원본을 마지막으로 읽은 시각이 붙는다.
+- G1: 사용자가 Paseo 앱 화면 하나에서 설정된 저장소의 에픽 진행 상황(태스크 체크리스트, PR, 진행 로그, 세션 체인, 컨텍스트 사용량)을 본다. 모든 값은 원본과 마지막으로 읽은 시각을 갖는다. 화면은 카드·구역마다 신선도 표시 하나로 보여 준다 — 신선하면 점만 찍고, 오래됐거나 읽지 못했을 때만 출처와 경과 시각을 글자로 붙인다. 값별 시각은 그 표시의 접근성 이름에 둔다(D52).
 - G2: 사용자가 같은 화면에서 재개·메시지·즉시 중지·「현재 태스크 뒤 멈춤」 예약·Paseo 탭 열기·확인 요청 1건 승인/거절·질문 답변을 한다. 각 동작은 고정된 명령으로만 실행된다.
 - G3: 에이전트가 사용자 확인·질문으로 멈추면 그 사실이 기계가 읽는 기록으로 남아 승인 대기함에 모인다. 답을 받으면 기록이 지워진다.
 - G4: 「현재 태스크 뒤 멈춤」 신호가 생기면 그 세션은 다음 태스크를 잡지 않고, `session-handoff.py spawn`은 후속 세션을 띄우지 않는다. 신호를 읽지 못해도 멈춘다.
@@ -45,13 +45,13 @@ Claude Design 목업(홈·에픽 상세 4상태·승인 대기함·체인 시각
 
 **원본과 신선도**
 
-- R4: 표시하는 모든 값은 원본(GitHub·Paseo·하네스 기록 파일)과 그 값을 읽은 시각(`checkedAt`)을 함께 갖는다. 10분이 지난 값은 흐리게 표시하고, 읽지 못한 값은 마지막 값을 보여 주지 않고 「확인 안 됨」으로 표시한다. 화면이 보이는 동안 30초마다 다시 읽고, 화면이 안 보이면 다시 읽지 않으며, 수동 새로고침을 제공한다. GitHub 응답은 서버에서 60초 동안 재사용한다.
+- R4: 표시하는 모든 값은 원본(GitHub·Paseo·하네스 기록 파일)과 그 값을 읽은 시각(`checkedAt`)을 함께 갖는다. 10분이 지난 값은 흐리게 표시하고, 읽지 못한 값은 마지막 값을 보여 주지 않고 「확인 안 됨」으로 표시한다. 화면이 보이는 동안 30초마다 다시 읽고, 화면이 안 보이면 다시 읽지 않으며, 수동 새로고침을 제공한다. GitHub 응답은 서버에서 60초 동안 재사용한다. 화면에서 신선도를 보이는 모양은 R29 B1이 정한다(값마다 붙는 시각 캡션은 두지 않는다).
 - R5: 플러그인은 권위 있는 상태를 저장하지 않는다. 서버가 디스크에 쓰는 것은 두 가지뿐이다 — R10의 멈춤 표지 쓰기·지우기, 주인 세션이 끝난 대기 기록 1건 지우기(R9). 임시 파일은 만들지 않는다. 중복 전송 방지 장부(R21)는 메모리에만 둔다.
 
 **화면**
 
 - R6: 전체 현황은 `repositories`의 `epic` 라벨 이슈 중 작성자 `author.login`이 그 저장소의 `trustedLogins`에 들고 열려 있거나 7일 안에 닫힌 것을 보여 준다. 정렬은 내 응답 필요 → 진행 중 → 멈춤 → 완료다. 카드는 태스크 완료 수/전체, 체인 상태, 현재 세션(제공자·컨텍스트), 최신 진행 로그의 「다음」, 신선도를 보여 준다.
-- R7: 에픽 상세는 ① 이슈 본문 `## 태스크` 체크리스트 ② 태스크별 PR ③ 진행 로그 ④ 세션 체인(안 A) ⑤ 살아 있는 세션의 컨텍스트 게이지(100k 교대선)와 끝난 세션의 마지막 측정값 ⑥ 제어 버튼을 보여 준다.
+- R7: 에픽 상세는 ① 이슈 본문 `## 태스크` 체크리스트 ② 태스크별 PR ③ 진행 로그 ④ 세션 체인(안 A — 모양은 R34) ⑤ 살아 있는 세션의 컨텍스트 게이지(100k 교대선 — 모양은 R31)와 끝난 세션의 마지막 측정값 ⑥ 제어 버튼을 보여 준다.
   - 체크리스트 줄은 `- [ ]`/`- [x]` 뒤 텍스트다. 앞머리가 태스크 ID 형태(`T4`, `C5`처럼 영문 대문자 + 숫자, 뒤에 소문자 한 글자 허용 — `T8a`, `**` 강조 허용)면 ID로 쓰고, 아니면 ID 없이 순번으로 표시한다. ID가 없어도 「형식 밖」이 아니다.
   - PR은 `closingIssuesReferences`에 그 이슈가 있거나 본문에 같은 저장소의 `Closes|Fixes|Resolves #<n>`이 있거나 제목에 그 에픽의 태스크 ID가 있는 PR이다. 연결된 PR이 없으면(루트 하네스처럼 `main`에 직접 커밋하는 저장소 포함) 「연결된 PR 없음」으로 표시하고 오류로 보지 않는다. 단 `gh pr list` 결과가 조회 상한(100건)만큼 차면 오래된 PR이 잘렸을 수 있으므로, 연결된 PR이 없는 태스크는 「확인 안 됨 — 목록 잘림」으로 표시한다.
   - 진행 로그는 `### 진행 로그 (YYYY-MM-DD)`로 시작하고 작성자 `authorAssociation`이 `OWNER`·`MEMBER`·`COLLABORATOR`(신뢰 작성자)인 코멘트다. 신뢰 작성자가 아닌 코멘트는 형식이 맞아도 진행 로그로 세지 않고 「신뢰 안 됨」으로 원문 텍스트만 보여 준다. PR은 `author.login`이 `trustedLogins`에 든 것만 연결한다(이슈·PR의 `--json`에는 `authorAssociation`이 없고 코멘트에만 있다 — gh 2.86 실측).
@@ -102,7 +102,7 @@ Claude Design 목업(홈·에픽 상세 4상태·승인 대기함·체인 시각
 
 **목업 반영과 운영**
 
-- R23: 목업을 반영하되 세 가지를 고친다. ① 메시지 패널은 R15 선택으로 바꾼다. ② #30 목 데이터를 하나의 이야기로 맞춘다 — 태스크 T1~T6 6개 모두 나열, S2 종료 사유·카드·진행 로그가 모두 `현재 태스크 뒤 멈춤`, 최신 진행 로그의 「다음」은 첫 미완료 태스크 T4. ③ 재개 모달의 제공자 선택은 유지하고 「수동 재개에서만 바꿀 수 있음, 자동 교대는 이전 세션 설정을 복사함」을 적는다. 목업과 다른 점(D11·D12·D13·D14·R17 문구)은 결정 사항에 남긴다.
+- R23: 목업을 반영하되 세 가지를 고친다. ① 메시지 패널은 R15 선택으로 바꾼다. ② #30 목 데이터를 하나의 이야기로 맞춘다 — 태스크 T1~T6 6개 모두 나열, S2 종료 사유·카드·진행 로그가 모두 `현재 태스크 뒤 멈춤`, 최신 진행 로그의 「다음」은 첫 미완료 태스크 T4. ③ 재개 모달의 제공자 선택은 유지하고 「수동 재개에서만 바꿀 수 있음, 자동 교대는 이전 세션 설정을 복사함」을 적는다. 목업과 다른 점은 「화면 충실도」 대조표(R28)가 빠짐없이 기록한다. 첫 판은 「D11·D12·D13·D14·R17 문구」만 다른 점으로 적었지만, #45 대조에서 목업 요소 93개 중 약 53%가 기록 없이 빠지거나 바뀌어 있었다.
 - R24: `_workspace/relay/`를 루트 `AGENTS.md` §4의 세션 간 보존 예외 목록(한글 뷰 포함)에 넣는다.
 - R25: 전역 플러그인 스위치(`pluginsEnabled`) 켜기와 로컬 디렉터리 플러그인 설치는 사용자 결정 D0에 따라 묻지 않고 하며, 한 일을 완료 보고에 적는다. 처음 하는 곳은 T8이고, 이후 설치처는 T9의 `harness-install` 단계가 한다. 실환경 변경 동작 검증은 시험용으로 띄운 에이전트 1개에만 하고, 그 에이전트를 보관(`archive`)하지 않는다.
 - R26: 운영 문서는 층을 나눈다. 설정 키·기록 스키마·종료 코드·설치 절차 같은 참조 상세는 `.agents/integrations/relay-dashboard/README.md`에, 루트 `README.md`에는 한 줄 소개와 링크만 둔다. 새 통합 디렉터리와 `_workspace/relay/` 예외는 ADR로 남기고 `docs/harness-changelog.md`와 이 MOC 상태를 같은 커밋에서 고친다.
@@ -116,6 +116,29 @@ Claude Design 목업(홈·에픽 상세 4상태·승인 대기함·체인 시각
   4. 플러그인이 없으면 로컬 디렉터리에서 설치한다. 이미 있으면 설치 출처(`installation.identity`)를 이 디렉터리와 비교해, 같으면 건너뛰고 다르면 바꾸지 않은 채 6단계에서 실패로 보고한다(D46 — `plugin ls`에 버전 필드가 없고, 같은 id 재설치는 거부되며, `plugin remove`는 플러그인 설정까지 지운다). 다른 플러그인과 그 설정은 건드리지 않는다.
   5. R3 설정 쓰기: 설정을 쓰지 않는다. 공식 쓰기 경로는 SDK의 `settings.<id>.write` RPC뿐이고 CLI 명령이 없어 데몬 클라이언트가 필요하므로 채택하지 않으며(U12 T8a 관측, D48), 문서화되지 않은 데몬 파일도 고치지 않는다. 대신 화면에 입력할 값(`harnessRoot`·`repositories`·`paseoCli` 절대 경로 — 플러그인 서버의 `PATH`에는 `paseo`가 없다, U3)을 출력해 보고하며(D48), 그동안 화면은 「설정 필요」로 동작한다(`harnessRoot` 기본값은 없다, R3·D45).
   6. 호환성 판정: `paseo plugin ls --json`으로 이 플러그인이 이 디렉터리에서 설치돼 켜져 있고 실행 중이며 적재 오류가 없음을 확인한다(D47). 이것이 버전 호환성의 실제 관문이다(D22). 확인하지 못하면 0이 아닌 코드로 끝나고 오류 내용과 함께 사용자에게 보이게 보고한다(조용히 건너뛰지 않는다).
+
+**화면 충실도 (#45)**
+
+- R28 (단일 원본): 화면 모양은 「화면 충실도」 절이 정한다. Claude Design 목업(`_workspace/relay-dashboard/design/*.dc.html`, 미추적) 요소마다 대조표 한 행이 결정(아이콘화·유지·삭제·기록된 변경) 하나와 이유를 갖는다. 표에 없는 차이는 두지 않는다. 구현이 표와 달라야 하면 표를 먼저 고친다. 근거는 사용자 지시(2026-11-29)다 — 「목업을 잘 반영할 것. 글자를 줄이고 핵심만, 아이콘으로 바로 확인할 수 있는 것은 아이콘으로.」
+- R29 (글자 예산): 모든 화면은 「화면 충실도」 절의 글자 예산 B1~B7을 지킨다.
+- R30 (아이콘과 색): 상태는 색·아이콘·문구 세 가지로 보인다. 아이콘은 Paseo `Icon`(`@getpaseo/plugin/client/ui`)에 Lucide 이름을 넘겨 그린다. 이름은 `client/logic/icons.ts` 표에서만 가져온다. 색은 호스트 테마 토큰(`PluginHostProps.theme.colors`)을 「상태 색 토큰」 표의 tone으로만 쓰고, 색 글자값(16진·`rgb()`)은 쓰지 않는다. 아이콘이 그려지지 않아도 뜻은 남아야 한다(B5).
+- R31 (컨텍스트 게이지 — R7 ⑤의 모양): 게이지 막대의 눈금은 0~120k다. 채움은 토큰/120k(최대 100%)이고, 80k에 가는 경고선, 100k에 굵은 교대선(목업의 83.33% 위치)을 둔다. 80k 이상이면 경고 색, 응답 대기 세션은 회색(토큰을 더 쓰지 않음)이다. 상태 라벨은 80k 미만 「여유 <100−n>k」, 80k 이상 100k 미만 「교대 임박」, 100k 이상 「교대 중」, 응답 대기 「대기」다. 토큰을 모르면 막대 없이 사유(「확인 안 됨 — …」)만 보인다 — 카드의 작은 게이지는 「확인 안 됨」만 보이고 사유 전문은 접근성 이름에 둔다. 카드에는 작은 막대(100k 선만)와 「Nk」를 둔다. 에픽 상세에는 게이지 판(큰 숫자, 두 눈금과 눈금 숫자, 상태 라벨)을 두고, 끝난 세션은 「마지막 측정값」 작은 막대로 보인다(D14).
+- R32 (홈): 전체 현황은 세 구역으로 나눈다 — 「내 응답 필요」(응답 대기), 「진행 · 멈춤」(진행 중·멈춤 예약됨·종료 · *·세션 없음·확인 안 됨), 「최근 완료」(완료). 구역 머리에는 개수 알약을 두고, 빈 구역은 그리지 않으며, 구역 안 순서는 서버 순서(R6)다. 넓은 화면은 카드 격자(최소 폭 360, 줄바꿈), `layout.compact`는 1열이다.
+  - 카드는 저장소 칩, 상태 배지, 제목, 마디형 진행 막대와 「d/t」, 제공자 · 모델, 작은 게이지, 「다음」, 마지막 활동, 신선도 표시 하나를 갖는다.
+  - 응답 대기 카드는 같은 에픽을 가리키는 대기 기록(승인 대기함 응답, 가장 오래 기다린 1건)으로 막힘 알림(종류 · 경과 + `what`)과 경고색 테두리를 갖는다(D55).
+  - 상태별 행동 단추: 확인 대기는 「승인 검토」, 질문은 「답하기」(둘 다 승인 대기함 탭을 연다), 끝난 체인은 「재개…」(에픽 상세를 연다). 그 밖에는 카드 전체가 에픽 상세를 연다.
+- R33 (에픽 상세): 머리에는 제목·상태 배지·진행 막대·「GitHub」 열기 단추를 두고, 이슈가 닫혔을 때만 「닫힘」 칩을 붙인다.
+  - 재개 지점의 라벨과 테두리 색은 진행 중·응답 대기·끝남·완료 네 가지다. 응답 대기면 막힘 알림과 「승인 검토」를, 완료면 아이콘 수치 4개(태스크·머지 PR·세션·기간)를 둔다. 최신 진행 로그에 「막힘」이 있으면 경고 한 줄로 보인다.
+  - 게이지 판(R31), 세션 체인(R34), 태스크(완료·현재·막힘·대기 상태 아이콘과 PR 칩), 진행 로그(최신 3건과 「더 보기 N」)를 둔다.
+  - 현재 태스크는 체인이 살아 있을 때(진행 중·멈춤 예약됨) 첫 미완료 태스크다. 응답 대기면 대기 기록의 `task`와 같은 ID인 태스크가 막힘이고(없으면 첫 미완료), 그 행에 「확인 대기 · N분째」를 단다(D53).
+  - 넓은 화면은 2열(재개 지점 + 게이지 판, 태스크 + 진행 로그), `compact`는 1열이다.
+- R34 (세션 체인 — 안 A 완성): 노드 카드 사이에 화살표 아이콘을 둔다. 노드는 S 번호, 노드 배지(종료·진행 중·응답 대기·예정), 제공자 · 모델, 짧은 시각 범위, 종료 사유(아이콘 + 문구, 사용자 중지는 위험 색), 탭 단추를 갖는다. 테두리는 끝난 노드 1px, 살아 있는 노드 2px(응답 대기면 경고 색)이다. 체인이 이어질 여지가 있으면 끝에 점선 예정 노드 하나를 그린다(라벨은 대조표 F-N5). 예정 노드는 표시용이고 Paseo 세션이 아니므로 id·탭 단추·시각이 없다(D54).
+- R35 (승인 대기함): 카드마다 종류 배지(확인·질문)를 두고, `irreversible`이면 「복구 불가」 위험 배지를 더한다.
+  - 확인 기록은 단계형이다. 대기 단계의 결정 단추는 「거절…」「승인 절차 시작」 둘뿐이다. 머리의 에픽·태스크 칩과 탭 단추, 영향 범위가 만료됐을 때의 「다시 확인 요청」(R19), 주인 세션이 끝났을 때의 「기록 닫기」(R9)는 대기 단계에 그대로 둔다. 영향 범위가 만료됐으면 「승인 절차 시작」은 닫히고 「다시 확인 요청」이 열린다(R19). 「거절…」은 그대로 열려 있다. 확인 단계에는 위험 색 테두리, R19 체크 문구, `confirmWord` 입력 칸, 위험 색으로 채운 「<confirmWord> 승인」이 있다. 거절 단계에는 사유 입력과 「거절 보내기」가 있다. 두 단계 모두 「취소」로 대기로 돌아간다.
+  - R19의 승인 열림 조건·지문 규칙·서버 재검증은 바뀌지 않는다 — 단계는 화면 쪽 순서만 더한다.
+  - 머리의 에픽 칩을 누르면 그 에픽 상세가 열린다. 영향 범위는 항목마다 한 줄이고, 승인 근거 글은 자르지 않는다.
+- R36 (제어): 도구 막대 단추에 아이콘을 붙인다(재개 `Play`, 멈춤 예약 `CirclePause`, 즉시 중지 `OctagonX`, 탭 `MessageSquare`). 「시작/재개…」는 체인을 읽지 못했거나, 완료이거나, 마지막 세션이 살아 있는데 표지에 `honoredAt`이 없거나, 같은 세션에 변경이 진행 중이면 닫힌다(R14의 서버 판정은 그대로 — D57). 끝난 체인은 재개 판이 처음부터 열려 있다. 메시지 판은 「메시지」 구역으로 따로 둔다.
+- R37 (미리 보기 수단): 시험과 개발용 미리 보기는 같은 렌더 접점(「시험 접점 (T0)」의 「#45 화면 렌더」)으로 fixture를 그린다. 시험은 그려진 트리를 단언한다. 미리 보기는 화면마다 HTML을 쓰고, 브라우저 경로를 주면 스크린샷도 만든다. 둘 다 플러그인 런타임 번들에 들지 않으며(C19 허용 목록 그대로), 미리 보기는 플러그인 디렉터리 밖에만 쓴다.
 
 ## 인터페이스 / 설계 개요
 
@@ -315,11 +338,275 @@ stateDiagram-v2
 | `paused` | 69 | Paseo 세션이 아님 |
 | `context --agent` | 0 / 3 | 토큰 있음 / 없음(`reason` 출력) |
 
+### 화면 충실도 (#45 — 화면 모양의 단일 원본)
+
+이 절이 화면 모양의 정본이다(R28). 출시된 첫 화면은 목업과 크게 달랐다. 목업 요소 93개를 대조해 보니(`_workspace/relay-dashboard/ui-drift/phase1_explorer_mockup-vs-impl.md`, 미추적) 글자로 줄여 유지한 것이 약 26%, 기록된 이유로 바뀐 것이 약 21%였고, 약 53%는 기록 없이 빠지거나 바뀌어 있었다. 화면이 거의 전부 글자 줄이었고, R7 ⑤ 게이지는 비율만 계산할 뿐 그려지지 않았다. 원인은 둘이다. 화면 완료 기준(C19~C22·C35~C37)이 논리·import만 시험했고(D25), 실제 화면을 아무도 보지 못했다(T8a 웹 번들 403).
+
+아래 표의 ID는 그 대조 보고서의 ID 앞에 `F-`를 붙인 것이다. 맨 C·D·R 번호는 이 스펙의 완료 기준·결정·요구사항 번호와 겹치므로 접두어를 붙였고, 재개 묶음은 `F-RS`로 바꿨다(보고서 R1~R8 = F-RS1~F-RS8).
+
+결정의 뜻은 네 가지다.
+
+- **아이콘화**: 글자를 아이콘·막대·점 같은 그림 요소로 바꾼다.
+- **유지**: 목업 요소를 그 모양대로 만든다(글자는 예산 안에서).
+- **삭제**: 그리지 않는다.
+- **기록된 변경**: 목업과 다르게 만들며 이유를 여기 적는다(R·D 번호가 있으면 그 번호).
+
+「대조」 칸은 보고서의 분류다 — a 기록됨, b 플랫폼 제약, c 기록 없는 차이, kept 유지됨, extra 구현 추가. 이 표로 c는 모두 결정과 이유를 갖게 되어, 기록 없는 차이는 0이 된다.
+
+#### 글자 예산
+
+여기서 「고정 문구」는 이 플러그인이 만드는 글자(라벨·배지·단추·안내)를 말한다. 원본에서 온 글자(이슈 제목·「다음」·대기 기록 글·저장소·제공자·모델·에이전트 이름과 id)는 「원본 글자」로, `Data` 요소(`testID="data"`)로 그린다. 플러그인이 원본 값을 형식화한 글자(시각·시각 범위·경과 「N분 전」「N분째」·토큰 「72k」·「d/t」·「#n」·개수·S 번호)는 「값 글자」로, `Data` 요소에 `testID="value"`를 달아 그린다. B2·B3는 고정 문구만 센다 — 원본 글자와 값 글자는 세지 않는다. 조건이 생겼을 때만 보이는 줄에는 `testID="warn"`(`Warn`)·`"lines"`(`Lines`)를 단다. R4의 「확인 안 됨 — …」 자리 글과 게이지 사유 글도 `testID="warn"`을 달아 B2 예외로 두되, 색은 「상태 색 토큰」 표를 따른다(확인 안 됨은 idle 회색 + `CircleHelp`이고 경고색이 아니다). 시험은 모든 fixture 화면에서 아래 규칙을 단언한다.
+
+| ID | 규칙 | 시험이 보는 것 |
+|---|---|---|
+| B1 | 신선도: 값마다 붙던 「<출처> · N분 전 확인」 캡션을 두지 않는다. 카드·구역마다 `Freshness` 하나만 두고, 그 안 값들 중 가장 나쁜 것을 보인다(확인 안 됨 > 오래됨 > 신선, 같으면 더 오래 전에 읽은 것). 신선하면 채운 점만, 오래됨이면 빈 점 + 「<출처> N분 전」(경고색), 확인 안 됨이면 `CircleHelp` + 「<출처> 확인 안 됨」을 보인다. 출처와 시각은 모두 그 표시의 접근성 이름에 남는다. 화면 머리에는 출처별(GitHub·Paseo)로 하나씩 둔다. 읽지 못한 값 자리의 「확인 안 됨」 문구는 그대로 둔다(R4) | `/(방금\|\d+(초\|분\|시간\|일) 전) 확인$/`에 맞는 Text 0개, 카드마다 `fresh` 정확히 1개, 신선한 `fresh` 안 Text 0개 |
+| B2 | 고정 문구 길이: 덩어리(Text 하나)마다 12자 이하(공백 포함). 예외는 셋이다 — 조건이 생겼을 때만 보이는 경고·결과·상태 줄(`Warn`·`Lines` — `testID="warn"`·`"lines"`), R19 체크 문구(`testID="affirm"`), R23 ③ 안내(`testID="note"`) | 예외 밖 Text 길이 |
+| B3 | 덩어리 합: 카드 한 장의 고정 문구 합 40자 이하, 체인 노드 하나 24자 이하, 태스크 행 하나 16자 이하 | `card`·`node`·`task` 안 B2 대상 Text 길이 합 |
+| B4 | 원본 글자 줄 수: 홈·상세의 자유 글은 줄 수를 자른다 — 카드 제목·「다음」·막힘 사유 2줄, 상세 재개 지점 「다음」 4줄, 태스크 제목 2줄, 진행 로그 항목 3줄. 승인 대기함의 무엇을·왜·영향 범위·되돌리는 방법은 승인 근거라 자르지 않는다. 전문은 GitHub 이슈에서 본다 | 홈·상세 `data`의 `numberOfLines`가 상한 이하, 승인 대기함 카드 본문엔 없음 |
+| B5 | 아이콘이 안 그려져도 뜻이 남는다: 모든 `Icon`은 같은 부모 안에 Text가 있거나 접근성 이름을 가진 조상(단추·표시) 안에 있다. 뜻을 아이콘에만 두지 않고 색·모양·문구 중 하나가 같은 뜻을 전한다. 아이콘만 있는 단추(새로고침·닫기)는 접근성 이름과 44px 높이를 갖는다 | 모든 Icon 노드 |
+| B6 | 상태 = 색 + 아이콘 + 문구(목업 Components 규칙 「색만으로 구분하는 상태는 없습니다」): `StateBadge`는 Icon 1개와 Text 1개를 담고, 둘이 같은 tone 색을 쓴다. 접근성 이름은 상태 전문이다 | 모든 `badge` 노드 |
+| B7 | 세부는 요청할 때만: 진행 로그는 최신 3건까지 펼치고 나머지는 「더 보기 N」 뒤에 둔다. 설명 문장(캡션)은 결정을 바꾸는 곳에만 두며, 어디에 둘지는 대조표의 「유지」 행이 정한다 | 로그 5건 fixture → `log` 3개 + `more` 1개 |
+
+#### 아이콘 집합
+
+Paseo `Icon`은 Lucide 이름을 받는다. 설치된 Paseo 0.18.1 앱 번들을 정적으로 읽어 다음을 확인했다(2026-11-29). 호스트는 `lucide-react-native` 1.50.0을 묶고, `Icon`의 `name`을 그 모듈의 내보내기 이름(PascalCase)에서 그대로 찾으며(`Reflect.get`), 모르는 이름이면 아무것도 그리지 않는다. 아래 30개 이름은 모두 그 번들에 내보내기로 있다. **화면에 실제로 그려지는지는 보지 못했다(U14)** — 그래서 B5를 둔다.
+
+| 개념 | 값 | Lucide 이름 | tone | 짧은 문구 |
+|---|---|---|---|---|
+| 체인 상태 | 진행 중 | `CircleDot` | run | 진행 중 |
+| 〃 | 멈춤 예약됨 | `CirclePause` | run | 멈춤 예약됨 |
+| 〃 | 응답 대기 | `TriangleAlert` | warn | 응답 대기 |
+| 〃 | 종료 · 현재 태스크 뒤 멈춤 | `Square` | idle | 현재 태스크 뒤 멈춤 |
+| 〃 | 종료 · 사용자 중지 | `Square` | idle | 사용자 중지 |
+| 〃 | 종료 · 원인 확인 안 됨 | `Square` | idle | 원인 확인 안 됨 |
+| 〃 | 세션 없음 | `CircleDashed` | idle | 세션 없음 |
+| 〃 | 완료 | `Check` | done | 완료 |
+| 〃 | 읽지 못함 | `CircleHelp` | idle | 확인 안 됨 |
+| 노드 배지 | 종료 / 진행 중 / 응답 대기 / 예정 | `Square` / `CircleDot` / `TriangleAlert` / `CircleDashed` | idle / run / warn / idle | 종료 / 진행 중 / 응답 대기 / 예정 |
+| 종료 사유 | 완료 | `Check` | done | 완료 |
+| 〃 | 후속 세션으로 교대 | `Repeat` | idle | 교대 |
+| 〃 | 현재 태스크 뒤 멈춤 | `CirclePause` | idle | 태스크 뒤 멈춤 |
+| 〃 | 사용자 중지 | `OctagonX` | danger | 사용자 중지 |
+| 〃 | 원인 확인 안 됨 | `CircleHelp` | idle | 원인 확인 안 됨 |
+| 태스크 | 완료 / 현재 / 막힘 / 대기 | `SquareCheck` / `SquareDot` / `TriangleAlert` / `Square` | done / run / warn / idle | (접근성 이름) 완료 / 진행 중 / 막힘 / 대기 |
+| PR | `MERGED` / `OPEN` / `CLOSED` / 그 밖 | `GitMerge` / `GitPullRequest` / `GitPullRequestClosed` / `GitPullRequest` | done / run / idle / idle | #n |
+| 대기 기록 | 확인 / 질문 / 되돌릴 수 없음 | `ShieldAlert` / `MessageCircleQuestion` / `ShieldX` | warn / warn / danger | 확인 / 질문 / 복구 불가 |
+| 막힘 알림 | — | `TriangleAlert` | warn | 승인 대기 · N분째 / 질문 · N분째 |
+| 신선도 | 확인 안 됨 | `CircleHelp` | idle | <출처> 확인 안 됨 (신선·오래됨은 아이콘이 아닌 `View` 점) |
+| 완료 수치 | 태스크 / 머지 PR / 세션 / 기간 | `SquareCheck` / `GitMerge` / `Layers` / `Clock` | idle | 숫자 |
+| 마지막 활동 | — | `Clock` | idle | N분 전 |
+| 동작 | 새로고침 / GitHub 열기 / Paseo 탭 / 시작·재개·새 세션 / 멈춤 예약·취소 / 즉시 중지 / 닫기 / 보내기 | `RefreshCw` / `ExternalLink` / `MessageSquare` / `Play` / `CirclePause` / `OctagonX` / `X` / `Send` | idle (즉시 중지 danger) | 단추 문구 |
+| 내부 탭 | 전체 현황 / 에픽 상세 / 승인 대기함 | `LayoutGrid` / `FileText` / `Inbox` | idle (선택 시 run) | 탭 이름 |
+| 체인 화살표 | — | `ArrowRight` | idle | (접근성 이름) 다음 세션 |
+| 사이드바·명령 센터 | — | `Route` (기존) | — | 이어달리기 관제 |
+
+#### 상태 색 토큰
+
+`@getpaseo/plugin/client/ui`는 색 토큰을 내보내지 않는다(`WorkspaceRowBadge`의 `tone`은 사이드바 작업 공간 행 전용이다). 쓸 수 있는 색은 `PluginHostProps.theme.colors` 11개뿐이므로, 지역 모듈 `client/logic/icons.ts`에 `Tone`과 `toneColor(colors, tone)`을 둔다(D51).
+
+| tone | 쓰는 곳 | 호스트 토큰 | 목업 토큰 |
+|---|---|---|---|
+| run | 진행 중 세션·현재 태스크·열린 PR·주요 동작·선택된 탭 | `accent` | `--run` |
+| warn | 응답 대기·질문·오래된 값·80k 넘은 게이지 | `statusWarning` | `--warn` |
+| danger | 복구 불가·즉시 중지·사용자 중지·확인 단계 승인 단추 | `statusDanger` | `--danger` |
+| done | 완료 태스크·머지 PR·완료 에픽·완료 마디 | `foreground` | `--done` |
+| idle | 대기·예정·끝난 세션·확인 안 됨·보조 글자 | `foregroundMuted` | `--faint`·`--muted` |
+| ok | 성공 결과 줄(기존 `Lines`) | `statusSuccess` | — |
+| (바탕) | 막대 바탕·얇은 눈금·기본 테두리 / 판 배경 | `border` / `surface1`·`surface2` | `--line` / `--panel`·`--panel2` |
+| (강조선) | 100k 교대선 | `foreground` | `--text` |
+
+목업의 옅은 배경색(`--run-bg`·`--warn-bg`·`--danger-bg`)은 만들지 않는다. 호스트 토큰의 값 형식이 계약에 없어서 투명도를 섞으면 형식에 따라 깨진다(U15). 대신 2px 색 테두리와 `surface` 토큰을 쓴다.
+
+#### 요소 대조표 — 홈 (Main·HomeLight)
+
+| ID | 목업 요소 | 대조 | 결정 | 이유 | 대상 |
+|---|---|---|---|---|---|
+| F-H1 | 앱 머리 막대·내비 링크 | a | 기록된 변경 | R2 — 화면 1개 안의 내부 탭 단추 줄이다. 탭마다 아이콘(`LayoutGrid`·`FileText`·`Inbox`)과 짧은 이름을 단다. 「에픽 상세」 탭의 「· repo #n」 덧붙임은 지운다 | `client/screen.tsx` |
+| F-H2 | 승인 대기함 개수 알약(경고색 채움) | c | 아이콘화 | 탭 이름 뒤 「· N」 글자를 경고색 개수 알약으로 바꾼다(`pendingBadge` 재사용) | `client/screen.tsx`, `client/ui.tsx` |
+| F-H3 | 「GitHub · 1분 전 동기화」「Paseo 연결됨」 상태 점 | c | 아이콘화 | 머리에 출처별 신선도 표시를 하나씩 둔다(B1). 값마다 붙던 캡션을 이것이 대신한다 | `client/screen.tsx`, `client/ui.tsx`, `client/logic/view.ts` |
+| F-H4 | 새로고침 아이콘 단추 | kept | 아이콘화 | 「지금 다시 읽기」 글자 단추를 `RefreshCw` 아이콘 단추로 바꾼다(접근성 이름 「지금 다시 읽기」, R4) | `client/screen.tsx` |
+| F-H5 | 다크/라이트 전환과 라이트 보드 | b | 기록된 변경 | 테마는 호스트가 준다(`PluginHostProps.theme`). 플러그인에는 테마를 바꾸는 API가 없다 | — |
+| F-H6 | 요약 줄 「열린 에픽 5 · 실행 중 세션 1 · 원본…」 | c | 삭제 | 구역 머리의 개수 알약(F-H9)과 같은 정보다(B2) | — |
+| F-H7 | 프로젝트 필터 `<select>` | c | 삭제 | 저장소는 20개가 상한이고, RN에는 기본 선택 상자가 없으며, 구역 나눔으로 충분하다(YAGNI) | — |
+| F-H8 | 정렬 기준 라벨 | kept | 삭제 | 구역 순서가 정렬을 보여 준다. 지금의 「저장소」 구역 캡션 문장도 함께 지운다 | `client/overview.tsx` |
+| F-H9 | 세 구역(내 응답 필요 / 진행 · 멈춤 / 최근 완료)과 개수, 부제 「승인 2 · 질문 1」 | c | 유지 | R6 정렬 묶음을 구역 머리로 보인다(R32). 「내 응답 필요」 머리에는 목업처럼 `TriangleAlert`(warn)를 붙인다. 부제는 종류 아이콘 + 개수로 그린다(`ShieldAlert` 2 · `MessageCircleQuestion` 1). 빈 구역은 그리지 않는다 | `client/overview.tsx`, `client/logic/view.ts` |
+| F-H10 | 반응형 카드 격자 | c | 유지 | 넓은 화면은 줄바꿈 행(카드 최소 폭 360 — 목업 `minmax(360px,1fr)`), `layout.compact`는 1열이다 | `client/overview.tsx` |
+| F-H11 | 신선도 각주 문장 | kept | 삭제 | 설명 문장 대신 신선도 점 규칙(B1)으로 보인다 | `client/screen.tsx` |
+| F-H12 | (구현 추가) 「저장소」 구역 | extra | 삭제 | 목업에 없다. 단 읽지 못한 저장소는 홈 위에 경고 한 줄씩 남긴다 — 읽기 실패가 조용히 사라지지 않게 하려는 것이다(R4·C17) | `client/overview.tsx` |
+
+#### 요소 대조표 — 에픽 카드 (EpicCard, Components 카드 5종)
+
+| ID | 목업 요소 | 대조 | 결정 | 이유 | 대상 |
+|---|---|---|---|---|---|
+| F-C1 | 저장소 칩·#번호 | kept/c | 유지 | 칩 하나(`repo #n`, 원본 글자)로 그린다. 덧붙어 있던 `issueState` 원문(`OPEN`)은 지운다 — 상태 배지가 그 몫이다 | `client/overview.tsx` |
+| F-C2 | 상태 배지(색 + 아이콘 + 문구) | c | 아이콘화 | 공통 `StateBadge`(아이콘 집합 표) | `client/overview.tsx`, `client/ui.tsx`, `client/logic/icons.ts` |
+| F-C3 | 제목 | kept | 유지 | 원본 글자, 2줄에서 자른다(B4) | `client/overview.tsx` |
+| F-C4 | 막힘 알림(종류 · 경과 + 무엇) | c | 유지 | 카드 계약에 대기 필드가 없다. 그래서 이미 읽고 있는 승인 대기함 응답을 에픽(repo, issue)으로 맞춰 보인다(D55). 대기함을 읽지 못하면 그리지 않는다 | `client/overview.tsx`, `client/ui.tsx`, `client/logic/view.ts` |
+| F-C5 | 마디형 태스크 진행 막대 | c | 아이콘화 | `ProgressBar` + 「d/t」 숫자 | `client/overview.tsx`, `client/ui.tsx` |
+| F-C6 | 세션 줄(세션 + 에이전트 id) | kept | 유지 | 제공자 · 모델(원본 글자)만 남긴다. 「현재 세션」 라벨, 에이전트 id, `status` 글자는 지운다 — 살아 있는지는 배지와 게이지 색이 보인다 | `client/overview.tsx` |
+| F-C7 | 컨텍스트 게이지(100k 눈금) | c | 아이콘화 | 작은 `Gauge`(100k 선) + 「72k」(R31) | `client/overview.tsx`, `client/ui.tsx` |
+| F-C8 | 「다음」 | kept | 유지 | 라벨 「다음」 + 원본 글자 2줄 | `client/overview.tsx` |
+| F-C9 | 「마지막 활동」 | c | 유지 | `Clock` 아이콘 + `ago(updatedAt)`(계약에 이미 있는 값) | `client/overview.tsx` |
+| F-C10 | 신선도 점 줄 | kept/c | 아이콘화 | 카드에 신선도 표시 하나 — 가장 나쁜 출처를 보인다(B1). 신선하면 점만 | `client/overview.tsx`, `client/ui.tsx` |
+| F-C11 | 상태별 행동 단추(상세 보기 / 승인 검토 / 답하기 / 재개…) | c | 유지 | R32 — 응답 대기는 「승인 검토」/「답하기」(경고색 채움, 승인 대기함 탭), 끝난 체인은 「재개…」(상세, 재개 판이 열린 채 — F-RS8). 그 밖에는 카드 전체가 상세를 연다. 「상세 보기」 단추는 카드 누르기와 같은 일이라 두지 않는다 | `client/overview.tsx`, `client/screen.tsx` |
+| F-C12 | 막힘 카드 경고 테두리, 오래된 값 흐림 | c/a | 유지 | 응답 대기 카드 테두리는 `statusWarning`, 오래된 값은 0.5로 흐린다(R4) | `client/overview.tsx` |
+
+#### 요소 대조표 — 에픽 상세 (EpicDetail·EpicBlocked·EpicEnded·EpicDone)
+
+| ID | 목업 요소 | 대조 | 결정 | 이유 | 대상 |
+|---|---|---|---|---|---|
+| F-D1 | 경로 표시(전체 현황 / repo / #n) | c | 삭제 | 내부 탭이 위치를 보인다 | — |
+| F-D2 | 「열림」 알약·상태 알약 | c | 아이콘화 | 상태는 `StateBadge`로 그린다. 「열림」 알약은 지우고, 이슈가 닫혔을 때만 「닫힘」 칩을 둔다 | `client/epic.tsx` |
+| F-D3 | 머리 진행 막대 | c | 아이콘화 | `ProgressBar` | `client/epic.tsx` |
+| F-D4 | 「GitHub 이슈 열기」 | kept/a | 아이콘화 | `ExternalLink` 아이콘 + 「GitHub」. GitHub 쓰기는 하지 않는다(비목표) | `client/epic.tsx` |
+| F-D5 | 상태별 재개 지점 라벨·색 | c | 유지 | `heroView`가 네 가지를 낸다 — 진행 중 「지금 S{n} 처리 중」(`accent`), 응답 대기 「승인 후 이어짐」(`statusWarning`), 끝남 「다음 세션 첫 행동」, 완료 「체인 종료 · 완료」(둘 다 `border`). 구역 제목은 「재개 지점」 | `client/epic.tsx`, `client/logic/view.ts` |
+| F-D6 | 막힘 알림 + 「승인 대기함에서 검토」 | c | 유지 | F-C4와 같은 `PendingCallout`을 쓰고, 단추 이름은 「승인 검토」 | `client/epic.tsx` |
+| F-D7 | 완료 요약 수치 | c | 아이콘화 | 아이콘 + 숫자 칩 4개(`SquareCheck` 태스크, `GitMerge` 머지 PR, `Layers` 세션, `Clock` 기간 — `doneStats`). 「교대 1회」와 닫힘 사유 글자는 지운다 — 배지가 완료를 보인다 | `client/epic.tsx`, `client/logic/view.ts` |
+| F-D8 | 재개 지점 아래 `dl`(완료 / 막힘 / 비공개) | kept | 기록된 변경 | 「막힘」이 있을 때만 경고색 한 줄로 보인다. 「완료」는 진행 로그 구역에 있고, 비공개 표시는 서버가 바꿔 넣은 「비공개 N줄 숨김」 글자 안에 이미 있다(R22) | `client/epic.tsx` |
+| F-D9 | 로그 작성자 「S2 · 13:33」 | a | 기록된 변경 | D16 — GitHub 작성자를 보인다 | — |
+| F-D10 | 컨텍스트 게이지 판 | c | 유지 | R7 ⑤를 실제로 그린다(R31) — 큰 숫자, 0~120k 막대, 80k·100k 눈금과 눈금 숫자, 상태 라벨. 설명 문장은 지운다 | `client/epic.tsx`, `client/ui.tsx`, `client/logic/view.ts` |
+| F-D11 | 「실행 중인 세션 없음」 빈 상태 | c | 유지 | 살아 있는 세션이 없을 때 게이지 판 안에 한 줄 | `client/epic.tsx` |
+| F-D12 | 「이전 세션 최대치」 작은 막대 | a/c | 기록된 변경 | 값의 뜻은 D14대로 「마지막 측정값」이다. 작은 막대(100k 선)는 되살린다 | `client/epic.tsx` |
+| F-D13 | 태스크 상태 아이콘·행 색 | c | 아이콘화 | 완료·현재·막힘·대기 네 가지. 현재 태스크는 도출한다(D53) | `client/epic.tsx`, `client/logic/view.ts`, `client/logic/icons.ts` |
+| F-D14 | 태스크 메모(「독립 리뷰 진행 중」 등) | c | 기록된 변경 | 막힌 태스크의 「확인 대기 · N분째」만 단다(대기 기록 `task`가 일치할 때). 다른 메모는 원본이 없다 | `client/epic.tsx`, `client/logic/view.ts` |
+| F-D15 | 색 PR 칩 | kept | 아이콘화 | PR 상태 아이콘 + 「#n」 칩, 색은 상태별(아이콘 집합 표) | `client/epic.tsx`, `client/logic/icons.ts` |
+| F-D16 | 태스크별 세션 열(S1/S2) | c | 삭제 | 태스크와 세션을 잇는 원본이 없다(D16과 같은 이유) | — |
+| F-D17 | 건너뛰기·순서 변경 단추 | a | 삭제 | 비목표(GitHub 쓰기) | — |
+| F-D18 | 진행 로그 카드 | kept | 유지 | 최신 3건만 펼치고 「더 보기 N」을 둔다(B7). 항목은 날짜·작성자 + 완료/다음/막힘 | `client/epic.tsx` |
+| F-D19 | 2열 배치 | c | 유지 | 넓은 화면은 재개 지점 + 게이지 판, 태스크 + 진행 로그를 각각 한 행에 둔다. `compact`는 1열 | `client/epic.tsx` |
+
+상태 변형은 새 ID 없이 위 행과 아래 체인·제어 행이 나눠 맡는다.
+
+| 변형 | 목업 | 맡는 ID |
+|---|---|---|
+| 막힘 #12 (EpicBlocked) | 상태 알약 「막힘 · 승인 대기」, 경고색 재개 지점, 알림과 대기함 링크, S2 대기 노드, I4 경고 행, 「시작/재개」 닫힘 | F-D2·F-D5·F-D6·F-N4·F-N5·F-D13·F-D14·F-K2 |
+| 끝남 #30 (EpicEnded) | 재개 판 기본 열림, 오래된 이슈 띠, 「+ 재개 대기」 노드, T4 메모 | F-RS8·F-RS2·F-N5·F-D14 |
+| 완료 #7 (EpicDone, 라이트) | 「에픽 완료」 알약, 「체인 종료 · 완료」, 요약 수치, 제어 모두 닫힘 | F-D2·F-D5·F-D7·F-K2·F-H5 |
+
+#### 요소 대조표 — 세션 체인 (ChainOptions 안 A, EpicDetail 체인 구역)
+
+| ID | 목업 요소 | 대조 | 결정 | 이유 | 대상 |
+|---|---|---|---|---|---|
+| F-N1 | 세션마다 카드 한 장, 가로 행 | kept | 유지 | `compact`는 세로 | `client/epic.tsx` |
+| F-N2 | handoff-from 화살표 | c | 아이콘화 | 노드 사이에 `ArrowRight`(접근성 이름 「다음 세션」)를 둔다. 「handoff-from 라벨로 연결」 캡션은 지운다 — 화살표가 그 뜻이다 | `client/epic.tsx` |
+| F-N3 | 노드 사이 간격 라벨 「1분」 | c | 삭제 | 결정을 바꾸지 않는 정보다(B2) | — |
+| F-N4 | 노드 종류별 배지·테두리 | c | 아이콘화 | 끝남 1px `border`, 진행 중 2px `accent`, 응답 대기 2px `statusWarning`, 예정 1px 점선. 노드 배지는 아이콘 + 「종료」「진행 중」「응답 대기」「예정」 | `client/epic.tsx`, `client/logic/icons.ts` |
+| F-N5 | 점선 예정 노드 | c | 유지 | 체인 상태에서 만드는 표시용 노드다(D54) — 진행 중 「100k 도달 시 생성」, 멈춤 예약됨 「띄우지 않음」, 응답 대기 「승인 후 생성」, 종료 · * 「재개 대기」. 완료·세션 없음·확인 안 됨에는 그리지 않는다. 에이전트 id와 탭 단추가 없다 | `client/epic.tsx`, `client/logic/view.ts` |
+| F-N6 | 세션별 태스크 칩 | c | 삭제 | 노드 계약에 태스크 귀속이 없다(D16과 같은 이유) | — |
+| F-N7 | 짧은 시각 범위 「11/29 09:12 – 10:41」 | c | 유지 | `MM/DD HH:mm – HH:mm`(기기 시간대 — D60). ISO 원문은 그리지 않는다 | `client/epic.tsx`, `client/logic/view.ts` |
+| F-N8 | 종료 사유 색(사용자 중지 = 위험) | c | 아이콘화 | 사유 아이콘 + 문구. 사용자 중지는 `OctagonX`·`statusDanger` | `client/epic.tsx`, `client/logic/icons.ts` |
+| F-N9 | 에이전트 id | a | 기록된 변경 | R18 — `MessageSquare` 「탭 열기」 단추를 둔다. `agentLink`의 긴 라벨은 접근성 이름으로 옮기고(C36 그대로), 탭을 열 수 없으면 id 앞 8자를 원본 글자로 보인다. 노드의 세션 이름 글자는 지운다 | `client/epic.tsx`, `client/agent-link.tsx` |
+| F-N10 | 노드 아래 컨텍스트 값 | kept/a | 삭제 | 게이지 판(F-D10·F-D12)과 겹친다 — 한 곳에만 둔다 | `client/epic.tsx` |
+| F-N11 | 체인 시각화 안 B(간트)·안 C(매트릭스) | a | 삭제 | 비목표 | — |
+
+#### 요소 대조표 — 승인 대기함 (Approvals)
+
+확인 기록 카드의 단계는 다음과 같다(R35). 「접수됨」 뒤의 「반영됨」은 기존 전달 확인(R20a·C43)이 맡는다.
+
+```mermaid
+stateDiagram-v2
+    state "대기" as Idle
+    state "확인 단계" as Confirm
+    state "거절 단계" as Reject
+    state "접수됨" as Sent
+    [*] --> Idle
+    Idle --> Confirm: 승인 절차 시작
+    Idle --> Reject: 거절…
+    Confirm --> Idle: 취소 또는 기록 지문 바뀜
+    Reject --> Idle: 취소 또는 기록 지문 바뀜
+    Confirm --> Sent: 체크와 대상 이름이 맞은 뒤 승인
+    Reject --> Sent: 거절 보내기
+    Sent --> [*]: 기록이 사라지면 반영됨
+```
+
+기록 지문이 바뀌면 카드 열쇠(`recordId:fingerprint`)가 바뀌어 카드가 새로 만들어지므로, 단계는 대기로 돌아가고 체크·입력도 지워진다(R19 그대로).
+
+| ID | 목업 요소 | 대조 | 결정 | 이유 | 대상 |
+|---|---|---|---|---|---|
+| F-A1 | 왼쪽 종류별 필터와 개수 | c | 삭제 | 두 구역(R9)과 구역 머리 개수 알약이 같은 일을 한다 | `client/approvals.tsx` |
+| F-A2 | 「게이트 실패」「다른 세션 점유」 분류 | a | 삭제 | D12 | — |
+| F-A3 | 정책 안내 「일괄 승인 없음 · 체크+이름 입력 필요」 | c | 삭제 | 화면이 항목마다만 동작하고 단계가 그 절차를 보이므로 문장이 필요 없다(B2) | — |
+| F-A4 | 위험 종류 배지 「파괴적 · prod 배포」 | c | 아이콘화 | 종류 배지 — 확인 `ShieldAlert`, 질문 `MessageCircleQuestion`(둘 다 경고색). 기록에 분류 필드가 없어 「prod 배포」 같은 분류 글자는 없다 | `client/approvals.tsx`, `client/logic/icons.ts` |
+| F-A5 | 머리 줄(에픽 링크 · 태스크 · 세션 · 요청 시각) | kept/c | 기록된 변경 | 에픽 칩을 누르면 에픽 상세가 열린다(F-A11을 흡수). 태스크 칩, 「요청 N분 전」, 탭 단추를 둔다. 제공자·세션 글자와 지문은 그리지 않는다 — 지문은 전송에만 쓴다(R19) | `client/approvals.tsx`, `client/screen.tsx` |
+| F-A6 | 무엇을 · 왜 · 영향 범위 · 되돌리는 방법 | kept | 유지 | 승인 근거라 자르지 않는다(B4 예외). 영향 범위는 「 / 」로 잇지 않고 항목마다 한 줄 | `client/approvals.tsx` |
+| F-A7 | 되돌릴 수 없음 경고 | kept | 아이콘화 | `ShieldX` + 「복구 불가」 위험 배지 | `client/approvals.tsx` |
+| F-A8 | 영향 범위 측정 신선도 | kept | 아이콘화 | 신선도 표시(B1을 따른다 — 10분 안이면 점만, 측정 시각은 접근성 이름). 만료면 R19 경고 | `client/approvals.tsx` |
+| F-A9 | 오래된 근거에 경고만 | a | 기록된 변경 | D13 — 승인을 닫는다 | — |
+| F-A10 | 단계형 흐름(대기 → 확인 → 전송, 거절 따로) | c | 유지 | 위 상태도(R35). 입력과 체크는 그 단계에서만 보인다 | `client/approvals.tsx`, `client/logic/approval.ts` |
+| F-A11 | 「에픽에서 보기」 | c | 기록된 변경 | 머리의 에픽 칩이 그 일을 한다(F-A5) | `client/approvals.tsx` |
+| F-A12 | 확인 단계 위험 테두리, 대상 이름 승인 단추 「prod apply 승인」 | c | 유지 | 확인 단계 카드 테두리는 `statusDanger`이고, 위험 색으로 채운 「<confirmWord> 승인」은 확인 단계 안에만 있다(D56) | `client/approvals.tsx` |
+| F-A13 | 「승인 전송됨 · 수신 확인 전」 | a | 기록된 변경 | R20a 접수됨/반영됨 | — |
+| F-A14 | 질문 카드(선택지 「(에이전트 제안)」, 자유 답, 답 보내기) | kept | 유지 | 「(에이전트 제안)」 덧붙임은 선택지 옆 「제안」 칩으로 바꾼다(원본 글자와 고정 문구를 한 덩어리에 섞지 않는다) | `client/approvals.tsx` |
+| F-A15 | 대기 건수(탭·사이드바) | kept | 유지 | 탭 알약(F-H2)과 사이드바 배지 | `client/screen.tsx`, `client/sidebar.tsx` |
+
+#### 요소 대조표 — 재개 판·체인 제어·메시지 (EpicDetail 도구 막대·재개·메시지)
+
+| ID | 목업 요소 | 대조 | 결정 | 이유 | 대상 |
+|---|---|---|---|---|---|
+| F-RS1 | 재개 판 제목, handoff-from 줄, 닫기 × | kept | 기록된 변경 | 제목은 유지하고, 닫기는 `X` 아이콘 단추(접근성 이름 「닫기」)로 바꾼다. 「handoff-from=… 라벨이 붙습니다」 줄은 지운다 — 결정을 바꾸지 않는다 | `client/resume.tsx` |
+| F-RS2 | 오래된 이슈 띠 | a | 기록된 변경 | R14 — 「다음」이 바뀌었다는 경고 | — |
+| F-RS3 | 제공자 · 모델 선택 상자 | b | 기록된 변경 | RN에는 선택 상자가 없어 제공자 단추 + 모델 입력으로 만든다(D36). 「(이전 세션과 같음)」 덧붙임은 지운다 — 기본 선택이 이전 세션 값이고 안내(F-RS7)가 그 사실을 적는다 | `client/resume.tsx` |
+| F-RS4 | 「교대 기준 100k 토큰」 | c | 삭제 | 게이지 판이 교대선을 보인다 | `client/resume.tsx` |
+| F-RS5 | 프롬프트 편집, 「기본 프롬프트로」, 기본값 설명 | kept | 기록된 변경 | 편집 칸과 단추는 유지하고, 기본값 설명 문장은 지운다(B2) | `client/resume.tsx` |
+| F-RS6 | 보내기 단추와 결과 | a | 기록된 변경 | R20a·R21 결과 줄. 단추는 `Play` + 「새 세션 띄우기」 | `client/resume.tsx` |
+| F-RS7 | (구현 추가) 수동 재개 안내 | a | 기록된 변경 | R23 ③이 요구하는 문구다(B2 예외 `note`) | — |
+| F-RS8 | 끝난 체인에서 재개 판 기본 열림 | c | 유지 | 체인이 끝났고 재개가 열려 있으면 판이 처음부터 열린다(D57) | `client/controls.tsx` |
+| F-K1 | 도구 막대(시작/재개…, 현재 태스크 뒤 멈춤, 즉시 중지…, Paseo 탭, 안내) | kept | 아이콘화 | `Play` 시작/재개…, `CirclePause` 현재 태스크 뒤 멈춤(예약 취소도), `OctagonX` 즉시 중지…(위험), `MessageSquare` 탭 열기. 구역 머리 안내는 살아 있는 세션이 있으면 「→ 」 + 대상 세션 이름(원본 글자)으로 줄이고, 그 밖의 갈래(확인 안 됨·세션 없음·변경 진행 중·살아 있는 세션 없음)는 지금 문구를 `Warn`으로 그린다(B2 예외) | `client/controls.tsx`, `client/logic/view.ts` |
+| F-K2 | 실행 중·완료일 때 「시작/재개」 닫힘 | c | 유지 | 체인 확인 안 됨, 완료, 살아 있는 세션(표지 `honoredAt` 없음), 변경 진행 중이면 닫는다(R36·D57, `chainControls().resume`) | `client/controls.tsx`, `client/logic/view.ts` |
+| F-K3 | 멈춤 띠 「…전달됨 · 수신 확인 대기」 | a | 기록된 변경 | D11·R17 | — |
+| F-K4 | 즉시 중지 확인 문구 | a/c | 기록된 변경 | R16 세 단계 문구는 유지한다(B2 예외 — 경고). 「진행 중인 C5는 PR #226이 열린 상태로 남습니다」 줄은 지운다 — 태스크·PR·세션을 잇는 원본이 없다 | — |
+| F-K5 | 중지 전송 띠 | a | 기록된 변경 | R16·R20a 단계별 결과 줄 | — |
+| F-K6 | 「메시지 보내기」 단추 | c | 삭제 | 메시지 판이 늘 보인다(F-M3) | — |
+| F-M1 | 「현재 턴이 끝나면 전달됩니다」 | a | 기록된 변경 | R15 — 사용자가 직접 고른다 | — |
+| F-M2 | 예시 placeholder | c | 기록된 변경 | 일반 placeholder를 유지한다 — 목업의 예시 글은 실제 세션과 무관해 오해를 부른다 | — |
+| F-M3 | 메시지 판(별도 구역) | c | 유지 | 「메시지」 구역으로 꺼낸다. 전달 방식 단추는 「끊고 전달」(interrupt)·「끼워 넣기」(steer)로 줄인다. 「전달 방식을 직접 고르세요…」 안내 줄은 지운다 — 고르기 전에는 「보내기」가 닫혀 있다(C20) | `client/controls.tsx`, `client/logic/message.ts` |
+
+#### 요소 대조표 — 사이드바
+
+| ID | 목업 요소 | 대조 | 결정 | 이유 | 대상 |
+|---|---|---|---|---|---|
+| F-S1 | 내비 알약 → Paseo `SidebarRow`와 경고색 개수 | a/b | 기록된 변경 | R2·C35, 호스트 사이드바 요소. 아이콘 이름은 표(`Route`)에서 가져온다 | `client/sidebar.tsx` |
+| F-S2 | (구현 추가) 명령 센터 항목 | a | 기록된 변경 | R2 | — |
+| F-S3 | (구현 추가) 대기함을 못 읽을 때 「?」 배지 | extra | 기록된 변경 | R4 | — |
+
+#### 요소 대조표 — 공통 컴포넌트 (Components)
+
+| ID | 목업 요소 | 대조 | 결정 | 이유 | 대상 |
+|---|---|---|---|---|---|
+| F-X1 | 상태 체계 「색 + 아이콘 + 문구」(토큰 5개) | c | 아이콘화 | 모든 상태 표시를 `StateBadge`와 아이콘 표로 그린다(B6) | `client/ui.tsx`, `client/logic/icons.ts` |
+| F-X2 | 16진 팔레트·두 테마 | b | 기록된 변경 | 호스트 테마 11개 토큰으로 대응한다(상태 색 토큰 표). 색 글자값은 쓰지 않는다(R30) | — |
+| F-X3 | 웹 글꼴(IBM Plex Sans KR·JetBrains Mono) | b/c | 기록된 변경 | 글꼴은 호스트 몫이다. id용 고정폭 글꼴도 두지 않는다 — 플랫폼마다 글꼴 이름이 달라 확인할 수 없다 | — |
+| F-X4 | 신선도 점 ●/○/? | c | 아이콘화 | `Freshness` — 신선 ●(점만), 오래됨 ○ + 경과(경고색), 확인 안 됨 `CircleHelp` 회색 + 문구(B1) | `client/ui.tsx`, `client/logic/view.ts` |
+| F-X5 | SVG 아이콘 전부 | c | 아이콘화 | Paseo `Icon`(Lucide 이름, D50) | `client/ui.tsx`, `client/logic/icons.ts` |
+| F-X6 | 진행 막대·게이지 막대 | c | 유지 | RN `View`의 폭과 배경으로 그린다 | `client/ui.tsx` |
+| F-X7 | 「건너뜀」 태스크(취소선) | c | 삭제 | 체크리스트 해석기에 건너뜀 상태가 없다(원본 없음) | — |
+| F-X8 | 확인을 여는 단추의 「…」 규칙 | kept | 유지 | 확인·미리 보기를 여는 단추에 붙인다 | — |
+
+#### 구현 추가 요소 (대조표 밖)
+
+| 요소 | 결정 | 근거 |
+|---|---|---|
+| E1 「저장소」 구역 | 삭제(실패 줄만) | F-H12 |
+| E2 에픽을 고르기 전 닫힌 「에픽 상세」 탭 | 유지 | R2 |
+| E3 값마다 붙은 출처·시각 캡션 | 삭제 | B1·D52 |
+| E4 승인 머리의 지문 | 삭제(화면), 전송에만 씀 | F-A5 |
+| E5 주인 세션 종료 경고·「기록 닫기」 | 유지 | R9·D20 |
+| E6 「보낸 뒤 사라진 기록」 구역 | 유지 | C43 |
+| E7 「형식 밖 기록 N건」·「신뢰 안 됨」·「형식 밖」 줄 | 유지(경고 줄·원본 글자) | R7·R22 |
+| E8 「에픽 전체 PR」·「확인 안 됨 — 목록 잘림」 | 유지 — 에픽 전체 PR은 PR 칩 줄로 그림 | R7 |
+| E9 체인 노드·승인 머리의 탭 단추 | 아이콘화 | F-N9 |
+| E10 interrupt/steer 선택 | 기록된 변경 — 단추 문구를 줄임 | R15·F-M3 |
+| E11 모델 자유 입력·「다음」 바뀜 경고·재개 막힘 글 | 유지(경고 줄) | R14·D36 |
+| E12 단계별 결과 줄 | 유지(결과 줄) | R16·R20a·R21 |
+| E13 명령 센터 항목 | 기록된 변경 | F-S2 |
+| E14 44px 최소 누름 영역 | 유지 — 아이콘 단추도 같음 | T6 UX-5, B5 |
+
+
 ### 시험 접점 (T0)
 
 T0(ADR 067)이 T6~T9·T8b의 완료 기준마다 시험을 먼저 넣었다. 시험은 아래에 적은 공개 접점만 부르고, 접점이 없던 동안은 같은 서명의 빈 함수(스텁)가 `NotImplementedError`를 던졌다. 각 태스크는 첫 수정에서 자기 C 번호의 표시를 떼고 스텁을 구현으로 바꿨다. 모든 스텁이 사라진 마지막 태스크 T8b에서 `shared/not-implemented.ts`·`tests/expected-failure.test.ts`와 `tests/helpers.ts`의 `expectedFailure`·`runExpectedFailure` 도우미를 지웠다(죽은 코드 금지). 아래 「공통 — 실패 예정 표시」는 T0~T8b 동안의 기록이며 지금 저장소에는 없다.
 
-#### 공통 — 실패 예정 표시 (T8b에서 삭제됨)
+#### 공통 — 실패 예정 표시 (T8b에서 삭제됨, #45 T0에서 되살림 — D61)
 
 - `shared/not-implemented.ts`: `export class NotImplementedError extends Error { constructor(criterion: string) }` — 메시지 `not implemented: <criterion>`, `name = "NotImplementedError"`.
 - `tests/helpers.ts`에 `expectedFailure(name: string, fn: () => unknown | Promise<unknown>): void`를 더한다. `node:test`의 `test(name, …)`를 등록하고, 본문은 `fn`이 `assert.AssertionError`나 `NotImplementedError`를 던질 때만 통과한다. 그 밖의 오류는 그대로 다시 던지고(실패 이유 고정), `fn`이 끝까지 돌면 `"<시험 이름>: now passes — remove marker"`로 실패한다. 시험 이름은 C 번호로 시작한다(`grep C23`). 환경 변수 `RELAY_T0_RUNXFAIL=1`이면 표시 없이 평범한 `test(name, fn)`로 등록한다(pytest `--runxfail`에 해당 — 실패 이유 증거를 낼 때만 쓴다). 도우미 자체는 표시 없는 자체 시험(단언 실패 → 통과, 다른 오류 → 실패, 끝까지 돎 → 실패)이 붙잡는다.
@@ -435,9 +722,98 @@ RPC 이름은 SDK `defineRpc`가 소문자만 받으므로(`^[a-z][a-z0-9._-]*$`
 - C42 — `.agents/skills/harness-install/SKILL.md`에 제목이 `Relay dashboard`를 담은 `###`/`####` 절이 하나 있고, 그 절(다음 같은 수준 제목 전까지)에 `python3 .agents/integrations/relay-dashboard/setup.py`, `without asking`, `2026-11-29`, `사내`, `installation report`, `installed`, `skipped`, `미확인`이 모두 있다.
 - C30 — ① `AGENTS.md`의 `## 4.`~`## 5.` 사이와 `AGENTS.ko.md`의 `## 4.`~`## 5.` 사이에 `` `relay/` ``가 있다(AGENTS.md는 "Cross-session exceptions" 줄 안). ② `.agents/integrations/relay-dashboard/README.md`에 `harnessRoot`·`repositories`·`trustedLogins`·`paseoCli`·`confirmWord`·`impactCheckedAt`·`freeText`·`77`·`69`·`setup.py`가 있다. ③ 루트 `README.md`에서 `.agents/integrations/relay-dashboard/README.md`를 담은 줄이 정확히 1줄이고, `trustedLogins`·`confirmWord`·`impactCheckedAt`·`pluginsEnabled`는 없다. ④ `docs/adr/NNN-relay-dashboard*.md`가 정확히 1개이고, `docs/README.md`가 그 파일 이름을, `docs/harness-changelog.md`가 `ADR NNN`을 담는다.
 
+
+#### #45 화면 렌더 (D49) — 시험과 미리 보기가 함께 쓰는 접점
+
+화면 모양 기준(C45~C64)은 fixture를 실제로 그린 결과를 단언한다. 판정 논리는 지금처럼 `client/logic/`에 두고(D25·D36), 이 접점은 「그 판정이 화면에 그려졌는가」만 붙잡는다.
+
+**의존성**: `react-dom` 19.2.3, `@types/react-dom` 19.2.7을 정확한 버전으로 `devDependencies`에 더한다(D34 확장). 시험 전용이며 `client/**`는 이를 import하지 않는다 — C19 허용 목록이 그대로 막는다.
+
+**파일**
+
+| 파일 | 하는 일 |
+|---|---|
+| `tests/render/host.ts` | 호스트 대역. `react-native`·`@getpaseo/plugin/client/ui`·`@getpaseo/plugin/client`가 내보내는 이름 중 화면이 쓰는 것을 태그가 붙은 HTML 요소로 그린다(아래 표). JSX 없이 `createElement`로 쓴다 — `tsconfig`의 `**/*.ts`가 형식 검사에 넣는다 |
+| `tests/render/render.ts` | `renderScreen`(아래 서명). esbuild가 `tests/render/entry.ts`(화면 컴포넌트, 직접 그릴 하위 컴포넌트 `Controls`·`ConfirmStageBody`·`StateBadge`·`Freshness`·`PendingCallout`, `queryClient`·`keys`를 다시 내보냄)를 위 세 모듈을 대역으로 바꿔 메모리에서 `cjs`로 번들한다(`alias`, `write: false`, 외부: `react`·`react/jsx-runtime`·`react-dom/server`·`@tanstack/react-query`·`zod`). 결과는 `tests/index.test.ts`처럼 `createRequire`로 평가한다. fixture를 `queryClient.setQueryData`로 채운 뒤 `renderToStaticMarkup`으로 그린다. 그리는 동안 `Date.now()`는 `now`, `process.env.TZ`는 `timeZone`으로 고정하고 끝나면 되돌린다 |
+| `tests/render/tree.ts` | 대역이 만든 마크업을 `RNode` 트리로 읽는다(대역이 내는 태그·속성만 다루면 된다) |
+| `tests/render/theme.ts` | 시험용 테마. 11개 토큰이 서로 다른 값이라 색으로 tone을 되짚을 수 있다(목업 다크 팔레트 값) |
+| `tests/render/preview.ts` | T2 미리 보기(C45·C46). `npm run preview -- --out <디렉터리> [--browser <실행 파일>]` |
+| `tests/fixtures/mock-ui.json` | 목업에서 손으로 옮긴 응답 계약 데이터: `{ "_source": {…}, "now": ISO, "data": { "overview": 카드 5장(#41 진행 중 72k, #12 응답 대기·확인, #18 응답 대기·질문·Paseo 확인 안 됨, #30 끝남·오래됨, #7 완료), "epics": { "41", "12", "7" }, "approvals": 확인 1건(#12, `irreversible`, `task: "I4"`)·질문 1건(#18), "preview30": ResumePreviewOutput } }`. #30 상세는 `mock-epic-30.json`을 쓴다. 각 값은 `overviewRpc.output`·`epicRpc.output`·`approvalsRpc.output`·`resumePreviewOutput`으로 해석돼야 한다. 로그 5건 변형은 시험 안에서 #41을 고쳐 만든다 |
+| `tests/client-render.test.ts` | C45~C64 시험(이름이 C 번호로 시작) |
+| `tests/spec-fidelity.test.ts` | C44 — 이 스펙을 읽어 대조표 ID를 센다 |
+
+**대역이 그리는 태그**
+
+| 원래 요소 | 그리는 태그 | 남기는 속성 |
+|---|---|---|
+| `View` | `div data-rn="View"` | `testID`→`data-testid`, `accessibilityLabel`→`aria-label`, `accessibilityRole`→`data-role`, `style`→인라인 CSS |
+| `Text` | `span data-rn="Text"` | 위와 같음 + `numberOfLines`→`data-lines` |
+| `Pressable` | `div data-rn="Pressable" data-k="<n>"` | 위와 같음 + `accessibilityState.disabled`→`aria-disabled`. `style`이 함수면 `{pressed: false}`로 부른다. `onPress`는 `data-k` 번호로 보관한다 |
+| `ScrollView` | `div data-rn="ScrollView"` | `style`과 `contentContainerStyle`을 합친다 |
+| `TextInput` | `div data-rn="TextInput"` | `value`를 글자로, `placeholder`→`data-placeholder`, `editable={false}`→`aria-disabled` |
+| `Icon` | `i data-rn="Icon" data-icon="<name>" data-color="<color>" data-size="<n>"` | 자식 없음 |
+| `SidebarRow` | `div data-rn="SidebarRow" data-icon="<icon>"` | `label`, `trailing` 자식 |
+| `AppState` | — | `currentState: "active"`, `addEventListener`는 `{ remove() {} }` |
+| `useRpc` | — | 부르면 「render seam: no RPC」로 거절되는 함수(값은 미리 채운 캐시에서만 온다) |
+| `openExternalUrl`, `navigation.openAgent` | — | 부른 인자를 `calls`에 적는다 |
+| 그 밖의 Paseo UI(`Modal` 등) | — | 쓰면 오류 — 화면이 새 호스트 요소를 쓰면 대역도 같이 늘려야 함을 시험이 알린다 |
+
+스타일은 RN 스타일 객체를 CSS로 옮긴다. 배열은 펼치고, 숫자는 `px`로 바꾼다(`flex`·`flexGrow`·`flexShrink`·`opacity`·`fontWeight`·`zIndex`는 단위 없음). `paddingHorizontal`처럼 RN에만 있는 키는 풀어 쓰고, `View`에는 RN 기본값(`display:flex; flex-direction:column; position:relative; box-sizing:border-box`)을 준다. 허용 목록 밖 키를 만나면 `render seam: unsupported style key <키>`로 던진다 — 대역이 모르는 모양을 조용히 넘기지 않게 하려는 것이다. 목록은 T0가 지금 `client/**`가 쓰는 키로 채운다.
+
+**서명**
+
+```ts
+// tests/render/render.ts
+export type ScreenName = "screen" | "overview" | "epic" | "approvals" | "sidebar";
+export interface RenderInput {
+  screen: ScreenName | { component: string; props: Record<string, unknown> }; // 단계 본문처럼 첫 렌더에 안 보이는 부분은 내보낸 하위 컴포넌트를 직접 그린다
+  data: { overview?: OverviewOutput; epic?: EpicOutput; approvals?: ApprovalsOutput; preview?: ResumePreviewOutput };
+  now: string;           // ISO — 그리는 동안의 Date.now()
+  timeZone?: string;     // 기본 "Asia/Seoul"
+  compact?: boolean;     // layout.compact, 기본 false
+  navigation?: boolean;  // false면 호스트 navigation 없음(R18), 기본 true
+}
+export interface RNode {
+  type: string;                      // data-rn 값
+  testID: string | null; label: string | null; role: string | null; disabled: boolean;
+  style: Record<string, string>;     // CSS 속성 → 값
+  attrs: Record<string, string>;     // data-icon, data-color, data-lines, data-placeholder …
+  text: string;                      // 이 노드 아래 글자 전부
+  children: RNode[];
+  key: number | null;                // Pressable의 data-k
+}
+export interface Rendered {
+  html: string;
+  root: RNode;
+  byTestID(id: string): RNode[];
+  byType(type: string): RNode[];
+  press(node: RNode): void;          // 보관한 onPress를 부른다(다시 그리지는 않는다)
+  calls: { openApprovals: number; openEpic: { repo: string; issue: number }[]; openAgent: string[]; openExternalUrl: string[] };
+}
+export function renderScreen(input: RenderInput): Promise<Rendered>;
+```
+
+**화면별 콜백**: `renderScreen`은 아래 props를 넘기고, 불리면 `calls`에 적는다. 이 이름이 곧 컴포넌트 props 이름이다(T4·T5·T6이 더한다). `overview` — `onOpen(repo, issue)`→`openEpic`, `onOpenApprovals()`→`openApprovals`. `epic` — repo·issue는 `data.epic`에서 가져오고, `onOpenApprovals()`→`openApprovals`. `approvals` — `onOpenEpic(repo, issue)`→`openEpic`. `screen`(전체 화면)은 탭을 내부 상태로만 바꾸므로 머리 단언(C55)에만 쓴다.
+
+**화면이 다는 `testID`**: `card`, `badge`, `fresh`, `progress`(마디 `seg`), `gauge`(`gauge-fill`·`tick-80`·`tick-100`), `hero`, `callout`, `cta`, `section:need`·`section:active`·`section:done`·`section:message`, `count`, `arrow`, `node`·`node-planned`, `task`, `pr`, `log`, `more`, `stat`, `kind`, `stage:idle`·`stage:confirm`·`stage:reject`, `approve`, `data`(원본 글자), `value`(값 글자), `warn`·`lines`(조건 줄, B2 예외), `affirm`(R19 체크 문구), `note`(R23 ③ 안내).
+
+**새 순수 함수 (`client/logic/`, React 없이 시험 가능 — C19 그대로)**
+
+| 모듈 | 내보내는 것 |
+|---|---|
+| `client/logic/icons.ts` (새) | `type Tone = "run" \| "warn" \| "danger" \| "done" \| "idle" \| "ok"`; `toneColor(colors: PluginTheme["colors"], tone: Tone): string`; `ICON_NAMES: readonly string[]`(이 파일 표의 이름 전부 — C51); 표 `STATE_ICON`(체인 상태 8개 + `"unknown"`), `NODE_ICON`, `REASON_ICON`, `TASK_ICON`, `PR_ICON`(`(state: string) => …`), `RECORD_ICON`, `ACTION_ICON` — 값은 `{ icon: string; tone: Tone; label: string }` |
+| `client/logic/view.ts` | `contextView(context, alive, now, waiting = false)` → `{ label, text, fill: number \| null, tone: Tone, status: string \| null, dim, caption }`(`ratio`는 지운다 — D59); `freshnessOf(values: Sourced<unknown>[], now): { state: "fresh" \| "stale" \| "unknown"; text: string \| null; a11y: string }`; `progressView(done, total, state: ChainState \| null): Tone[]`; `pendingFor(approvals: ApprovalsOutput \| undefined, repo, issue): { kind: "confirm" \| "question"; what: string; waited: string; task: string \| null } \| null`; `overviewGroups(cards): { id: "need" \| "active" \| "done"; title: string; cards: Card[] }[]`; `heroView(epic: EpicOutput): { label: string; tone: Tone }`; `taskStatus(epic, approvals): { status: "done" \| "current" \| "blocked" \| "wait"; note: string \| null }[]`(태스크 순서대로); `plannedNode(state: ChainState \| null): { label: string } \| null`; `timeRange(start: string, end: string \| null): string`; `doneStats(epic): { tasks: string; merged: number; sessions: number; span: string \| null }`; `ChainControls`에 `resume: boolean`을 더함 |
+| `client/logic/approval.ts` | `type ApprovalStage = "idle" \| "confirm" \| "reject"`; `nextStage(stage: ApprovalStage, event: "start" \| "reject" \| "cancel"): ApprovalStage` |
+| `client/logic/message.ts` | `MESSAGE_BEHAVIORS`의 `label`을 「끊고 전달」「끼워 넣기」로(`behavior` 값과 순서는 그대로) |
+
+`client/approvals.tsx`는 단계마다 본문을 그리는 `ConfirmStageBody`를 내보낸다 — 확인·거절 단계는 첫 렌더에 보이지 않으므로 시험이 이 컴포넌트를 직접 그린다.
+
+**실패 예정 표시**: #45 T0는 「공통 — 실패 예정 표시」의 `expectedFailure`·`NotImplementedError`를 같은 형식으로 되살린다. 새 순수 함수가 아직 없으면 스텁이 `NotImplementedError("C<번호>")`를 던진다. 마지막 표시를 떼는 태스크가 도우미와 스텁을 지운다(D61).
+
+
 ## 완료 기준 (테스트 가능한 형태)
 
-모든 기준은 저장소 안 시험으로 붙잡는다. 파이썬은 `.agents/hooks/*_test.py`와 `.agents/integrations/relay-dashboard/setup_test.py`, 플러그인은 `.agents/integrations/relay-dashboard/tests/*.test.ts`다. 번호는 첫 초안과 같게 두고 새 기준은 C31부터 붙였다.
+모든 기준은 저장소 안 시험으로 붙잡는다. 파이썬은 `.agents/hooks/*_test.py`와 `.agents/integrations/relay-dashboard/setup_test.py`, 플러그인은 `.agents/integrations/relay-dashboard/tests/*.test.ts`다. 번호는 첫 초안과 같게 두고 새 기준은 C31부터 붙였다. #45 화면 충실도 기준은 C44부터 붙였다.
 
 **T2 대기 기록**
 
@@ -506,6 +882,49 @@ RPC 이름은 SDK `defineRpc`가 소문자만 받으므로(`^[a-z][a-z0-9._-]*$`
 - [x] C41 (R27): 플러그인이 없으면 설치 1회, 같은 출처(이 디렉터리)에 있으면 설치 0회, 다른 출처에 있으면 설치·제거 0회에 `1`로 끝나고 `등록 확인 실패 — 다른 출처에 설치됨: <출처>`가 나온다(D46). 마지막 `plugin ls --json`에 이 플러그인이 켜져 있고 `status`가 `running`이며 오류가 없으면 0, 꺼져 있거나 `failed`이거나 적재 오류가 있으면(Paseo 버전 비호환 포함) `1`로 끝나고 `등록 확인 실패 — <사유>` 줄에 오류 원문이 있다. 가짜 CLI의 목록 항목은 Paseo 0.18.1 `PluginListItemSchema` 모양(`version` 없음, `error`는 있을 때만)이다.
 - [x] C42 (R27): `harness-install` 스킬 본문에 이 단계가 묻지 않고 실행되며(사용자 결정 2026-11-29), `사내` 프로필에서도 같게 동작하고, 결과(설치·건너뜀·미확인)를 설치 보고에 적는다는 문구가 있음을 문구 계약 시험이 확인한다.
 
+**#45 T1 스펙 개정**
+
+- [ ] C44 (R28): 시험이 이 스펙의 「화면 충실도」 절을 읽으면, 요소 대조표에 `F-H1`~`F-H12`, `F-C1`~`F-C12`, `F-D1`~`F-D19`, `F-N1`~`F-N11`, `F-A1`~`F-A15`, `F-RS1`~`F-RS8`, `F-K1`~`F-K6`, `F-M1`~`F-M3`, `F-S1`~`F-S3`, `F-X1`~`F-X8`의 97개 ID가 각각 정확히 한 행에 있다. 행마다 결정 칸이 「아이콘화」「유지」「삭제」「기록된 변경」 중 하나이고, 이유 칸이 비어 있지 않다.
+
+**#45 T2 미리 보기 렌더**
+
+- [ ] C45 (R37): `npm run preview -- --out <임시 디렉터리>`를 실행하면 그 디렉터리에 `home.html`·`epic-41.html`·`epic-12.html`·`epic-30.html`·`epic-7.html`·`approvals.html`·`approval-confirm.html` 7개가 생긴다. 파일마다 그 화면의 뿌리 `testID`가 있고 `<script`는 없다. `--out`이 플러그인 디렉터리 안을 가리키면 아무 파일도 쓰지 않고 0이 아닌 코드로 끝난다.
+- [ ] C46 (R37): 같은 명령에 `--browser <가짜 실행 파일>`을 주면, HTML 하나마다 그 실행 파일이 셸 없이 정확히 한 번 불리고 인자에 `--headless`, `--screenshot=<out>/<이름>.png`, `--window-size=1440,<높이>`, `file://<out>/<이름>.html`이 있다. `--browser`가 없으면 어떤 프로세스도 띄우지 않는다.
+
+**#45 T3 공통 표시 요소**
+
+- [ ] C47 (R30·B6): `chainStates` 8개와 「확인 안 됨」 각각으로 `StateBadge`를 그리면, 배지가 Icon 1개(이름이 아이콘 집합 표와 같음)와 Text 1개(짧은 문구 = 상태 문구에서 「종료 · 」를 뗀 것)를 담는다. Icon의 `color`와 Text 색은 표의 tone 토큰 값과 같고, 배지의 접근성 이름은 상태 전문이다.
+- [ ] C48 (R31): 살아 있는 세션 토큰 72,000으로 `Gauge`를 그리면 채움 폭이 `60%`, 80k 눈금이 `66.67%`(폭 1), 100k 눈금이 `83.33%`(폭 2, `foreground`)에 있고 「72k」가 보인다. 88,000이면 채움이 `statusWarning`, 응답 대기 세션이면 `foregroundMuted`이고, 120,000을 넘으면 폭이 `100%`다. 토큰이 `null`이면 막대가 없다. 게이지 판은 사유 글(「확인 안 됨 — 이 제공자는 산출하지 않음」 등)을 `warn`으로 보이고, 카드의 작은 게이지는 「확인 안 됨」만 보이며 사유 전문은 접근성 이름에 둔다. `contextView`의 `fill`·`tone`·`status`가 같은 값을 내고, `ratio` 필드는 없다.
+- [ ] C49 (R32·R33): `ProgressBar`를 done 4, total 7, 진행 중으로 그리면 마디 7개 중 앞 4개가 `foreground`, 다섯째가 `accent`, 나머지가 `border`이고, 접근성 이름이 「태스크 4/7 완료」다. 응답 대기면 다섯째가 `statusWarning`이고, 끝난 체인·완료면 현재 마디 색이 없다.
+- [ ] C50 (R29 B1·R4): `freshnessOf`는 확인 안 됨 > 오래됨 > 신선 순으로 가장 나쁜 값을 고르고, 같으면 더 오래 전에 읽은 값을 고른다. 그린 결과는 신선하면 글자 없는 채운 점, 오래됨이면 빈 점 + 「<출처> N분 전」, 확인 안 됨이면 `CircleHelp` + 「<출처> 확인 안 됨」이고, 접근성 이름에 모든 출처와 시각이 있다. 화면 단위 단언(값별 캡션 꼴 Text 0개, 카드마다 `fresh` 1개)은 C52의 「화면 공통 단언」으로 C55·C60·C64가 진다.
+- [ ] C51 (R30): `client/**/*.tsx`·`index.client.tsx`에 색 글자값(`#` 16진, `rgb(`, `hsl(`)이 없다. `Icon`의 `name`과 `SidebarRow`의 `icon` 값은 `client/logic/icons.ts` 표에서만 오고, 소스에 Lucide 이름 문자열을 직접 쓰지 않는다(`sidebar.tsx`의 `Route`도 표로 옮긴다). `ICON_NAMES`는 모두 시험이 가진 확인 목록(「아이콘 집합」 절의 30개와 같음) 안에 있다.
+- [ ] C52 (R30 B5): T3 공통 요소(`StateBadge`·`PendingCallout`, 그리고 확인 안 됨 상태의 `Freshness`)를 직접 그리면(`screen: { component, props }`) 각각 Icon이 1개 이상이고, 모든 Icon 노드는 같은 부모 안에 Text가 있거나 접근성 이름을 가진 조상 안에 있다. **화면 공통 단언**(이 기준이 정의하고 C55·C60·C64가 각 화면에서 진다): ① 값별 캡션 꼴(`/(방금|\d+(초|분|시간|일) 전) 확인$/`)에 맞는 Text가 0개다 — 종류 배지 「확인」처럼 그 꼴이 아닌 글자는 걸리지 않는다 ② `card`마다 `fresh`가 정확히 1개다 ③ Icon이 1개 이상이고, 모든 Icon이 위 짝 규칙을 따른다 ④ 아이콘만 있는 단추는 접근성 이름과 최소 높이 44px를 갖는다.
+
+**#45 T4 홈·에픽 카드**
+
+- [ ] C53 (R32): 카드 5장 fixture로 전체 현황을 그리면 구역이 「내 응답 필요」(2)·「진행 · 멈춤」(2)·「최근 완료」(1) 순서로 있고, 각 구역의 개수 알약이 카드 수와 같다. 「내 응답 필요」 부제에는 확인·질문 아이콘과 개수가 있다. 빈 구역은 그리지 않는다. `compact: false`면 카드 묶음이 `flexDirection: row`·`flexWrap: wrap`이고 카드 최소 폭이 360이며, `compact: true`면 `column`이다. 「저장소」 구역은 없고, 읽지 못한 저장소만 경고 한 줄씩 있다.
+- [ ] C54 (R32): 확인 대기 기록 1건이 가리키는 #12 카드를 그리면 경고색 테두리, `callout`(「승인 대기 · N분째」 + 기록의 `what` 2줄), 경고색으로 채운 「승인 검토」 `cta`가 있고, `cta`를 누르면 승인 대기함 탭 열기가 1회 불린다. 질문 기록의 #18 카드 `cta`는 「답하기」다. 끝난 #30 카드의 `cta` 「재개…」를 누르면 그 에픽 상세 열기가 1회 불린다. #41·#7 카드에는 `cta`가 없고, 카드를 누르면 상세 열기가 불린다. 승인 대기함이 `unknown`이면 `callout`이 없다. 오래된 카드의 값은 불투명도 0.5다.
+- [ ] C55 (R29·R32): 전체 현황 fixture의 카드마다 고정 문구 덩어리가 12자 이하이고 그 합이 40자 이하이며, 제목·「다음」·막힘 사유는 `data`로 그려져 `numberOfLines` 2를 갖는다. 카드에 `issueState` 원문(`OPEN`), 에이전트 id, 「현재 세션」이 없다. 화면 머리에는 `RefreshCw` 아이콘 단추(접근성 이름 「지금 다시 읽기」), 아이콘이 붙은 탭 단추 3개, 대기 건수 알약, 출처별 신선도 표시 2개(GitHub·Paseo)가 있고, 신선도 설명 문장은 없다. 전체 현황 화면에서 화면 공통 단언(C52)이 성립한다.
+
+**#45 T5 에픽 상세·세션 체인**
+
+- [ ] C56 (R33): 진행 중(#41)·응답 대기(#12)·끝남(#30)·완료(#7) fixture를 그리면 `hero` 라벨이 차례로 「지금 S3 처리 중」·「승인 후 이어짐」·「다음 세션 첫 행동」·「체인 종료 · 완료」이고, 테두리가 차례로 `accent`·`statusWarning`·`border`·`border`다. #12에는 「승인 검토」 단추가 든 `callout`이 있고, 그 단추를 누르면 승인 대기함 탭 열기가 불린다. #7에는 아이콘이 붙은 `stat` 4개(태스크 5/5, 머지 PR 수, 세션 수, 기간)가 있다. 머리에는 `StateBadge`, `ProgressBar`, `ExternalLink` 아이콘이 붙은 「GitHub」 단추가 있고, 「닫힘」 칩은 이슈가 닫혔을 때만 있다.
+- [ ] C57 (R31·R33): #41 게이지 판에 큰 숫자 「72k」, 「/ 100k 교대선」, 눈금 글자 「80k」·「100k」, 상태 라벨 「여유 28k」가 있고, 막대 기하가 C48과 같다. #12의 살아 있는 세션은 「대기」 라벨과 `foregroundMuted` 채움이다. #30에는 「실행 중인 세션 없음」이 있고, 끝난 세션마다 「마지막 측정값」 작은 막대(100k 선) 또는 그 사유 글이 있다. 체인 노드 안에는 컨텍스트 값이 없다.
+- [ ] C58 (R34): 노드가 N개인 체인을 그리면 노드 사이에 `arrow`(Icon `ArrowRight`)가 N−1개 있고, 예정 노드가 있으면 그 앞에 1개가 더 있다. 예정 노드(`node-planned`)는 점선 테두리이고, 라벨이 체인 상태에 따라 진행 중 「100k 도달 시 생성」, 멈춤 예약됨 「띄우지 않음」, 응답 대기 「승인 후 생성」, 종료 · * 「재개 대기」이며, 완료·세션 없음·확인 안 됨에는 예정 노드가 없다. 예정 노드에는 에이전트 id와 탭 단추가 없다. 살아 있는 마지막 노드는 2px `accent` 테두리(응답 대기면 `statusWarning`)이고, 끝난 노드는 1px `border`다. 시각은 `MM/DD HH:mm – HH:mm`(시험 시간대 고정)이고, 트리 어디에도 ISO 시각 문자열(`T\d\d:\d\d`)이 없다. 사유 「사용자 중지」는 Icon `OctagonX`·`statusDanger`다. 노드마다 고정 문구 합이 24자 이하이고, 「handoff-from 라벨로 연결」 글자가 없다.
+- [ ] C59 (R33): #41을 그리면 완료 태스크는 `SquareCheck`·`foreground`, 첫 미완료 태스크는 `SquareDot`·`accent`, 나머지는 `Square`·`foregroundMuted`다. #12에서는 대기 기록의 `task`(I4)와 같은 태스크가 `TriangleAlert`·`statusWarning`과 「확인 대기 · N분째」 메모를 갖고, 다른 미완료 태스크는 `Square`다. 끝난 체인(#30)에는 현재 태스크가 없다. PR 칩은 `MERGED`면 `GitMerge`·`foreground`, `OPEN`이면 `GitPullRequest`·`accent`, `CLOSED`면 `GitPullRequestClosed`·`foregroundMuted`이고 「#n」을 담는다. 태스크 행마다 고정 문구 합이 16자 이하다.
+- [ ] C60 (R33·R29 B7): 신뢰 진행 로그가 5건인 fixture를 그리면 `log` 항목이 3개이고 「더 보기 2」 `more` 단추가 1개다. `compact: false`면 재개 지점과 게이지 판, 태스크와 진행 로그가 각각 한 `flexDirection: row` 안에 있고, `compact: true`면 `column`이다. #41·#12·#7·#30 에픽 상세에서 화면 공통 단언(C52)이 성립한다.
+
+**#45 T6 승인 대기함·제어**
+
+- [ ] C61 (R35): 승인 대기함 fixture를 그리면 확인 기록 카드는 `kind` 배지(`ShieldAlert`·「확인」)를 갖고, `irreversible`이면 `ShieldX`·`statusDanger`·「복구 불가」 배지를 더 갖는다. 질문 카드는 `MessageCircleQuestion`·「질문」 배지를 갖는다. 영향 범위는 항목마다 Text 1개다. 지문(16자) 문자열은 트리에 없다. 두 구역 머리에 개수 알약이 있고, 왼쪽 필터와 정책 안내 문장은 없다. 에픽 칩을 누르면 그 에픽 상세 열기가 1회 불린다.
+- [ ] C62 (R35·R19): `nextStage`는 대기에서 `start`로 확인 단계, `reject`로 거절 단계로 옮기고, 두 단계에서 `cancel`로 대기로 돌아가며, 그 밖의 조합은 단계를 바꾸지 않는다. 대기 단계 카드의 결정 단추는 「거절…」「승인 절차 시작」 둘뿐이고 체크 칸·입력 칸이 없다(머리 칩·탭 단추는 결정 단추가 아니다). 시험 안에서 영향 범위를 만료로 고친 fixture에서는 「승인 절차 시작」이 닫혀 있고(`aria-disabled`) 「다시 확인 요청」이 열려 있으며, 주인 세션이 끝난 것으로 고친 fixture에서는 「기록 닫기」가 있다. 확인 단계는 카드 테두리 `statusDanger`, R19 체크 문구(`affirm`), placeholder가 `confirmWord`인 입력 칸, `statusDanger`로 채운 「<confirmWord> 승인」 단추를 갖고, 체크와 입력이 맞기 전에는 그 단추가 닫혀 있다(`confirmView`). 거절 단계에는 사유 입력·「거절 보내기」·「취소」만 있다. 대기·거절 단계에는 위험 색으로 채운 단추가 없다.
+- [ ] C63 (R36): C63·C64의 체인 제어는 `Controls`를 에픽 fixture를 props로 직접 그려 단언한다(`screen: { component: "Controls", props }`) — 에픽 상세(`epic.tsx`, T5)를 거치지 않으므로 T6이 T5보다 먼저 머지돼도 표시를 뗄 수 있다. #41의 도구 막대 단추는 아이콘 `Play`·`CirclePause`·`OctagonX`·`MessageSquare`를 문구와 함께 갖는다. 「시작/재개…」는 #41(살아 있음)·#12(응답 대기)·#7(완료)에서 닫히고 #30(끝남)에서 열린다(`chainControls().resume`). #30은 첫 렌더에서 재개 판이 열려 있다. 재개 판의 닫기는 `X` 아이콘 단추(접근성 이름 「닫기」)이고, 판에 「handoff-from=」·「교대 기준」 글자와 기본값 설명 문장이 없다. 메시지 판은 따로 된 「메시지」 구역(`section:message`)에 있고, 전달 방식 단추가 「끊고 전달」「끼워 넣기」이며, 고르기 전에는 「보내기」가 닫혀 있다(C20 그대로).
+- [ ] C64 (R29): 승인 대기함·체인 제어·재개 판·메시지 판 fixture를 그리면 고정 문구 덩어리가 모두 12자 이하다(예외: `warn`·`lines` 줄, `affirm`, `note`). 승인 대기함과 체인 제어에서 화면 공통 단언(C52)이 성립한다.
+
+**#45 T7 독립 리뷰**
+
+- [ ] C65 (§13-3·R28): 독립 리뷰(team-review)가 C44~C64를 판정해 PASS한다. 리뷰는 T2 미리 보기 스크린샷 7장을 해당 목업 보드(Main·EpicCard·EpicDetail·EpicBlocked·EpicEnded·EpicDone·Approvals)와 나란히 놓은 비교 기록을 남기고, 남은 차이마다 대조표 행이 있는지 확인한다(없으면 표를 고친다). 실제 Paseo 앱 화면을 볼 수 있으면 그 관측을, 볼 수 없으면 그 사실을 검증 기록에 적는다. `python3 .agents/hooks/integrity-check.py`가 fail 0이다. integrity-check 부분은 시험이, 나머지는 리뷰가 판정한다.
+
 ## 결정 사항
 
 ### 사용자 결정
@@ -544,16 +963,16 @@ RPC 이름은 SDK `defineRpc`가 소문자만 받으므로(`^[a-z][a-z0-9._-]*$`
 | D22 | 매니페스트는 상한 없이 `>=0.18.1`, 호환성은 R27 6단계 등록 확인이 판정하고 실패는 0이 아닌 결과로 보고(오케스트레이터 잠정 결정, 사용자 보고 대상) | 상한을 미리 두면 「최신 Paseo 설치 + UI 부착」(D0)이 다음 마이너 버전부터 설계상 실패한다. Paseo 안내도 깨지는 릴리스가 나온 뒤에 상한을 두라고 한다 | 깨지는 버전이 확인되면 그 버전 미만으로 상한을 둔다 |
 | D23 | `사내` 프로필에서도 T9가 똑같이 동작(오케스트레이터 잠정 결정, 사용자 보고 대상) | Paseo와 이 플러그인 설치는 루트 하네스 파일 수정·커밋이 아니고 저장소 데이터를 밖으로 보내지 않는다(§5·§11) | R27에 `사내`일 때 건너뛰는 분기를 더한다 |
 | D24 | **D48이 대체(T9)** — 설정 쓰기는 공식 경로 확인 전까지 하지 않고 입력값만 출력 | 설정 하위 명령이 없고, 문서화되지 않은 데몬 파일을 고치면 C40의 `config.json` 불변 조건과 다른 플러그인 설정을 깰 수 있다 | U12가 확인되면 R27 5단계에 그 경로를 쓴다 |
-| D25 | T6 화면 논리는 React 없는 `client/logic/`에 두고 컴포넌트는 그 함수를 부르기만 한다 | `node:test`는 react-native를 불러오지 못하고, T0는 의존성을 더하지 않는다 | 렌더러 시험 의존성을 더하고 단언을 컴포넌트 시험으로 옮긴다 |
+| D25 | **D49가 일부 대체(#45)** — T6 화면 논리는 React 없는 `client/logic/`에 두고 컴포넌트는 그 함수를 부르기만 한다(이 절반은 그대로). 컴포넌트 렌더 시험을 두지 않는다는 결과는 D49가 바꿨다 | `node:test`는 react-native를 불러오지 못하고, T0는 의존성을 더하지 않는다 | 렌더러 시험 의존성을 더하고 단언을 컴포넌트 시험으로 옮긴다(D49가 이렇게 했다) |
 | D26 | T0가 `shared/control-contracts.ts`를 완성된 형태(스키마만, 논리 없음)로 넣는다 | T7보다 먼저 하는 T6가 `ResumePreviewOutput`을 쓴다. 스키마는 동작이 아니라 정해 둔 접점이고, 스키마를 쓰는 시험은 모두 스텁 서비스도 부르므로 먼저 통과하는 시험이 없다 | T7이 스키마를 쓰고 T6는 지역 인터페이스로 타입을 맞춘다 |
-| D27 | 목업 #30은 응답 계약 형태의 `tests/fixtures/mock-epic-30.json`이 된다 | 목업은 추적되지 않는 HTML이라, 저장소 안에 남는 운반체는 추적되는 fixture뿐이다 | 미리 보기 모드를 만들면 클라이언트 미리 보기 모듈로 옮긴다 |
+| D27 | 목업 #30은 응답 계약 형태의 `tests/fixtures/mock-epic-30.json`이 된다 | 목업은 추적되지 않는 HTML이라, 저장소 안에 남는 운반체는 추적되는 fixture뿐이다 | 미리 보기 모드를 만들면 클라이언트 미리 보기 모듈로 옮긴다. #45 T2의 미리 보기는 `tests/render/`에 두고 이 fixture를 그대로 읽으므로 옮기지 않는다(D49) |
 | D28 | `pauseAfterTask`는 표지가 하나라도 있으면 `marker-exists`로 거절한다 | `stop`이 조용히 `after-task`로 낮아지는 것을 막는다 | R17에서 덮어쓰기를 허용한다 |
 | D29 | 제어의 진행 중 판정 키는 `agentId`(한 에이전트의 제어는 모두 차례로) | 기록은 에이전트에 속한다. 「같은 대상」의 가장 단순한 올바른 뜻이다 | 기록 동작은 기록 id를 키로 삼는다 |
 | D30 | `setup.py` 종료 코드는 0/1/3/64, 미확인 = 3 | 「건너뜀·미확인」과 「등록 실패」를 가른다. `context`의 3 = 값 없음과 같은 뜻 | 종료 코드 표를 바꾼다 |
 | D31 | **D46이 대체(T9)** — 재설치 = `paseo plugin update <id>`, 설치된 버전은 `plugin ls` 항목의 `version`에서 읽고 없으면 다른 버전으로 본다 | 관측된 CLI 동사는 install·update뿐이고, 필드 이름은 미확인이다(U10) | T9가 Paseo 문서를 읽은 뒤 동사·필드를 바꾼다(fixture 데이터만 바뀌고 단언은 그대로) |
 | D32 | 켜기 = `config.json`의 `pluginsEnabled`만 고친 뒤 `paseo reload --json` | explorer F2가 Paseo SKILL.md의 이 절차를 인용했다 | T9 확정 — T8a 실측(`appliedPaths: ["pluginsEnabled"]`, 재시작 불필요)으로 이 절차를 유지한다(U10) |
 | D33 | 재개 프롬프트는 첫 줄과 봉투 줄을 `\n`으로 잇는다 | 「한 줄을 붙인다」만으로는 구분자가 열려 있다 | R14에서 구분자를 바꾼다 |
-| D34 | 클라이언트 의존성은 `react` 19.2.3·`react-native` 0.86.3·`@types/react` 19.2.18·`@tanstack/react-query` 5.90.11을 정확한 버전으로 `devDependencies`에 둔다(peer 아님). T8b부터 `esbuild` 0.28.2도 정확한 버전으로 둔다 — `tests/index.test.ts`가 Paseo 컴파일러를 흉내 내 서버 입구를 번들할 때만 쓴다(D45) | 앱이 런타임을 제공하고 플러그인은 형식 검사에만 쓴다. React·RN은 `@getpaseo/plugin` 0.18.1이 스스로 빌드한 버전(그 패키지의 devDependencies)이고 peer 범위(`react >=19.1.0 <20`, `react-native >=0.81.5`) 안이다. react-query는 0.18.1 `plugin init` 스캐폴드의 하한이다. 비공개 패키지라 peer로 선언할 소비자가 없다 | 앱이 묶은 실제 버전을 T8a에서 확인해 맞춘다 |
+| D34 | 클라이언트 의존성은 `react` 19.2.3·`react-native` 0.86.3·`@types/react` 19.2.18·`@tanstack/react-query` 5.90.11을 정확한 버전으로 `devDependencies`에 둔다(peer 아님). T8b부터 `esbuild` 0.28.2도 정확한 버전으로 둔다 — `tests/index.test.ts`가 Paseo 컴파일러를 흉내 내 서버 입구를 번들할 때만 쓴다(D45). #45부터 `react-dom` 19.2.3·`@types/react-dom` 19.2.7도 정확한 버전으로 둔다 — 렌더 시험·미리 보기 전용이다(D49) | 앱이 런타임을 제공하고 플러그인은 형식 검사에만 쓴다. React·RN은 `@getpaseo/plugin` 0.18.1이 스스로 빌드한 버전(그 패키지의 devDependencies)이고 peer 범위(`react >=19.1.0 <20`, `react-native >=0.81.5`) 안이다. react-query는 0.18.1 `plugin init` 스캐폴드의 하한이다. 비공개 패키지라 peer로 선언할 소비자가 없다 | 앱이 묶은 실제 버전을 T8a에서 확인해 맞춘다 |
 | D35 | 플러그인이 자기 `QueryClient` 하나를 두고 화면·사이드바를 각각 `QueryClientProvider`로 감싼다. 조회·변경 모두 자동 재시도 없음 | 앱이 provider를 주는지 0.18.1 문서로 확인하지 못했다. 자기 provider는 앱 provider가 있어도 안쪽에서 이기므로 어느 쪽이든 같은 캐시를 쓴다. R21은 변경의 자동 재시도를 금한다 | 앱 provider가 확인되면 감싸기를 지운다 |
 | D36 | 화면 판정은 시험 접점 표의 다섯 모듈 밖에 `client/logic/view.ts`(값·신선도 표시, 「목록 잘림」, 컨텍스트 게이지, 제어 열림, 제어 결과 문구)·`client/logic/approval.ts`(승인·답변 열림)와 `resume.ts`의 `resumeRequest`·`resumeBlockedText`에 둔다. 재개 요청의 mode·thinking은 고른 제공자가 마지막 세션과 같을 때만 싣는다. 재개 화면에서 제공자를 바꾸면 모델 칸을 비우고, 마지막 세션의 제공자로 되돌리면 그 모델을 되살린다(`resumeModelFor`) | D25 — 컴포넌트는 판정을 두지 않는다. mode·thinking 값은 제공자별이라 다른 제공자로 옮기면 서버 검증(R14)에서 거절된다 | 모듈을 합치거나, 다른 제공자의 mode 선택 UI를 더한다 |
 | D37 | 30초 다시 읽기의 「화면이 보임」은 조회하는 컴포넌트가 마운트된 상태로 본다(내부 탭을 바꾸면 그 탭 조회는 멈춘다). 앱 상태는 `AppState`로 읽는다 | 0.18.1 화면 props에 보임 여부가 없다. 폐기 패널도 `AppState`만 썼다 | 호스트가 보임 신호를 주면 `refetchInterval` 입력에 연결한다 |
@@ -568,6 +987,19 @@ RPC 이름은 SDK `defineRpc`가 소문자만 받으므로(`^[a-z][a-z0-9._-]*$`
 | D46 | 설치 여부는 버전이 아니라 설치 출처로 판정한다: 이 플러그인 항목의 `installation.identity`가 `{kind: "directory", path: <이 디렉터리>}`이면 건너뛰고, 다른 출처면 아무것도 바꾸지 않고 등록 확인 실패(1)로 보고한다. `plugin update`는 쓰지 않는다 | Paseo 0.18.1 `plugin ls --json` 항목(`PluginListItemSchema`)에 버전 필드가 없다. 디렉터리 설치는 제자리라 같은 출처면 늘 저장소의 코드다. 같은 id로 다시 `install`하면 데몬이 `already configured`로 거절하고, `remove`는 `plugin-settings/<id>`까지 지워 사용자 설정이 사라진다(데몬 `removePlugin` 실측) — 데이터 손실이라 묻지 않고 하지 않는다 | Paseo가 설정을 보존하는 재설치·출처 변경 명령을 주면 그 argv로 다른 출처를 바꾼다 |
 | D47 | 등록 확인 성공은 `enabled === true`, `status === "running"`, `error` 없음(`null`·빈 문자열 포함), 출처가 이 디렉터리일 때다 | 실물 항목은 오류가 없으면 `error` 키 자체를 뺀다(`error: z.string().optional()`) — 「필드 없음 ⇒ 실패」였던 이전 문구로는 정상 설치도 실패한다. `status`는 `running`·`disabled`·`failed` 세 값이다 | 상태 값이 늘면 성공 집합을 다시 정한다 |
 | D48 | 설정은 쓰지 않고 입력값만 출력한다(`harnessRoot`·`repositories`·`paseoCli`). `paseoCli`는 실행한 `paseo`의 절대 경로다 | 공식 쓰기 경로 `settings.<id>.write` RPC는 데몬 클라이언트(웹소켓 연결·인증)가 있어야 하고 CLI가 없다 — 표준 라이브러리만 쓰는 설치 도우미에 클라이언트를 들이는 값보다 한 번 입력하는 값이 싸다. 플러그인 서버 `PATH`에 `paseo`가 없다(U3) | Paseo CLI에 설정 쓰기 명령이 생기면 그 argv로 바로 쓴다 |
+| D49 | (D25 일부 대체) 화면 모양은 렌더 시험으로 붙잡는다. 시험 전용 `react-dom` 19.2.3·`@types/react-dom` 19.2.7(정확한 버전, devDependencies)과 `tests/render/`의 호스트 대역을 쓴다. 대역은 `react-native`·`@getpaseo/plugin/client/ui`·`@getpaseo/plugin/client`를 태그가 붙은 HTML로 그리고, 허용 목록 밖 스타일 키를 만나면 던진다. esbuild(D34)가 화면 입구를 대역으로 바꿔 메모리에서 번들하고, `renderToStaticMarkup`이 fixture를 그리며, 시험은 그 결과를 트리로 읽어 단언한다. 같은 접점이 미리 보기 HTML과, Chrome 경로를 주면 스크린샷까지 만든다. 판정 논리는 그대로 `client/logic/`에 둔다 | R7 ⑤ 게이지가 계산만 되고 그려지지 않은 채 C19~C22·C35~C37을 통과했다 — 논리·import 시험은 모양을 못 붙잡는다. 다른 후보는 이렇다. react-native-web은 RN 스타일을 더 실제에 가깝게 옮기지만 의존성이 더 늘고(0.21.4 약 3 MB + 하위 의존), 스타일이 생성된 클래스 CSS로 빠져 트리 단언이 어렵다. react-test-renderer는 React 19에서 폐기 예고됐다. 컴포넌트를 함수로 불러 그리는 방법은 훅 때문에 안 된다. 비용은 패키지 3개(react-dom·scheduler·@types/react-dom) 약 7.4 MB이고 런타임 번들에는 0이다 | 실기기 수준 모양이 필요하면 `tests/render/host.ts`를 react-native-web 별칭으로 바꾸고 단언을 그 출력에 맞춘다 |
+| D50 | 아이콘은 Paseo `Icon`에 lucide-react-native의 내보내기 이름(PascalCase)을 넘긴다. 이름은 `client/logic/icons.ts` 표 하나에만 두고, 설치된 Paseo 0.18.1 앱 번들에서 내보내기로 확인한 목록 안에서만 고른다. 인라인 SVG(`{svg}`)는 쓰지 않는다 | 0.18.1 앱 번들 실측: 호스트가 lucide-react-native 1.50.0을 묶고, `Icon`의 `name`을 그 모듈 내보내기에서 이름 그대로 찾으며(`Reflect.get`), 모르는 이름은 아무것도 그리지 않는다. 그래서 오타는 조용히 사라진다 — 표 하나와 확인 목록 대조 시험(C51)이 그 길을 막는다. SVG는 Lucide에 없는 모양이 필요할 때만 쓸모가 있다(YAGNI) | 실기기에서 이름이 안 그려지면 표만 고친다(인라인 SVG로 바꾸는 것도 표 안에서 한다) |
+| D51 | 상태 색은 호스트 토큰을 tone 여섯 개로 대응한다(「상태 색 토큰」 표, 지역 모듈 `toneColor`). 목업의 옅은 배경색(`--run-bg` 등)은 만들지 않고 2px 색 테두리와 `surface` 토큰으로 대신한다 | `ui.d.ts`는 색 토큰을 내보내지 않고, 테마는 `PluginHostProps.theme.colors` 11개뿐이다. 토큰 값의 형식(16진·rgb)이 계약에 없어서 투명도를 덧붙여 섞으면 형식에 따라 깨진다(U15) | 토큰 형식이 확인되면 `toneColor`에 옅은 배경 tone을 더한다 |
+| D52 | 신선도 표시는 카드·구역마다 하나(가장 나쁜 값)이고, 신선하면 점만 보인다. 값별 출처·시각은 그 표시의 접근성 이름에 둔다. 읽지 못한 값의 「확인 안 됨」 문구는 값 자리에 그대로 둔다(R4). G1 문구를 함께 고쳤다 | 값마다 붙은 「GitHub · N분 전 확인」 캡션이 화면 글자에서 가장 큰 몫이었다(사용자 지시 2026-11-29). 결정을 바꾸는 것은 값이 오래됐는지·못 읽었는지이고, 그럴 때만 글자가 붙는다 | 값마다 시각이 필요하면 `Freshness`를 값 단위로 다시 단다 |
+| D53 | 현재 태스크는 도출한다. 체인이 진행 중·멈춤 예약됨이면 첫 미완료 태스크가 현재다. 응답 대기면 대기 기록의 `task`와 같은 ID인 태스크(없으면 첫 미완료)가 막힘이다. 끝난 체인에는 현재 태스크가 없다 | 태스크 계약은 `done`만 갖는다. 목업의 진행 막대도 「i === done」인 칸을 현재로 그린다(EpicCard 논리) — 체크리스트를 순서대로 처리하는 이어달리기 규칙과 같다. 기록의 `task`는 에이전트가 직접 쓴 값이라 가장 직접적인 막힘 근거다 | 서버가 태스크별 상태를 계약에 싣으면 그 값으로 바꾼다 |
+| D54 | 예정 노드는 화면이 체인 상태에서 만드는 표시용 노드다(라벨은 F-N5). Paseo 세션이 아니므로 id·탭 단추·시각이 없고, 점선과 `CircleDashed`로 실제 노드와 구별한다 | 다음 주자가 어디서 올지가 목업 안 A의 정의 요소이고, 그것은 체인 상태만으로 정해진다. 실제 세션처럼 보이면 없는 세션을 제어하려 들게 된다 | 예정 노드를 지우려면 `plannedNode`가 늘 `null`을 내게 한다 |
+| D55 | 카드의 막힘 알림은 클라이언트가 이미 읽는 승인 대기함 응답을 에픽(`repo`·`issue`)으로 맞춰 만든다. 서버 카드 계약은 바꾸지 않는다. 대기함을 읽지 못하면 알림을 그리지 않는다(배지는 응답 대기 그대로) | 화면과 사이드바가 이미 같은 조회를 쓰므로(D35 캐시 공유) 새 RPC나 필드가 필요 없다(§16). 대기함을 못 읽었는데 「막힘 사유 없음」처럼 보이면 사실을 꾸미게 된다 | 카드 계약에 대기 요약 필드를 더하고 서버에서 맞춘다 |
+| D56 | 확인 기록의 승인 단추 이름은 「<confirmWord> 승인」(원본 글자, 1줄)이고, 위험 색 채움은 확인 단계 안에서만 쓴다 | 목업의 「prod apply 승인」처럼, 누르기 직전에 대상 이름을 한 번 더 보게 한다. 대기 단계부터 위험 색이면 그 색이 경고 구실을 못 한다(Components 「이 색 버튼은 확인 단계 안에서만 채움」) | 고정 이름 「이 1건 승인」으로 되돌린다 |
+| D57 | 「시작/재개…」 열림은 R14를 화면 쪽에서 미리 판정한 것이다. 체인을 읽었고, 완료가 아니고, 마지막 세션이 없거나 끝났거나 표지에 `honoredAt`이 있으며, 같은 세션에 변경이 진행 중이 아닐 때만 연다. 끝난 체인(재개가 열릴 때)은 재개 판이 처음부터 열린다. 완료 에픽은 화면에서 재개를 닫는다 | 목업이 실행 중·완료일 때 이 단추를 닫고(EpicDetail `noStart`, Components 「실행 중엔 비활성」), 끝난 체인에서 판을 연다(`showResume`). 서버가 같은 조건으로 거절하므로(R14) 열어 두면 누른 뒤 거절 글만 늘어난다. 완료 에픽을 다시 돌리는 것은 이슈를 다시 여는 GitHub 쪽 결정이다(비목표 — GitHub 쓰기) | 완료일 때 닫는 것만 풀려면 `chainControls().resume`에서 완료 조건을 뺀다 |
+| D58 | 글자 예산 수치(덩어리 12자, 카드 40자, 체인 노드 24자, 태스크 행 16자, 로그 3건, B4 줄 수 상한)와 B2의 예외 셋(경고·결과·상태 줄, R19 체크 문구, R23 ③ 안내) | 목업 카드의 고정 문구를 세어 정했다(배지·「다음」·신선도·활동·행동 단추 ≈ 31자). 원본 글자와 값 글자(시각·경과·토큰·「d/t」·번호)는 세지 않는다 — 데이터 양에 따라 길이가 바뀌어 예산을 매길 수 없다. 수치가 없으면 「글자를 줄인다」를 시험할 수 없다. 경고·결과 줄은 조건이 생겼을 때만 보이고 안전 판단을 담으므로 줄이지 않는다 | 이 절의 수치를 바꾸면 시험 상수가 따라간다 |
+| D59 | 게이지 눈금은 목업대로 0~120k, 80k 경고선, 100k 교대선이다. `contextView`는 `ratio`(100k 기준) 대신 `fill`(120k 기준)·`tone`·`status`를 낸다 | 목업 게이지가 120k 눈금에 교대선 83.33%를 쓴다. 100k 기준이면 100k를 넘은 값(「교대 중」)이 막대 끝에 붙어 교대선을 넘었는지 안 보인다. `ratio`는 어느 화면도 읽지 않았다(#45 대조) | 눈금 상한 상수 하나를 바꾼다 |
+| D60 | 시각은 기기 시간대의 `MM/DD HH:mm`으로 보이고, 같은 날의 끝 시각은 `HH:mm`만, 진행 중이면 「진행 중」이다 | 목업 형식이고, ISO 원문은 사람이 바로 읽지 못한다. 시험은 `TZ`를 고정한다 | `timeRange` 한 곳을 바꾼다 |
+| D61 | #45 T0는 실패 예정 표시(`tests/helpers.ts` `expectedFailure`, `shared/not-implemented.ts`)를 「공통 — 실패 예정 표시」 기록과 같은 형식으로 되살리고, 마지막 표시를 떼는 태스크가 도우미를 다시 지운다 | `node:test`에는 엄격한 실패 예정 형식이 없다(work-tracker test-scaffold §2). 에픽 #43 T8b가 죽은 코드라 지웠는데, 쓰는 곳이 다시 생겼다 | #45를 테스트 골격 면제(test-scaffold §7)로 돌린다 |
 
 알려진 한계: 승인 문구는 Paseo를 거친 사람 발신 메시지다. 데몬에 `paseo send`를 할 수 있는 로컬 프로세스는 같은 문구를 만들 수 있다. 이는 지금 채팅 입력과 같은 신뢰 수준이며, 기록 id·지문 대조는 오래된 승인과 다른 건 승인을 막을 뿐 위조를 막지 않는다.
 
@@ -587,6 +1019,19 @@ RPC 이름은 SDK `defineRpc`가 소문자만 받으므로(`^[a-z][a-z0-9._-]*$`
 | T9 설치 연동 | C39~C42 | `.agents/integrations/relay-dashboard/setup.py`·`setup_test.py`, `.agents/skills/harness-install/SKILL.md` 단계 | T6, T7, T8a | implementer | 가짜 CLI 시험 통과, 이 기기에서 이미 설치된 상태로 실행한 출력(설치 0회·등록 확인) |
 | T8b 독립 리뷰·문서 (이슈 T8 뒷부분) | C29, C30 | README·ADR·changelog·MOC·§4 | T8a, T9 | reviewer(독립) + doc-writer | team-review PASS(C1~C28·C31~C43), integrity-check fail 0 |
 
+**#45 화면 충실도** — T1 리뷰 후 확정. T4~T7의 증거가 T2 미리 보기 결과(스크린샷)를 쓰므로 모두 T2 뒤에 둔다. T4와 T6은 둘 다 `client/screen.tsx`를 고치므로 T6을 T4 뒤에 둔다. T4·T5·T6은 `client/logic/view.ts`에 서로 다른 함수를 더하므로, 병렬로 하면 뒤에 머지하는 쪽이 rebase한다. `pendingFor`·`PendingCallout`은 T3이 만들어 T4·T5가 함께 쓰고, `chainControls`는 T6만 고친다.
+
+| 태스크 | 완료 기준 | 산출물 | depends_on | 담당·방식 | 기대 증거 |
+|---|---|---|---|---|---|
+| #45 T1 스펙 개정 | C44 | 이 스펙의 화면 충실도 개정 | — | architect 초안 → 오케스트레이터 확정 | 스펙 diff, C44 시험(T0에서 통과) |
+| #45 T0 시험 골격 | C45~C64(실패 예정), C44(표시 없음) | `tests/render/`, `tests/fixtures/mock-ui.json`, `tests/client-render.test.ts`, `tests/spec-fidelity.test.ts`, 새 순수 함수 스텁, `expectedFailure` 되살림, devDependencies 2개 | T1 | implementer, 루트 `main` 커밋 전 team-review Scaffold check | 표시를 끈 실행에서 C45~C64가 단언 또는 `NotImplementedError`로 실패, `npm test` 초록 |
+| #45 T2 미리 보기 렌더 | C45, C46 | `tests/render/preview.ts`, `npm run preview` | T0 | implementer | 대상 시험 통과, 이 기기에서 HTML 7개·스크린샷 7장 생성 출력 |
+| #45 T3 공통 표시 요소 | C47~C52 | `client/ui.tsx`(`StateBadge`·`ProgressBar`·`Gauge`·`Freshness`·`Data`·`PendingCallout`), `client/logic/icons.ts`, `view.ts`(`contextView`·`freshnessOf`·`progressView`·`pendingFor`), `sidebar.tsx` 아이콘 표 | T0 | implementer | 대상 시험 통과, 100k 눈금을 지우는 변이에서 C48 빨강 |
+| #45 T4 홈·에픽 카드 | C53~C55 | `client/overview.tsx`, `client/screen.tsx`, `view.ts`(`overviewGroups`) | T2, T3 | implementer | 대상 시험 통과, 미리 보기 `home` 스크린샷 |
+| #45 T5 에픽 상세·세션 체인 | C56~C60 | `client/epic.tsx`, `view.ts`(`heroView`·`taskStatus`·`plannedNode`·`timeRange`·`doneStats`) | T2, T3 | implementer | 대상 시험 통과, `epic-*` 스크린샷 4장 |
+| #45 T6 승인 대기함·제어 | C61~C64 | `client/approvals.tsx`, `client/controls.tsx`, `client/resume.tsx`, `logic/approval.ts`(`nextStage`), `logic/message.ts`, `view.ts`(`chainControls().resume`) | T2, T3, T4 | implementer | 대상 시험 통과, `approvals`·`approval-confirm` 스크린샷 |
+| #45 T7 독립 리뷰 | C65 | 나란히 비교 기록, 스펙 상태 「구현됨」, 변경 이력·MOC | T2, T4, T5, T6 | reviewer(독립) | team-review PASS(C44~C64), integrity-check fail 0 |
+
 ## 미해결 질문
 
 결정을 막지는 않는다. 각 항목은 격리해 두었고 T 단계에서 실측한다.
@@ -604,6 +1049,13 @@ RPC 이름은 SDK `defineRpc`가 소문자만 받으므로(`^[a-z][a-z0-9._-]*$`
 - U12: 플러그인 설정(R3)을 쓰는 공식 경로 미확인(`paseo plugin`에 설정 하위 명령이 없다 — 리뷰 실측). 확인 전에는 R27 5단계가 입력값만 출력한다(D24). **T8a 관측**: SDK가 등록하는 `settings.<id>.write` RPC(`{revision, values}`)가 공식 쓰기 경로다(저장 위치 `~/.paseo/plugin-settings/<plugin id>/<settings id>.json`). CLI 명령은 없어 데몬 클라이언트가 필요하다 — T9가 채택 여부를 정한다. 또 `plugin ls --json` 항목에 `version` 필드가 없다(아래 ④ 비교가 매번 「없음」이 된다 — T9가 정한다). **T9 결정**: 채택하지 않고 입력값만 출력한다(D48). 다른 버전 비교는 출처 비교로 바꿨다(D46).
 - U13: Paseo가 없는 상태·`pluginsEnabled`가 꺼진 상태에서의 첫 설치 경로는 가짜 CLI 시험으로만 검증하며 실환경에서는 검증하지 않는다(이 기기는 이미 설치됨).
 - U11: 세션이 Paseo에서 언제 `closed`가 되는지, 서브에이전트를 기다리는 동안 `running`이 관측되는지 미확인. 그래서 생사 판정을 `status`에 기대지 않았다(R8). T8에서 관측해 기록한다. **T8a 관측**: 즉시 중지 뒤와 후속을 띄운 이전 세션 모두 `idle`이었고 `closed`가 아니었다. 서브에이전트 대기 중 상태는 관측하지 못했다. R8 판단 유지.
+- U14: Paseo `Icon`이 Lucide 이름을 실제 화면에 그리는지 미확인이다. 확인한 것은 설치된 0.18.1 앱 번들을 정적으로 읽은 결과뿐이다(호스트가 lucide-react-native 1.50.0을 묶고 `Reflect.get(lucide, name)`으로 찾으며, 모르는 이름은 `null`을 그림. 표의 30개 이름은 모두 내보내기로 있음). 격리: B5(아이콘이 안 그려져도 문구·색·모양이 뜻을 전함), 이름은 표 하나(D50). #45 T7이 실화면을 볼 수 있으면 관측한다.
+- U15: 호스트 테마 토큰 값의 형식(16진·rgb·이름)과 다크·라이트 대비는 미확인이다. 격리: 색을 섞지 않고 토큰을 그대로 쓴다(D51).
+- U16: 렌더 대역이 만든 HTML은 RN 호스트 배치의 근사치다(글꼴, flex 세부, `numberOfLines` 자르기). 시험은 픽셀이 아니라 트리의 속성(색 토큰·폭 %·testID·글자)을 단언하고, 스크린샷은 사람의 나란히 비교에만 쓴다(C65).
+- U17: `@tanstack/react-query`의 `useQuery`가 `renderToStaticMarkup` 아래에서 `setQueryData`로 채운 캐시를 돌려주는지 미확인이다. #45 T0가 먼저 잰다. 안 되면 대체 수단(예: 시험용 `QueryClient` 기본값에 `initialData`)을 `tests/render/` 안에서만 쓰고 제품 코드는 바꾸지 않는다.
+- U18: 이 기기의 Chrome(`/Applications/Google Chrome.app`, 버전 미확인)이 `--headless --screenshot` 인자를 받는지 미확인이다. 스크린샷은 선택 사항이고 HTML은 늘 나온다(C45). 인자 형태는 가짜 실행 파일로 시험한다(C46).
+- U19: RN `borderStyle: "dashed"`가 Paseo 호스트(웹·iOS·Android)에서 점선으로 보이는지 미확인이다. 격리: 예정 노드는 `CircleDashed` 아이콘과 「예정」 배지 문구로도 구별된다.
+- U20: 실제 Paseo 앱 화면은 아직 아무도 보지 못했다(T8a 웹 번들 403). #45 T7이 다시 시도하고, 못 보면 검증 기록에 그 사실을 적는다(C65).
 
 ## 변경 이력
 
@@ -628,3 +1080,4 @@ RPC 이름은 SDK `defineRpc`가 소문자만 받으므로(`^[a-z][a-z0-9._-]*$`
 | 2026-11-29 | T8b 문서 정정 — 체인 상태 판정 규칙에 `세션 없음`과 하네스 기록(대기 기록·멈춤 표지)을 읽지 못한 `확인 안 됨` 분기를 코드(`server/model.ts` `deriveChainState`)대로 넣고 1~8 번호는 유지, 상태 다이어그램에 `세션 없음` 추가와 `확인 안 됨`을 뺀 이유 한 문장, 재개 시퀀스 다이어그램 신설(보내기 직전 이슈·체인 재조회, 거절 분기, `run` 뒤 `detach`)과 에픽 #43 본문 「흐름」 정본 포인터 삭제, D24에 「D48이 대체」 표시, R27 5단계를 U12 관측·D48 결정대로 고침, C13에서 「work-tracker 템플릿 형태」 삭제(템플릿이 이제 `T0`/`T1` ID를 씀 — 동작·시험은 그대로), 상태 「초안」→「구현됨(T8b 독립 리뷰 대기)」 | 이 스펙 머리말·R27·설계 개요(체인 상태 도출·재개의 흐름)·C13·D24 | 에픽 #43 T8b 관례 리뷰 F5~F9 — 스펙이 구현과 어긋나 있었고, 재개 순서의 정본이 낡은 이슈 본문을 가리켰다 |
 | 2026-11-29 | T8b 리뷰 반영 동작 기록 — `impactCheckedAt`이 60초 넘게 미래이면 만료(서버 `impact-expired`·화면 승인 닫힘·「미래 시각」 표시와 경고 문구, R19·D13·C26), 도우미가 읽는 쪽 형식이 아니거나 60초 넘게 미래인 `impactCheckedAt`을 65로 거부(스키마 표·R11·C2), `harnessRoot` 기본값 삭제 — 비면 언제나 「harnessRoot 설정 필요」(R3·D45·U7), 재개 화면 제공자 변경 시 모델 비움·되돌리면 복원(D36), 재개 보내기도 같은 에이전트 변경 진행 중이면 닫힘 — 화면 연결은 시험 없음(R21), `esbuild` 0.28.2 정확 고정(D34), 대기 기록·멈춤 표지를 `O_NOFOLLOW\|O_NONBLOCK`·16 KiB 이하 일반 파일로만 읽음 — 대기 기록은 「형식 밖」 1건, 표지는 `확인 안 됨`, 표지 16 KiB 상한은 새 규칙(R22·R10), T0 시험 골격(`shared/not-implemented.ts`·`expectedFailure` 도우미) 삭제를 과거형으로 기록(「시험 접점 (T0)」) | 이 스펙 R3·R10·R11·R19·R21·R22·대기 기록 스키마·시험 접점·C2·C26·D13·D34·D36·D45·U7 | 에픽 #43 T8b 독립 리뷰(보안 S1·S2, 정확성 F2·F4, 관례 F1 등) 반영 구현 — 구현자 A 보고 `_workspace/relay-dashboard/t8b/phase3_implementer_reworkA.md` |
 | 2026-11-29 | T8b 독립 리뷰 판정 — C29·C30 완료 표시, 상태 「구현됨」. team-review 팀 모드(정확성·시험·보안·규약 4관점 + 통합): 1차 BLOCK(필수 2 — 미래 `impactCheckedAt`이 10분 신선도 게이트를 영원히 열어 둠, T0 골격 잔존), 1차 재작업 뒤 시험 관점 BLOCK(필수 2 — 60초 경계·일반 파일/16 KiB 검사를 붙잡는 시험 없음), 2차 재작업 뒤 4관점 모두 PASS(필수 0). 보안 S2b(표지 쓰기의 FIFO 행) 함께 수정 — R16·C25에 FIFO 사례 추가. 판정은 C1~C28·C31~C43 전부 충족 | 이 스펙 머리·R16·C25·C29·C30·변경 이력 | 에픽 #43 T8b — §13-3 독립 리뷰, C29가 판정과 C30 문서를 한 커밋에 요구 |
+| 2026-11-29 | #45 T1 화면 충실도 개정 — 「화면 충실도」 절 신설(목업 요소 97개 대조표: 아이콘화 23·유지 29·삭제 18·기록된 변경 27, 글자 예산 B1~B7, 아이콘 집합 30개 — Paseo 0.18.1 앱 번들에서 이름 확인, 상태 색 토큰, 승인 단계 상태도), R28~R37·C44~C65·D49~D61·U14~U20 추가, D25에 「D49가 일부 대체」 표시, G1·R4·R7·R23 문구 정정(R23의 「다른 점은 D11~D14·R17 문구뿐」이라는 범위가 실제 차이의 절반 남짓을 빠뜨림), 「#45 화면 렌더」 시험 접점(react-dom 대역 렌더·미리 보기), #45 태스크 분해. 독립 리뷰 3라운드(1차 BLOCK 필수 4·권장 4 — 「확인」 배지와 캡션 금지 충돌, 형식화 값 분류 누락, 승인 대기 단계 단추 범위, T2 의존 누락 / 2차 BLOCK 필수 1 — 화면 단위 단언이 T3에 배정됨 / 3차 PASS, 권장 1·경미 1 반영 — 체인 제어는 `Controls` 직접 렌더) 반영: 「값 글자」 분류, 화면 공통 단언(C52 정의, C55·C60·C64 적용), T4~T7이 T2에 의존 | 이 스펙 목표·요구사항·설계 개요·시험 접점·완료 기준·잠정 결정·태스크 분해·미해결 질문 | 이슈 #45 — 출시된 화면이 목업과 크게 달랐고(약 53% 기록 없는 차이), R7 ⑤ 게이지가 그려지지 않았다. 사용자 지시(2026-11-29): 목업을 잘 반영하고, 글자는 핵심만, 아이콘으로 바로 알 수 있는 것은 아이콘으로 |
