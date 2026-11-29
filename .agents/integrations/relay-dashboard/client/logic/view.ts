@@ -111,7 +111,10 @@ export interface ChainControls {
   stopNow: boolean;
   pauseAfterTask: boolean;
   cancelPause: boolean;
-  hint: string;
+  /** 「시작/재개…」 (R36, D57): the screen's early read of R14; the server still decides. */
+  resume: boolean;
+  /** The toolbar note when no live session is named (F-K1); null when it is — the screen draws 「→ 」 + liveLabel. */
+  hint: string | null;
 }
 
 /** The chain's last session (the tab to open, the marker's owner) and, when it is alive, the one controls act on. */
@@ -122,10 +125,11 @@ export function controlTarget(epic: EpicOutput): { liveAgentId: string | null; l
 
 /** Which controls open (R14–R17, R21, D28). `busy` = a change to this agent is in flight. */
 export function chainControls(epic: EpicOutput, busy: boolean): ChainControls {
-  const closed = { liveAgentId: null, liveLabel: null, lastAgentId: null, message: false, stopNow: false, pauseAfterTask: false, cancelPause: false };
+  const closed = { liveAgentId: null, liveLabel: null, lastAgentId: null, message: false, stopNow: false, pauseAfterTask: false, cancelPause: false, resume: false };
   if (epic.chain.state === "unknown") return { ...closed, hint: "Paseo 확인 안 됨 — 제어를 닫음" };
+  const done = epic.state.state !== "unknown" && epic.state.value === "완료";
   const last = epic.chain.value.nodes.at(-1) ?? null;
-  if (!last) return { ...closed, hint: "체인에 세션 없음 — 재개로 새 세션을 띄웁니다" };
+  if (!last) return { ...closed, resume: !busy && !done, hint: "체인에 세션 없음 — 재개로 새 세션을 띄웁니다" };
   const live = controlTarget(epic).liveAgentId;
   const marker = epic.pause.state === "unknown" ? undefined : epic.pause.value;
   const open = live !== null && !busy;
@@ -137,11 +141,8 @@ export function chainControls(epic: EpicOutput, busy: boolean): ChainControls {
     stopNow: open,
     pauseAfterTask: open && marker === null,
     cancelPause: !busy && marker?.reason === "after-task" && !marker.honored,
-    hint: busy
-      ? "이 세션에 보낸 변경을 처리하는 중"
-      : live
-        ? `→ ${last.name || live} (${last.status})`
-        : "실행 중인 세션 없음 — 재개로 새 세션을 띄웁니다",
+    resume: !busy && !done && (!last.alive || marker?.honored === true),
+    hint: busy ? "이 세션에 보낸 변경을 처리하는 중" : live ? null : "실행 중인 세션 없음 — 재개로 새 세션을 띄웁니다",
   };
 }
 
@@ -288,8 +289,6 @@ export function pendingFor(
   const minutes = Math.floor(Math.max(0, now - Date.parse(oldest.createdAt)) / 60_000);
   return { kind: oldest.kind, what: oldest.what, waited: Number.isNaN(minutes) ? "시각 확인 안 됨" : `${minutes}분째`, task: oldest.task };
 }
-
-// #45 T0 stubs for the new pure functions (spec 「새 순수 함수」); the task named in each criterion implements them.
 
 type Card = OverviewOutput["cards"][number];
 

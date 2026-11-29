@@ -173,7 +173,7 @@ const PREVIEW_FILES: [file: string, root: string][] = [
 ];
 const preview = (...args: string[]) => spawnSync("npm", ["run", "--silent", "preview", "--", ...args], { cwd: PLUGIN_DIR, encoding: "utf8" });
 
-expectedFailure("C45 (R37): npm run preview writes the seven screens as script-free HTML, and refuses an --out inside the plugin directory", () => {
+test("C45 (R37): npm run preview writes the seven screens as script-free HTML, and refuses an --out inside the plugin directory", () => {
   const out = mkdtempSync(join(tmpdir(), "relay-preview-"));
   const inside = join(PLUGIN_DIR, `preview-out-${process.pid}`);
   try {
@@ -204,7 +204,7 @@ expectedFailure("C45 (R37): npm run preview writes the seven screens as script-f
   }
 });
 
-expectedFailure("C46 (R37): --browser runs the given executable once per HTML without a shell, and without it no process starts", () => {
+test("C46 (R37): --browser runs the given executable once per HTML without a shell, and without it no process starts", () => {
   const dir = mkdtempSync(join(tmpdir(), "relay-preview-browser-"));
   try {
     const log = join(dir, "calls.jsonl");
@@ -683,7 +683,7 @@ test("C60 (R33·R29 B7): five logs fold to three plus 「더 보기 2」, the la
 
 // ---- #45 T6: approvals and controls ----
 
-expectedFailure("C61 (R35): approval cards carry kind and danger badges, one Text per impact item, no fingerprint, count pills and an epic chip", async () => {
+test("C61 (R35): approval cards carry kind and danger badges, one Text per impact item, no fingerprint, count pills and an epic chip", async () => {
   const r = await render({ screen: "approvals", data: { approvals: UI.data.approvals } });
   const kinds = r.byTestID("kind");
   const confirm = kinds.find((k) => iconNames(k).includes("ShieldAlert"));
@@ -705,7 +705,7 @@ expectedFailure("C61 (R35): approval cards carry kind and danger badges, one Tex
   assert.deepEqual(r.calls.openEpic, [{ repo: "example/infra", issue: 12 }]);
 });
 
-expectedFailure("C62 (R35·R19): nextStage is the state machine; idle cards offer two decisions, the confirm stage adds affirm, confirm word and a danger approve", async () => {
+test("C62 (R35·R19): nextStage is the state machine; idle cards offer two decisions, the confirm stage adds affirm, confirm word and a danger approve", async () => {
   assert.equal(nextStage("idle", "start"), "confirm");
   assert.equal(nextStage("idle", "reject"), "reject");
   assert.equal(nextStage("confirm", "cancel"), "idle");
@@ -758,7 +758,7 @@ expectedFailure("C62 (R35·R19): nextStage is the state machine; idle cards offe
   assert.ok(buttons(rs).every((b) => b.style["background-color"] !== C.statusDanger), "no danger fill when rejecting");
 });
 
-expectedFailure("C63 (R36): Controls draws iconed toolbar buttons, closes 시작/재개… unless ended, opens the resume panel on #30, and splits out a message section", async () => {
+test("C63 (R36): Controls draws iconed toolbar buttons, closes 시작/재개… unless ended, opens the resume panel on #30, and splits out a message section", async () => {
   const r41 = await controls(41);
   for (const [text, icon] of [["시작/재개…", "Play"], ["현재 태스크 뒤 멈춤", "CirclePause"], ["즉시 중지…", "OctagonX"], ["탭 열기", "MessageSquare"]]) {
     const b = buttons(r41.root).find((x) => x.text.includes(text));
@@ -783,7 +783,7 @@ expectedFailure("C63 (R36): Controls draws iconed toolbar buttons, closes 시작
   assert.equal(button(msg, "보내기")?.disabled, true, "보내기 stays closed until a delivery is chosen");
 });
 
-expectedFailure("C64 (R29): approvals, controls, the resume panel and the message panel keep fixed text to 12 chars and pass the common assertions", async () => {
+test("C64 (R29): approvals, controls, the resume panel and the message panel keep fixed text to 12 chars and pass the common assertions", async () => {
   const shots: [string, Rendered][] = [
     ["approvals", await render({ screen: "approvals", data: { approvals: UI.data.approvals } })],
     ["controls #41", await controls(41)],

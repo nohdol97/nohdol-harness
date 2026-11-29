@@ -1,6 +1,5 @@
 import type { ApprovalsOutput } from "../../shared/contracts";
 import { impactAge } from "../../shared/impact";
-import { NotImplementedError } from "../../shared/not-implemented";
 
 // Approval inbox forms (spec R9, R19, D13). The server re-checks everything before sending (C26);
 // these only decide which buttons open.
@@ -50,6 +49,8 @@ export function confirmView(
     future: age === "future",
     approve: open && !ended && !expired && !changed && form.checked && form.typed === record.confirmWord,
     reject: open && !ended && form.reason.length <= MAX_REJECT_REASON,
+    /** 「승인 절차 시작」 (R35): the way into the confirm stage, closed wherever approval could not open. */
+    start: open && !ended && !expired && !changed,
     showRecheck,
     recheck: open && showRecheck,
     showCloseRecord: ended,
@@ -84,7 +85,13 @@ export function questionView(
 
 export type ApprovalStage = "idle" | "confirm" | "reject";
 
-/** #45 T0 stub (spec 「새 순수 함수」, C62): the confirm-record stage machine. */
+const STAGE_MOVES: Record<ApprovalStage, Partial<Record<"start" | "reject" | "cancel", ApprovalStage>>> = {
+  idle: { start: "confirm", reject: "reject" },
+  confirm: { cancel: "idle" },
+  reject: { cancel: "idle" },
+};
+
+/** The confirm-record stage machine (R35, spec 「요소 대조표 — 승인 대기함」): any other pair keeps the stage. */
 export function nextStage(stage: ApprovalStage, event: "start" | "reject" | "cancel"): ApprovalStage {
-  throw new NotImplementedError("C62");
+  return STAGE_MOVES[stage][event] ?? stage;
 }

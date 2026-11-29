@@ -7,7 +7,7 @@ import { sendableText } from "./message";
 export type ResumeInput = z.infer<typeof resumeInput>;
 
 export const RESUME_NOTE =
-  "제공자·모델은 이 수동 재개에서만 바꿀 수 있음 — 자동 교대는 이전 세션 설정을 복사함. 기본값은 마지막 세션(inspect) 설정이다.";
+  "제공자·모델은 이 수동 재개에서만 바꿀 수 있음 — 자동 교대는 이전 세션 설정을 복사함. 기본 선택은 마지막 세션(inspect) 설정이다.";
 
 export function resumeModalView(preview: ResumePreviewOutput): {
   providerChoices: string[];

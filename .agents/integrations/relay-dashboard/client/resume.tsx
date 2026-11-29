@@ -1,12 +1,13 @@
 import { useRpc } from "@getpaseo/plugin/client";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { TextInput, View } from "react-native";
+import { Text, TextInput, View } from "react-native";
 import { resumePreviewRpc, resumeRpc, type ResumePreviewOutput } from "../shared/control-contracts";
 import { resumeBlockedText, resumeDrift, resumeModalView, resumeModelFor, resumeRequest } from "./logic/resume";
 import { controlResultView, requestErrorText } from "./logic/view";
+import { ACTION_ICON } from "./logic/icons";
 import { keys, useBusy, useControl } from "./query";
-import { Body, Button, Lines, Muted, Row, Warn, type Colors } from "./ui";
+import { Button, Lines, Muted, Row, Warn, type Colors } from "./ui";
 
 // 재개 모달 (spec R14, R23 ③): server preview, editable prompt, provider choice with the manual-only note.
 
@@ -18,11 +19,13 @@ export function ResumePanel(props: Props) {
   const preview = useQuery({ queryKey: keys.preview(host, repo, issue), queryFn: () => rpc({ repo, issue }), refetchInterval: false });
   return (
     <View style={{ gap: 8, padding: 10, borderRadius: 8, borderWidth: 1, borderColor: colors.accent }}>
-      <Body colors={colors}>새 세션 띄우기 — 프롬프트 미리 보기</Body>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <Text accessibilityRole="header" style={{ color: colors.foreground, fontSize: 13, fontWeight: "700" }}>프롬프트 미리 보기</Text>
+        <Button label={ACTION_ICON.close.label} icon={ACTION_ICON.close} iconOnly onPress={props.onClose} colors={colors} />
+      </View>
       {preview.isPending ? <Muted colors={colors}>미리 보기를 읽는 중…</Muted> : null}
       {preview.isError ? <Warn colors={colors}>{requestErrorText(preview.error)}</Warn> : null}
       {preview.data ? <ResumeForm {...props} preview={preview.data} reread={() => void preview.refetch()} /> : null}
-      <Button label="닫기" onPress={props.onClose} colors={colors} />
     </View>
   );
 }
@@ -46,11 +49,10 @@ function ResumeForm({ host, repo, issue, colors, compact, preview, reread }: Pro
     <View style={{ gap: 8 }}>
       {blocked ? <Warn colors={colors}>{blocked}</Warn> : null}
       {drift ? <Warn colors={colors}>{drift}</Warn> : null}
-      {preview.lastAgentId ? <Muted colors={colors}>{`handoff-from=${preview.lastAgentId} 라벨이 붙습니다`}</Muted> : null}
       <Muted colors={colors}>제공자</Muted>
       <Row compact={compact}>
         {view.providerChoices.map((p) => (
-          <Button key={p} label={p === view.selected?.provider ? `${p} (이전 세션과 같음)` : p} active={provider === p} onPress={() => {
+          <Button key={p} label={p} active={provider === p} onPress={() => {
             setProvider(p);
             setModel(resumeModelFor(preview, p));
           }} colors={colors} />
@@ -64,8 +66,7 @@ function ResumeForm({ host, repo, issue, colors, compact, preview, reread }: Pro
         placeholderTextColor={colors.foregroundMuted}
         style={{ minHeight: 44, padding: 8, borderRadius: 8, borderWidth: 1, borderColor: colors.border, color: colors.foreground, backgroundColor: colors.surface0 }}
       />
-      <Muted colors={colors}>{view.note}</Muted>
-      <Muted colors={colors}>보낼 프롬프트 (편집 가능) — 기본값은 이어서 하자 — #번호 제목. 첫 행동: 최신 신뢰 진행 로그의 「다음」</Muted>
+      <Text testID="note" style={{ color: colors.foregroundMuted, fontSize: 12, lineHeight: 18 }}>{view.note}</Text>
       <TextInput
         accessibilityLabel="보낼 프롬프트"
         multiline
@@ -76,7 +77,7 @@ function ResumeForm({ host, repo, issue, colors, compact, preview, reread }: Pro
       <Row compact={compact}>
         <Button label="기본 프롬프트로" onPress={() => setDraft({ prompt: preview.prompt, basedOnNext: preview.next })} colors={colors} />
         <Button label="이슈 다시 읽기" onPress={reread} colors={colors} />
-        <Button label="Paseo에 새 세션 띄우기" active disabled={request === null || send.isPending || busy} onPress={submit} colors={colors} />
+        <Button label="새 세션 띄우기" icon={ACTION_ICON.start} active disabled={request === null || send.isPending || busy} onPress={submit} colors={colors} />
       </Row>
       {outcome ? <Lines lines={outcome.lines} tone={outcome.tone} colors={colors} /> : null}
     </View>

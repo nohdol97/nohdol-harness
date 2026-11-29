@@ -11,7 +11,7 @@ import {
   doneStats, epicWidePrs, githubUrl, heroView, isBlocked, pendingFor, plannedNode, prsByTask, requestErrorText, shown, taskStatus,
   timeRange, unlinkedView, type Sourced as SourcedValue,
 } from "./logic/view";
-import { Button, Data, Freshness, Gauge, Muted, PendingCallout, ProgressBar, Row, StateBadge, ToneIcon, Warn, type Colors } from "./ui";
+import { Button, Data, Freshness, Gauge, Muted, PendingCallout, ProgressBar, Row, StateBadge, Tag, ToneIcon, Warn, type Colors } from "./ui";
 
 // 에픽 상세 (spec R7, R31, R33, R34; 「화면 충실도」 F-D·F-N): header, resume point + gauge panel, chain, tasks + logs.
 
@@ -62,16 +62,6 @@ function Pane({ title, values, colors, now, wide, testID, border, children }: {
         <Freshness values={values} now={now} colors={colors} />
       </View>
       {children}
-    </View>
-  );
-}
-
-/** Icon + short text in the entry's tone: node badges, end reasons, the planned badge. */
-function Tag({ entry, colors }: { entry: IconEntry; colors: Colors }) {
-  return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-      <ToneIcon entry={entry} colors={colors} />
-      <Text style={{ color: toneColor(colors, entry.tone), fontSize: 12, fontWeight: "600" }}>{entry.label}</Text>
     </View>
   );
 }

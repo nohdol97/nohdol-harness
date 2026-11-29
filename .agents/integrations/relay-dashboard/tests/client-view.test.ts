@@ -77,8 +77,31 @@ test("T6 view: controls open on a live last session, pause only without a marker
   const epic = mock();
   const unknown = chainControls({ ...epic, chain: { state: "unknown", source: "paseo", checkedAt: AT, reason: "확인 안 됨", detail: "" } }, false);
   assert.equal(unknown.lastAgentId, null);
-  assert.ok(unknown.hint.includes("확인 안 됨"));
+  assert.ok(unknown.hint?.includes("확인 안 됨"));
   assert.equal(pauseView(alive(mock(), { reason: "after-task", honored: false })), "멈춤 예약됨 — 세션이 태스크 경계에서 읽습니다");
+});
+
+test("#45 T6 view: 시작/재개… opens on a readable, unfinished, idle chain whose last session ended or honored its marker (R36, D57)", () => {
+  assert.equal(chainControls(mock(), false).resume, true, "ended chain");
+  assert.equal(chainControls(mock(), true).resume, false, "a change in flight");
+  assert.equal(chainControls(alive(mock(), null), false).resume, false, "live last session, no marker");
+  assert.equal(chainControls(alive(mock(), { reason: "after-task", honored: false }), false).resume, false, "live, unhonored marker");
+  assert.equal(chainControls(alive(mock(), { reason: "after-task", honored: true }), false).resume, true, "live, honored marker");
+  const epic = mock();
+  assert.equal(chainControls({ ...epic, state: { state: "fresh", source: "paseo", checkedAt: AT, value: "완료" } }, false).resume, false, "done epic");
+  assert.equal(chainControls({ ...epic, chain: { state: "unknown", source: "paseo", checkedAt: AT, reason: "확인 안 됨", detail: "" } }, false).resume, false, "unread chain");
+  assert.ok(epic.chain.state !== "unknown");
+  assert.equal(chainControls({ ...epic, chain: { ...epic.chain, value: { nodes: [] } } }, false).resume, true, "no session yet");
+});
+
+test("#45 T6 view: 승인 절차 시작 closes on expired impact, an ended owner, an updated record or a change in flight (R35)", () => {
+  const fresh = "2026-11-29T04:55:00.000Z";
+  const form = { checked: false, typed: "", reason: "", seen: "0123456789abcdef", busy: false };
+  assert.equal(confirmView(confirm(fresh), form, NOW).start, true);
+  assert.equal(confirmView(confirm("2026-11-29T04:49:59.000Z"), form, NOW).start, false, "expired");
+  assert.equal(confirmView(confirm(fresh, true), form, NOW).start, false, "owner ended");
+  assert.equal(confirmView({ ...confirm(fresh), fingerprint: "fedcba9876543210" }, form, NOW).start, false, "updated");
+  assert.equal(confirmView(confirm(fresh), { ...form, busy: true }, NOW).start, false, "busy");
 });
 
 test("T6 view: the stop confirmation stays bound to the session it named when opened", () => {

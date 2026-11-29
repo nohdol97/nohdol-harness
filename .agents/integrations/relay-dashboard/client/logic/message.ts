@@ -9,8 +9,8 @@ export interface MessageDraft {
 
 /** The two choices, in the order the panel offers them (R15). */
 export const MESSAGE_BEHAVIORS: readonly { behavior: MessageBehavior; label: string; detail: string }[] = [
-  { behavior: "interrupt", label: "interrupt", detail: "현재 턴을 중단한 뒤 전달" },
-  { behavior: "steer", label: "steer", detail: "현재 턴에 끼워 넣기" },
+  { behavior: "interrupt", label: "끊고 전달", detail: "현재 턴을 중단한 뒤 전달" },
+  { behavior: "steer", label: "끼워 넣기", detail: "현재 턴에 끼워 넣기" },
 ];
 
 /** Upper bound for a message or a resume prompt, in UTF-8 bytes (R14, R15: 8 KiB). */

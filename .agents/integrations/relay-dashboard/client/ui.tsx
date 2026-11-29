@@ -12,12 +12,17 @@ import {
 
 export type Colors = PluginHostProps["theme"]["colors"];
 
-/** `icon` draws a table icon before the label; `name` is a longer accessibility name than the label (F-N9). */
-export function Button({ label, onPress, colors, disabled, active, danger, icon, name }: {
+/**
+ * `icon` draws a table icon before the label; `name` is a longer accessibility name than the label (F-N9);
+ * `iconOnly` draws the icon alone, named by `name ?? label` (B5); `active` with `danger` fills with the danger tone (D56).
+ */
+export function Button({ label, onPress, colors, disabled, active, danger, icon, name, iconOnly, testID }: {
   label: string; onPress(): void; colors: Colors; disabled?: boolean; active?: boolean; danger?: boolean; icon?: IconEntry; name?: string;
+  iconOnly?: boolean; testID?: string;
 }) {
   return (
     <Pressable
+      testID={testID}
       accessibilityRole="button"
       accessibilityLabel={name ?? label}
       accessibilityState={{ disabled: Boolean(disabled), selected: Boolean(active) }}
@@ -26,25 +31,29 @@ export function Button({ label, onPress, colors, disabled, active, danger, icon,
       style={({ pressed }) => ({
         minHeight: 44, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, borderWidth: 1, justifyContent: "center",
         borderColor: danger ? colors.statusDanger : active ? colors.accent : colors.border,
-        backgroundColor: active ? colors.accent : colors.surface1,
+        backgroundColor: active ? (danger ? colors.statusDanger : colors.accent) : colors.surface1,
         opacity: disabled ? 0.4 : pressed ? 0.7 : 1,
         ...(icon ? { flexDirection: "row", alignItems: "center", gap: 6 } : {}),
+        ...(iconOnly ? { minWidth: 44, alignItems: "center" } : {}),
       })}
     >
       {icon ? <ToneIcon entry={icon} colors={colors} /> : null}
-      <Text style={{ color: active ? colors.accentForeground : danger ? colors.statusDanger : colors.foreground, fontSize: 13, fontWeight: "600" }}>
-        {label}
-      </Text>
+      {iconOnly ? null : (
+        <Text style={{ color: active ? colors.accentForeground : danger ? colors.statusDanger : colors.foreground, fontSize: 13, fontWeight: "600" }}>
+          {label}
+        </Text>
+      )}
     </Pressable>
   );
 }
 
 /** A tickable statement (R19 affirmation): checkbox role and checked state for assistive tech. */
-export function Checkbox({ label, checked, onChange, colors, disabled }: {
-  label: string; checked: boolean; onChange(checked: boolean): void; colors: Colors; disabled?: boolean;
+export function Checkbox({ label, checked, onChange, colors, disabled, testID }: {
+  label: string; checked: boolean; onChange(checked: boolean): void; colors: Colors; disabled?: boolean; testID?: string;
 }) {
   return (
     <Pressable
+      testID={testID}
       accessibilityRole="checkbox"
       accessibilityLabel={label}
       accessibilityState={{ checked, disabled: Boolean(disabled) }}
@@ -58,12 +67,13 @@ export function Checkbox({ label, checked, onChange, colors, disabled }: {
   );
 }
 
-export function Section({ title, caption, colors, children }: { title: string; caption?: string; colors: Colors; children: ReactNode }) {
+/** A titled panel; `extra` sits in the header row after the title (count pill, freshness mark, the control target). */
+export function Section({ title, extra, colors, children, testID }: { title: string; extra?: ReactNode; colors: Colors; children: ReactNode; testID?: string }) {
   return (
-    <View style={{ gap: 8, padding: 14, borderRadius: 10, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface1 }}>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", gap: 8 }}>
+    <View testID={testID} style={{ gap: 8, padding: 14, borderRadius: 10, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface1 }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
         <Text accessibilityRole="header" style={{ color: colors.foreground, fontSize: 15, fontWeight: "700" }}>{title}</Text>
-        {caption ? <Muted colors={colors}>{caption}</Muted> : null}
+        {extra}
       </View>
       {children}
     </View>
@@ -78,8 +88,9 @@ export function Muted({ colors, children }: { colors: Colors; children: ReactNod
   return <Text style={{ color: colors.foregroundMuted, fontSize: 12, lineHeight: 18 }}>{children}</Text>;
 }
 
+/** A conditional warning line (B2 exception `warn`). */
 export function Warn({ colors, children, danger }: { colors: Colors; children: ReactNode; danger?: boolean }) {
-  return <Text accessibilityRole={danger ? "alert" : undefined} style={{ color: danger ? colors.statusDanger : colors.statusWarning, fontSize: 13, lineHeight: 20 }}>{children}</Text>;
+  return <Text testID="warn" accessibilityRole={danger ? "alert" : undefined} style={{ color: danger ? colors.statusDanger : colors.statusWarning, fontSize: 13, lineHeight: 20 }}>{children}</Text>;
 }
 
 /** A sourced value: the value (dimmed when stale) or its 「확인 안 됨」 text, with the source and read time. */
@@ -95,7 +106,7 @@ export function Sourced<T>({ value, colors, render }: { value: Shown<T>; colors:
 export function Lines({ lines, tone, colors }: { lines: string[]; tone: "ok" | "warn" | "error"; colors: Colors }) {
   const color = tone === "ok" ? colors.statusSuccess : tone === "warn" ? colors.statusWarning : colors.statusDanger;
   return (
-    <View accessibilityRole={tone === "ok" ? undefined : "alert"} style={{ gap: 2 }}>
+    <View testID="lines" accessibilityRole={tone === "ok" ? undefined : "alert"} style={{ gap: 2 }}>
       {lines.map((line, i) => <Text key={i} style={{ color, fontSize: 13 }}>{line}</Text>)}
     </View>
   );
@@ -120,6 +131,16 @@ export function Data({ colors, children, testID = "data", lines, color, bold, si
 
 export function ToneIcon({ entry, colors }: { entry: IconEntry; colors: Colors }) {
   return <Icon name={entry.icon} size={14} color={toneColor(colors, entry.tone)} />;
+}
+
+/** Icon + short text in the entry's tone: node badges, end reasons, the planned badge, record kinds. */
+export function Tag({ entry, colors, testID }: { entry: IconEntry; colors: Colors; testID?: string }) {
+  return (
+    <View testID={testID} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+      <ToneIcon entry={entry} colors={colors} />
+      <Text style={{ color: toneColor(colors, entry.tone), fontSize: 12, fontWeight: "600" }}>{entry.label}</Text>
+    </View>
+  );
 }
 
 /** State = color + icon + text (B6); the accessibility name is the full state. */
