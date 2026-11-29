@@ -1,12 +1,15 @@
-import type { ApprovalsOutput, EpicOutput, unknownReasons } from "../../shared/contracts";
+import type { ApprovalsOutput, chainStates, EpicOutput, OverviewOutput, unknownReasons } from "../../shared/contracts";
 import type { ControlResult, RejectReason, StepOutcome } from "../../shared/control-contracts";
 import { delivery } from "../../shared/delivery";
 import { FUTURE_SKEW_MS } from "../../shared/impact";
+import { NotImplementedError } from "../../shared/not-implemented";
+import type { Tone } from "./icons";
 
 // Display decisions shared by the screen components (spec R4, R7, R8, R14–R18, R20a, R21; D25):
 // components render what these return and decide nothing themselves.
 
 export type UnknownReason = (typeof unknownReasons)[number];
+export type ChainState = (typeof chainStates)[number];
 export type Sourced<T> =
   | { state: "fresh" | "stale"; source: string; checkedAt: string; value: T }
   | { state: "unknown"; source: string; checkedAt: string; reason: UnknownReason; detail: string };
@@ -231,4 +234,48 @@ export function goneRecordKeys(keys: string[], approvals: ApprovalsOutput | unde
 export function requestErrorText(error: unknown): string {
   const detail = error instanceof Error ? error.message.slice(0, 200) : "";
   return `요청 결과 확인 안 됨 — 다시 읽은 뒤 확인${detail ? ` (${detail})` : ""}`;
+}
+
+// #45 T0 stubs for the new pure functions (spec 「새 순수 함수」); the task named in each criterion implements them.
+
+type Card = OverviewOutput["cards"][number];
+
+export function freshnessOf(values: Sourced<unknown>[], now: number): { state: "fresh" | "stale" | "unknown"; text: string | null; a11y: string } {
+  throw new NotImplementedError("C50");
+}
+
+export function progressView(done: number, total: number, state: ChainState | null): Tone[] {
+  throw new NotImplementedError("C49");
+}
+
+export function pendingFor(
+  approvals: ApprovalsOutput | undefined,
+  repo: string,
+  issue: number,
+): { kind: "confirm" | "question"; what: string; waited: string; task: string | null } | null {
+  throw new NotImplementedError("C54");
+}
+
+export function overviewGroups(cards: Card[]): { id: "need" | "active" | "done"; title: string; cards: Card[] }[] {
+  throw new NotImplementedError("C53");
+}
+
+export function heroView(epic: EpicOutput): { label: string; tone: Tone } {
+  throw new NotImplementedError("C56");
+}
+
+export function taskStatus(epic: EpicOutput, approvals: ApprovalsOutput | undefined): { status: "done" | "current" | "blocked" | "wait"; note: string | null }[] {
+  throw new NotImplementedError("C59");
+}
+
+export function plannedNode(state: ChainState | null): { label: string } | null {
+  throw new NotImplementedError("C58");
+}
+
+export function timeRange(start: string, end: string | null): string {
+  throw new NotImplementedError("C58");
+}
+
+export function doneStats(epic: EpicOutput): { tasks: string; merged: number; sessions: number; span: string | null } {
+  throw new NotImplementedError("C56");
 }

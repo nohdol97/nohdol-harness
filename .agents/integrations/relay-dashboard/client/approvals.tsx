@@ -3,8 +3,9 @@ import type { ControlResult } from "../shared/control-contracts";
 import { useState } from "react";
 import { TextInput, View } from "react-native";
 import { answerRpc, approveRpc, closeRecordRpc, recheckRpc, rejectRpc } from "../shared/control-contracts";
+import { NotImplementedError } from "../shared/not-implemented";
 import { AgentLink } from "./agent-link";
-import { confirmView, ownerText, questionView, type ConfirmRecord, type QuestionRecord } from "./logic/approval";
+import { confirmView, ownerText, questionView, type ApprovalStage, type ConfirmRecord, type QuestionRecord } from "./logic/approval";
 import { ago, cardOutcome, goneRecordKeys, outcomeView, requestErrorText, shown, type ControlAction, type ControlOutcome, type RecordOutcome } from "./logic/view";
 import { useApprovals, useBusy, useControl } from "./query";
 import { Body, Button, Checkbox, Lines, Muted, Row, Section, Warn, type Colors } from "./ui";
@@ -147,4 +148,9 @@ function QuestionCard(props: Common & CardOutcome & { record: QuestionRecord }) 
       {outcome ? <Lines lines={outcome.lines} tone={outcome.tone} colors={colors} /> : null}
     </View>
   );
+}
+
+/** #45 T0 stub (spec 「화면 렌더」, C62): the body of one confirm-record stage; T6 builds it. The props are provisional. */
+export function ConfirmStageBody(props: { stage: ApprovalStage; record: ConfirmRecord; host: string; colors: Colors; compact: boolean; now: number }): never {
+  throw new NotImplementedError("C62");
 }

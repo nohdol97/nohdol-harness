@@ -1,0 +1,768 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { confirmView, nextStage } from "../client/logic/approval";
+import { contextView, type Sourced } from "../client/logic/view";
+import { approvalsRpc, chainStates, epicRpc, overviewRpc, type ApprovalsOutput, type EpicOutput, type OverviewOutput } from "../shared/contracts";
+import { resumePreviewOutput, type ResumePreviewOutput } from "../shared/control-contracts";
+import { expectedFailure, fixture, HERE, MIN, PLUGIN_DIR } from "./helpers";
+import { toCss, useRpc } from "./render/host";
+import { renderScreen, type RenderInput, type RNode, type Rendered } from "./render/render";
+import { THEME } from "./render/theme";
+
+// #45 T0 scaffold (ADR 067): one test per criterion C45–C64 of the screen-fidelity revision, each marked as an
+// expected failure until its task (T2–T6) lands. Each test asserts what its criterion says, through the render seam.
+
+const C = THEME.colors;
+const UI = JSON.parse(readFileSync(join(HERE, "fixtures", "mock-ui.json"), "utf8")) as {
+  now: string;
+  data: { overview: OverviewOutput; epics: Record<"41" | "12" | "7", EpicOutput>; approvals: ApprovalsOutput; preview30: ResumePreviewOutput };
+};
+const M30 = fixture<{ overview: OverviewOutput; epic: EpicOutput }>("mock-epic-30.json");
+// mock-epic-30.json is read at 2026-11-28 10:10Z: its Paseo reads are 12 s old and its GitHub reads 26 min old.
+const NOW30 = "2026-11-28T10:10:00.000Z";
+const NOW = UI.now;
+const nowMs = Date.parse(NOW);
+const epics: Record<number, EpicOutput> = { 41: UI.data.epics["41"], 12: UI.data.epics["12"], 7: UI.data.epics["7"], 30: M30.epic };
+const nowOf = (n: number) => (n === 30 ? NOW30 : NOW);
+const TONE = { run: C.accent, warn: C.statusWarning, danger: C.statusDanger, done: C.foreground, idle: C.foregroundMuted, ok: C.statusSuccess };
+const CONFIRM = UI.data.approvals.inbox.state === "unknown" ? (undefined as never) : UI.data.approvals.inbox.value.confirm[0];
+
+const clone = <T>(v: T): T => structuredClone(v);
+const render = (input: Omit<RenderInput, "now"> & { now?: string }) => renderScreen({ now: NOW, ...input });
+const renderEpic = (n: number, extra: Partial<RenderInput["data"]> = {}) =>
+  renderScreen({ screen: "epic", data: { epic: epics[n], ...(n === 12 ? { approvals: UI.data.approvals } : {}), ...extra }, now: nowOf(n) });
+const component = (name: string, props: Record<string, unknown>, data: RenderInput["data"] = {}, now = NOW) =>
+  renderScreen({ screen: { component: name, props }, data, now });
+const controls = (n: number) => component("Controls", { repo: epics[n].repo, issue: epics[n].number, epic: epics[n] }, { epic: epics[n], ...(n === 30 ? { preview: UI.data.preview30 } : {}) }, nowOf(n));
+const iso = (msAgo: number, at = nowMs) => new Date(at - msAgo).toISOString();
+// Typed loosely on purpose: the same value feeds view.ts's Sourced (source: string) and the contracts' narrower enum.
+const sourced = <T>(source: "github" | "paseo" | "harness" | "context", state: "fresh" | "stale" | "unknown", minutesAgo: number, value?: T): any =>
+  state === "unknown"
+    ? { state, source, checkedAt: iso(minutesAgo * MIN), reason: "확인 안 됨", detail: "" }
+    : { state, source, checkedAt: iso(minutesAgo * MIN), value: value as T };
+
+// ---- tree helpers ----
+
+const all = (n: RNode): RNode[] => [n, ...n.children.flatMap(all)];
+const within = (n: RNode, testID: string) => all(n).slice(1).filter((x) => x.testID === testID);
+const icons = (n: RNode) => all(n).filter((x) => x.type === "Icon");
+const iconNames = (n: RNode) => icons(n).map((i) => i.attrs["data-icon"]);
+const texts = (n: RNode) => all(n).filter((x) => x.type === "Text");
+const buttons = (n: RNode) => all(n).filter((x) => x.type === "Pressable");
+const button = (n: RNode, text: string) => buttons(n).find((b) => b.text === text);
+const chars = (s: string) => [...s].length;
+const pathTo = (root: RNode, target: RNode): RNode[] | null => {
+  if (root === target) return [root];
+  for (const c of root.children) {
+    const p = pathTo(c, target);
+    if (p) return [root, ...p];
+  }
+  return null;
+};
+const parentOf = (root: RNode, n: RNode) => pathTo(root, n)?.at(-2);
+const cardOf = (r: Rendered, number: number) => r.byTestID("card").find((c) => c.text.includes(`#${number}`));
+
+/** B2 exceptions: conditional warning/result lines, the R19 affirmation, the R23 ③ note — and 원본·값 글자 (not fixed phrases). */
+const EXEMPT = new Set(["data", "value", "warn", "lines", "affirm", "note"]);
+function fixedTexts(root: RNode): RNode[] {
+  const out: RNode[] = [];
+  const walk = (n: RNode, exempt: boolean) => {
+    const ex = exempt || (n.testID !== null && EXEMPT.has(n.testID));
+    if (n.type === "Text" && !ex) out.push(n);
+    n.children.forEach((c) => walk(c, ex));
+  };
+  walk(root, false);
+  return out;
+}
+const fixedLength = (n: RNode) => fixedTexts(n).reduce((sum, t) => sum + chars(t.text), 0);
+
+function assertChunksShort(r: Rendered, where: string) {
+  for (const t of fixedTexts(r.root)) assert.ok(chars(t.text) <= 12, `${where}: 「${t.text}」 is ${chars(t.text)} chars (B2: 12 max)`);
+}
+
+/** Icons must keep their meaning unpainted (B5): a Text beside them, or a named ancestor (the Icon itself counts). */
+function iconPairingProblems(root: RNode): string[] {
+  const out: string[] = [];
+  const walk = (n: RNode, ancestors: RNode[]) => {
+    if (n.type === "Icon") {
+      const beside = ancestors.at(-1)?.children.some((c) => c.type === "Text" && c.text !== "");
+      const named = n.label !== null || ancestors.some((a) => a.label !== null);
+      if (!beside && !named) out.push(String(n.attrs["data-icon"]));
+    }
+    n.children.forEach((c) => walk(c, [...ancestors, n]));
+  };
+  walk(root, []);
+  return out;
+}
+
+/** 「화면 공통 단언」, defined by C52 and carried by C55, C60 and C64. */
+function assertScreenCommon(r: Rendered, where: string) {
+  const CAPTION = /(방금|\d+(초|분|시간|일) 전) 확인$/;
+  for (const t of r.byType("Text")) assert.doesNotMatch(t.text, CAPTION, `${where}: per-value caption 「${t.text}」`);
+  for (const card of r.byTestID("card")) assert.equal(within(card, "fresh").length, 1, `${where}: card ${card.text.slice(0, 20)} needs exactly one fresh`);
+  assert.ok(r.byType("Icon").length >= 1, `${where}: at least one Icon`);
+  assert.deepEqual(iconPairingProblems(r.root), [], `${where}: Icons without a Text beside them or a named ancestor`);
+  for (const b of buttons(r.root)) {
+    if (icons(b).length > 0 && b.text === "") {
+      assert.ok(b.label, `${where}: icon-only button needs an accessibility name`);
+      assert.ok(parseFloat(b.style["min-height"] ?? "0") >= 44, `${where}: icon-only button ${b.label} needs min-height 44px`);
+    }
+  }
+}
+
+function assertGeometry(gauge: RNode, fill: string) {
+  const [bar] = within(gauge, "gauge-fill");
+  assert.ok(bar, "gauge-fill");
+  assert.equal(bar.style.width, fill);
+  const [t80] = within(gauge, "tick-80");
+  const [t100] = within(gauge, "tick-100");
+  assert.ok(t80 && t100, "tick-80 and tick-100");
+  assert.equal(t80.style.left, "66.67%");
+  assert.equal(t80.style.width, "1px");
+  assert.equal(t100.style.left, "83.33%");
+  assert.equal(t100.style.width, "2px");
+  assert.equal(t100.style["background-color"], C.foreground);
+}
+
+const gaugeContext = (tokens: number | null, reason: string | null = null) => sourced("context", "fresh", 0, { tokens, reason });
+const gauge = (tokens: number | null, extra: { alive?: boolean; waiting?: boolean; variant?: "panel" | "card"; reason?: string | null } = {}) =>
+  component("Gauge", { context: gaugeContext(tokens, extra.reason ?? null), alive: extra.alive ?? true, waiting: extra.waiting ?? false, variant: extra.variant ?? "panel" });
+
+// ---- fixtures and seam (unmarked: these pass now) ----
+
+test("mock-ui.json: every value parses with its contract, and #30 detail reuses mock-epic-30.json", () => {
+  overviewRpc.output.parse(UI.data.overview);
+  for (const e of Object.values(UI.data.epics)) epicRpc.output.parse(e);
+  approvalsRpc.output.parse(UI.data.approvals);
+  resumePreviewOutput.parse(UI.data.preview30);
+  assert.equal(UI.data.overview.cards.length, 5);
+  assert.deepEqual(UI.data.overview.cards.map((c) => c.number), [41, 12, 18, 30, 7]);
+  assert.deepEqual(Object.keys(UI.data.epics).sort(), ["12", "41", "7"]);
+  assert.equal(epicRpc.output.parse(M30.epic).number, 30);
+});
+
+test("render seam: today's screens render from fixtures, with the clock and TZ restored afterwards", async () => {
+  const realTz = process.env.TZ;
+  const before = Date.now();
+  const data = { overview: UI.data.overview, approvals: UI.data.approvals, epic: UI.data.epics["41"] };
+  for (const screen of ["screen", "overview", "epic", "approvals", "sidebar"] as const) {
+    const r = await render({ screen, data });
+    assert.ok(r.root.children.length > 0 && r.html.length > 0, screen);
+  }
+  const r = await render({ screen: "overview", data });
+  assert.ok(r.root.text.includes("결제 모듈 리팩터"));
+  assert.equal(process.env.TZ, realTz);
+  assert.ok(Math.abs(Date.now() - before) < 60_000, "Date.now is not pinned after the render");
+});
+
+test("render seam: unsupported style keys throw, and a screen asking for an RPC is refused", async () => {
+  assert.throws(() => toCss({ zIndexish: 1 }), /^Error: render seam: unsupported style key zIndexish$/);
+  assert.deepEqual(toCss([{ paddingHorizontal: 4, opacity: 0.5 }, false, { gap: 8 }]), { paddingLeft: "4px", paddingRight: "4px", opacity: "0.5", gap: "8px" });
+  await assert.rejects(useRpc()(), /render seam: no RPC/);
+});
+
+// ---- #45 T2: preview ----
+
+const PREVIEW_FILES: [file: string, root: string][] = [
+  ["home.html", "section:need"], ["epic-41.html", "hero"], ["epic-12.html", "hero"], ["epic-30.html", "hero"], ["epic-7.html", "hero"],
+  ["approvals.html", "stage:idle"], ["approval-confirm.html", "stage:confirm"],
+];
+const preview = (...args: string[]) => spawnSync("npm", ["run", "--silent", "preview", "--", ...args], { cwd: PLUGIN_DIR, encoding: "utf8" });
+
+expectedFailure("C45 (R37): npm run preview writes the seven screens as script-free HTML, and refuses an --out inside the plugin directory", () => {
+  const out = mkdtempSync(join(tmpdir(), "relay-preview-"));
+  const inside = join(PLUGIN_DIR, `preview-out-${process.pid}`);
+  try {
+    const run = preview("--out", out);
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    for (const [file, rootId] of PREVIEW_FILES) {
+      assert.ok(existsSync(join(out, file)), `${file} exists`);
+      const html = readFileSync(join(out, file), "utf8");
+      assert.ok(html.includes(`data-testid="${rootId}"`), `${file} carries its root testID ${rootId}`);
+      assert.ok(!html.includes("<script"), `${file} has no <script`);
+    }
+    const refused = preview("--out", inside);
+    assert.notEqual(refused.status, 0, "an --out inside the plugin directory exits non-zero");
+    assert.ok(!existsSync(inside), "and writes nothing");
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+    rmSync(inside, { recursive: true, force: true });
+  }
+});
+
+expectedFailure("C46 (R37): --browser runs the given executable once per HTML without a shell, and without it no process starts", () => {
+  const dir = mkdtempSync(join(tmpdir(), "relay-preview-browser-"));
+  try {
+    const log = join(dir, "calls.jsonl");
+    const fake = join(dir, "fake $browser;x"); // a shell would split or expand this path
+    writeFileSync(fake, `#!${process.execPath}\nrequire("node:fs").appendFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)) + "\\n");\n`);
+    chmodSync(fake, 0o755);
+    const out = join(dir, "out");
+    const run = preview("--out", out, "--browser", fake);
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    const calls = existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l) as string[]) : [];
+    assert.equal(calls.length, PREVIEW_FILES.length, "one call per HTML");
+    for (const [file] of PREVIEW_FILES) {
+      const name = file.replace(/\.html$/, "");
+      const call = calls.find((args) => args.includes(`file://${out}/${file}`));
+      assert.ok(call, `a call for ${file}`);
+      assert.ok(call.includes("--headless"), `${file}: --headless`);
+      assert.ok(call.includes(`--screenshot=${out}/${name}.png`), `${file}: --screenshot`);
+      assert.ok(call.some((a) => /^--window-size=1440,\d+$/.test(a)), `${file}: --window-size=1440,<height>`);
+    }
+    const plain = join(dir, "plain");
+    const bare = preview("--out", plain);
+    assert.equal(bare.status, 0, bare.stdout + bare.stderr);
+    assert.equal(readFileSync(log, "utf8").trim().split("\n").length, PREVIEW_FILES.length, "no further browser call without --browser");
+    assert.ok(readdirSync(plain).every((f) => !f.endsWith(".png")), "no screenshot without --browser");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ---- #45 T3: shared display elements ----
+
+const STATE_EXPECT: [state: string, icon: string, tone: keyof typeof TONE, short: string][] = [
+  ["진행 중", "CircleDot", "run", "진행 중"], ["멈춤 예약됨", "CirclePause", "run", "멈춤 예약됨"], ["응답 대기", "TriangleAlert", "warn", "응답 대기"],
+  ["종료 · 현재 태스크 뒤 멈춤", "Square", "idle", "현재 태스크 뒤 멈춤"], ["종료 · 사용자 중지", "Square", "idle", "사용자 중지"],
+  ["종료 · 원인 확인 안 됨", "Square", "idle", "원인 확인 안 됨"], ["세션 없음", "CircleDashed", "idle", "세션 없음"], ["완료", "Check", "done", "완료"],
+  ["unknown", "CircleHelp", "idle", "확인 안 됨"],
+];
+
+expectedFailure("C47 (R30·B6): StateBadge holds one Icon and one Text in the table's tone color, named by the full state", async () => {
+  assert.deepEqual(STATE_EXPECT.map((e) => e[0]).filter((s) => s !== "unknown").sort(), [...chainStates].sort(), "the table covers every chain state");
+  for (const [state, icon, tone, short] of STATE_EXPECT) {
+    const r = await component("StateBadge", { state });
+    const [badge] = r.byTestID("badge");
+    assert.ok(badge, `${state}: badge`);
+    assert.deepEqual(iconNames(badge), [icon], `${state}: Icon name`);
+    assert.deepEqual(texts(badge).map((t) => t.text), [short], `${state}: short text`);
+    assert.equal(icons(badge)[0].attrs["data-color"], TONE[tone], `${state}: Icon color`);
+    assert.equal(texts(badge)[0].style.color, TONE[tone], `${state}: Text color`);
+    assert.equal(badge.label, state === "unknown" ? "확인 안 됨" : state, `${state}: accessibility name is the full state`);
+  }
+  const { toneColor } = await import("../client/logic/icons");
+  for (const [tone, color] of Object.entries(TONE)) assert.equal(toneColor(C, tone as keyof typeof TONE), color, `toneColor ${tone}`);
+});
+
+expectedFailure("C48 (R31): Gauge draws the 0–120k bar with 80k and 100k ticks; contextView gives fill, tone and status", async () => {
+  const live = await gauge(72_000);
+  const [g] = live.byTestID("gauge");
+  assert.ok(g, "gauge");
+  assertGeometry(g, "60%");
+  assert.ok(g.text.includes("72k"), "「72k」 is shown");
+  const [warnBar] = within((await gauge(88_000)).byTestID("gauge")[0], "gauge-fill");
+  assert.equal(warnBar.style["background-color"], C.statusWarning, "88k fills statusWarning");
+  const [waitBar] = within((await gauge(72_000, { waiting: true })).byTestID("gauge")[0], "gauge-fill");
+  assert.equal(waitBar.style["background-color"], C.foregroundMuted, "a waiting session fills foregroundMuted");
+  const [overBar] = within((await gauge(130_000)).byTestID("gauge")[0], "gauge-fill");
+  assert.equal(overBar.style.width, "100%", "over 120k the bar is full");
+  const reason = "확인 안 됨 — 이 제공자는 산출하지 않음";
+  const none = await gauge(null, { reason: "unsupported-provider" });
+  assert.equal(within(none.byTestID("gauge")[0], "gauge-fill").length, 0, "no bar without tokens");
+  assert.ok(none.byTestID("warn").some((w) => w.text.includes(reason)), "the panel shows the reason as warn");
+  const card = await gauge(null, { reason: "unsupported-provider", variant: "card" });
+  const [small] = card.byTestID("gauge");
+  assert.ok(small.text.includes("확인 안 됨") && !small.text.includes("산출하지 않음"), "the card gauge shows only 「확인 안 됨」");
+  assert.ok(all(small).some((n) => n.label?.includes(reason)), "the full reason is in the accessibility name");
+  type NextContextView = (c: Sourced<{ tokens: number | null; reason: string | null }>, alive: boolean, now: number, waiting?: boolean) =>
+    { fill: number | null; tone: string; status: string | null; ratio?: unknown };
+  const view = contextView as unknown as NextContextView; // T3 changes the signature; drop the cast then
+  const v72 = view(gaugeContext(72_000), true, nowMs, false);
+  assert.equal(v72.fill, 0.6);
+  assert.equal(v72.tone, "run");
+  assert.equal(v72.status, "여유 28k");
+  assert.ok(!("ratio" in v72), "ratio is gone");
+  assert.equal(view(gaugeContext(88_000), true, nowMs, false).tone, "warn");
+  const waiting = view(gaugeContext(72_000), true, nowMs, true);
+  assert.deepEqual([waiting.tone, waiting.status], ["idle", "대기"]);
+  assert.equal(view(gaugeContext(130_000), true, nowMs, false).fill, 1);
+});
+
+expectedFailure("C49 (R32·R33): ProgressBar colors the segments by progressView and names itself 「태스크 4/7 완료」", async () => {
+  const colors = async (state: string | null) => {
+    const r = await component("ProgressBar", { done: 4, total: 7, state });
+    const [bar] = r.byTestID("progress");
+    assert.ok(bar, "progress");
+    assert.equal(bar.label, "태스크 4/7 완료");
+    const segs = within(bar, "seg");
+    assert.equal(segs.length, 7);
+    return segs.map((s) => s.style["background-color"]);
+  };
+  assert.deepEqual(await colors("진행 중"), [C.foreground, C.foreground, C.foreground, C.foreground, C.accent, C.border, C.border]);
+  assert.equal((await colors("응답 대기"))[4], C.statusWarning);
+  for (const ended of ["종료 · 사용자 중지", "완료", null]) assert.equal((await colors(ended))[4], C.border, `${ended}: no current segment color`);
+  const { progressView } = await import("../client/logic/view");
+  assert.deepEqual(progressView(4, 7, "진행 중"), ["done", "done", "done", "done", "run", "idle", "idle"]);
+});
+
+expectedFailure("C50 (R29 B1·R4): freshnessOf picks the worst value, and Freshness draws a dot, 「<출처> N분 전」 or CircleHelp", async () => {
+  const { freshnessOf } = await import("../client/logic/view");
+  const gh = (state: "fresh" | "stale" | "unknown", min: number) => sourced("github", state, min, null);
+  const px = (state: "fresh" | "stale" | "unknown", min: number) => sourced("paseo", state, min, null);
+  const allFresh = freshnessOf([gh("fresh", 1), px("fresh", 0.2)], nowMs);
+  assert.deepEqual([allFresh.state, allFresh.text], ["fresh", null]);
+  const stale = freshnessOf([gh("stale", 26), px("fresh", 0.2)], nowMs);
+  assert.deepEqual([stale.state, stale.text], ["stale", "GitHub 26분 전"]);
+  for (const part of ["GitHub", "Paseo", "26분 전"]) assert.ok(stale.a11y.includes(part), `a11y has ${part}`);
+  assert.equal(freshnessOf([gh("stale", 15), px("stale", 20)], nowMs).text, "Paseo 20분 전", "equal states: the older read wins");
+  assert.deepEqual(freshnessOf([gh("stale", 26), px("unknown", 0)], nowMs).text, "Paseo 확인 안 됨", "unknown beats stale");
+  assert.equal(freshnessOf([gh("unknown", 30), px("unknown", 5)], nowMs).text, "GitHub 확인 안 됨", "equal states: the older read wins");
+
+  const dot = async (values: Sourced<unknown>[]) => (await component("Freshness", { values })).byTestID("fresh")[0];
+  const f = await dot([gh("fresh", 1), px("fresh", 0.2)]);
+  assert.ok(f && f.text === "" && icons(f).length === 0, "fresh: a dot, no text");
+  const s = await dot([gh("stale", 26), px("fresh", 0.2)]);
+  assert.equal(s.text, "GitHub 26분 전");
+  assert.equal(texts(s)[0].style.color, C.statusWarning, "stale text is warning-colored");
+  assert.ok(s.label?.includes("GitHub") && s.label.includes("Paseo") && s.label.includes("26분 전"), "a11y name has every source and time");
+  const u = await dot([gh("fresh", 1), px("unknown", 0)]);
+  assert.deepEqual(iconNames(u), ["CircleHelp"]);
+  assert.equal(u.text, "Paseo 확인 안 됨");
+  const dotStyle = (n: RNode) => JSON.stringify(n.children[0]?.style);
+  assert.ok(f.children[0] && s.children[0], "both draw a dot");
+  assert.notEqual(dotStyle(f), dotStyle(s), "the filled (fresh) dot differs from the empty (stale) dot");
+  const fill = (n: RNode) => n.children[0].style["background-color"];
+  assert.ok(fill(f) && fill(f) !== "transparent", "the fresh dot is filled (non-transparent background-color)");
+  assert.ok(!fill(s) || fill(s) === "transparent", "the stale dot is empty (no fill)");
+  assert.ok(parseFloat(s.children[0].style["border-width"] ?? "0") > 0, "the empty dot keeps a visible border");
+});
+
+const LUCIDE = new Set([
+  "CircleDot", "CirclePause", "TriangleAlert", "Square", "CircleDashed", "Check", "CircleHelp", "Repeat", "OctagonX", "SquareCheck", "SquareDot",
+  "GitMerge", "GitPullRequest", "GitPullRequestClosed", "ShieldAlert", "MessageCircleQuestion", "ShieldX", "Layers", "Clock", "RefreshCw",
+  "ExternalLink", "MessageSquare", "Play", "X", "Send", "LayoutGrid", "FileText", "Inbox", "ArrowRight", "Route",
+]);
+
+function clientTsx(): string[] {
+  const out = [join(PLUGIN_DIR, "index.client.tsx")];
+  const walk = (d: string) => {
+    for (const name of readdirSync(d)) {
+      const p = join(d, name);
+      if (statSync(p).isDirectory()) walk(p);
+      else if (name.endsWith(".tsx")) out.push(p);
+    }
+  };
+  walk(join(PLUGIN_DIR, "client"));
+  return out;
+}
+
+expectedFailure("C51 (R30): no color literals in client tsx, Lucide names only from the icons table, ICON_NAMES inside the 30 checked names", async () => {
+  assert.equal(LUCIDE.size, 30);
+  for (const file of clientTsx()) {
+    const source = readFileSync(file, "utf8");
+    const where = file.slice(PLUGIN_DIR.length + 1);
+    assert.doesNotMatch(source, /(["'`])#[0-9a-fA-F]{3,8}\1|\brgba?\(|\bhsla?\(/, `${where}: color literal`);
+    for (const name of LUCIDE) assert.doesNotMatch(source, new RegExp(`["'\`]${name}["'\`]`), `${where}: Lucide name ${name} written directly`);
+  }
+  const { ICON_NAMES } = await import("../client/logic/icons");
+  assert.equal(ICON_NAMES.length, LUCIDE.size);
+  for (const name of ICON_NAMES) assert.ok(LUCIDE.has(name), `ICON_NAMES: ${name} is not in the checked list`);
+});
+
+expectedFailure("C52 (R30 B5): StateBadge, PendingCallout and an unknown Freshness each hold Icons that keep their meaning unpainted", async () => {
+  const pending = { kind: "confirm", what: "prod 클러스터에 적용", waited: "32분째", task: "I4" };
+  const shots = [
+    await component("PendingCallout", { pending, onReview() {} }),
+    await component("StateBadge", { state: "응답 대기" }),
+    await component("Freshness", { values: [sourced("paseo", "unknown", 0, null)] }),
+  ];
+  for (const r of shots) {
+    assert.ok(r.byType("Icon").length >= 1, "at least one Icon");
+    assertScreenCommon(r, "C52");
+  }
+});
+
+// ---- #45 T4: home and epic card ----
+
+const sections = (r: Rendered) => all(r.root).filter((n) => n.testID?.startsWith("section:"));
+
+expectedFailure("C53 (R32): the overview groups cards into 내 응답 필요 · 진행 · 멈춤 · 최근 완료 with count pills, and lays them out by width", async () => {
+  const r = await render({ screen: "overview", data: { overview: UI.data.overview, approvals: UI.data.approvals } });
+  assert.deepEqual(sections(r).map((s) => s.testID), ["section:need", "section:active", "section:done"]);
+  const [need, active, done] = sections(r);
+  assert.ok(need.text.includes("내 응답 필요") && active.text.includes("진행 · 멈춤") && done.text.includes("최근 완료"));
+  for (const [section, n] of [[need, 2], [active, 2], [done, 1]] as const) {
+    assert.equal(within(section, "card").length, n);
+    assert.equal(within(section, "count")[0]?.text, String(n), "count pill equals the card count");
+  }
+  for (const icon of ["ShieldAlert", "MessageCircleQuestion"]) {
+    const [i] = icons(need).filter((x) => x.attrs["data-icon"] === icon);
+    assert.ok(i, `${icon} in the 내 응답 필요 subtitle`);
+    assert.match(parentOf(r.root, i)?.text ?? "", /1/, `${icon} comes with its count`);
+  }
+  assert.ok(r.byType("Text").every((t) => t.text !== "저장소"), "no 「저장소」 section");
+  assert.equal(r.byTestID("warn").filter((w) => /example\//.test(w.text)).length, 0, "no unread repository, no repository warning");
+  const grid = parentOf(r.root, within(active, "card")[0]);
+  assert.equal(grid?.style["flex-direction"], "row");
+  assert.equal(grid?.style["flex-wrap"], "wrap");
+  assert.equal(within(active, "card")[0].style["min-width"], "360px");
+  const narrow = await render({ screen: "overview", compact: true, data: { overview: UI.data.overview, approvals: UI.data.approvals } });
+  assert.equal(parentOf(narrow.root, within(sections(narrow)[1], "card")[0])?.style["flex-direction"], "column");
+  const noDone = clone(UI.data.overview);
+  noDone.cards = noDone.cards.filter((c) => c.number !== 7);
+  const sparse = await render({ screen: "overview", data: { overview: noDone, approvals: UI.data.approvals } });
+  assert.deepEqual(sections(sparse).map((x) => x.testID), ["section:need", "section:active"], "an empty section is not drawn");
+  const unread = clone(UI.data.overview);
+  assert.ok(unread.repos.state !== "unknown");
+  unread.repos.value[1].read = sourced("github", "unknown", 0);
+  const partial = await render({ screen: "overview", data: { overview: unread, approvals: UI.data.approvals } });
+  assert.equal(partial.byTestID("warn").filter((w) => w.text.includes("example/infra")).length, 1, "one warning line for the unread repository");
+});
+
+expectedFailure("C54 (R32): a pending record puts a warning border, a callout and a 승인 검토 / 답하기 cta on its card; ended epics offer 재개…", async () => {
+  const data = { overview: UI.data.overview, approvals: UI.data.approvals };
+  const fresh = () => render({ screen: "overview", data });
+  const r12 = await fresh();
+  const c12 = cardOf(r12, 12)!;
+  assert.ok(c12, "#12 card");
+  assert.equal(c12.style["border-color"], C.statusWarning);
+  const [callout] = within(c12, "callout");
+  assert.ok(callout, "callout");
+  assert.match(callout.text, /승인 대기/);
+  assert.match(callout.text, /\d+(분|시간)째/);
+  const whats = within(callout, "data").filter((d) => d.text === CONFIRM.what);
+  assert.equal(whats.length, 1);
+  assert.equal(whats[0].attrs["data-lines"], "2");
+  const [cta] = within(c12, "cta");
+  assert.ok(cta, "cta");
+  assert.equal(cta.text, "승인 검토");
+  assert.equal(cta.style["background-color"], C.statusWarning);
+  r12.press(cta);
+  assert.equal(r12.calls.openApprovals, 1);
+
+  const r18 = await fresh();
+  assert.equal(within(cardOf(r18, 18)!, "cta")[0]?.text, "답하기");
+
+  const r30 = await fresh();
+  const [recover] = within(cardOf(r30, 30)!, "cta");
+  assert.equal(recover?.text, "재개…");
+  r30.press(recover);
+  assert.deepEqual(r30.calls.openEpic, [{ repo: "example/tools", issue: 30 }]);
+
+  for (const n of [41, 7]) {
+    const r = await fresh();
+    const card = cardOf(r, n)!;
+    assert.equal(within(card, "cta").length, 0, `#${n} has no cta`);
+    assert.notEqual(card.key, null, `#${n} card is pressable`);
+    r.press(card);
+    assert.equal(r.calls.openEpic.length, 1, `#${n}: pressing the card opens the detail`);
+  }
+  const unknown = clone(UI.data.approvals);
+  unknown.inbox = sourced("harness", "unknown", 0);
+  const blind = await render({ screen: "overview", data: { overview: UI.data.overview, approvals: unknown } });
+  assert.equal(blind.byTestID("callout").length, 0, "an unreadable inbox draws no callout");
+  const dim = (card: RNode) => all(card).some((n) => n.style.opacity === "0.5");
+  assert.ok(dim(cardOf(r30, 30)!), "the stale #30 card's values are 0.5 opaque");
+  assert.ok(!dim(cardOf(r12, 41)!), "a fresh card is not dimmed");
+});
+
+expectedFailure("C55 (R29·R32): home cards fit the text budget, cap free text at 2 lines, and the header carries icon controls and per-source freshness", async () => {
+  const r = await render({ screen: "screen", data: { overview: UI.data.overview, approvals: UI.data.approvals } });
+  const cards = r.byTestID("card");
+  assert.equal(cards.length, 5, "five card nodes");
+  assertChunksShort(r, "C55");
+  for (const card of cards) {
+    assert.ok(fixedLength(card) <= 40, `card ${card.text.slice(0, 24)}: ${fixedLength(card)} fixed chars (B3: 40 max)`);
+    assert.doesNotMatch(card.text, /OPEN/, "issueState text");
+    assert.doesNotMatch(card.text, /현재 세션/);
+  }
+  for (const c of UI.data.overview.cards) {
+    const card = cardOf(r, c.number)!;
+    assert.ok(card, `#${c.number} card`);
+    const data = within(card, "data");
+    assert.equal(data.find((d) => d.text === c.title)?.attrs["data-lines"], "2", `#${c.number} title lines`);
+    if (c.latestNext) assert.equal(data.find((d) => d.text.includes(c.latestNext!))?.attrs["data-lines"], "2", `#${c.number} next lines`);
+    if (c.session.state !== "unknown" && c.session.value) {
+      assert.ok(!card.text.includes(c.session.value.agentId.slice(0, 8)), `#${c.number}: no agent id`);
+    }
+  }
+  const [refresh] = buttons(r.root).filter((b) => b.label === "지금 다시 읽기");
+  assert.ok(refresh && iconNames(refresh).includes("RefreshCw"), "RefreshCw icon button named 「지금 다시 읽기」");
+  const tabs = buttons(r.root).filter((b) => /^(전체 현황|에픽 상세|승인 대기함)/.test(b.label ?? b.text));
+  assert.equal(tabs.length, 3);
+  assert.deepEqual(tabs.map((t) => iconNames(t)[0]), ["LayoutGrid", "FileText", "Inbox"]);
+  const inSection = new Set(sections(r).flatMap(all));
+  assert.ok(r.byTestID("count").some((c) => !inSection.has(c) && c.text === "2"), "pending count pill beside the tabs");
+  const headerFresh = r.byTestID("fresh").filter((f) => !cards.some((c) => all(c).includes(f)));
+  assert.equal(headerFresh.length, 2);
+  assert.ok(headerFresh.some((f) => f.label?.includes("GitHub")) && headerFresh.some((f) => f.label?.includes("Paseo")), "one per source");
+  assert.ok(r.byType("Text").every((t) => !t.text.includes("마지막으로 읽은 시각")), "no freshness explanation sentence");
+  assertScreenCommon(r, "C55 home");
+});
+
+// ---- #45 T5: epic detail and chain ----
+
+expectedFailure("C56 (R33): the hero names the resume point by state, carries the pending callout and the done stats, under a badge/progress/GitHub header", async () => {
+  const expected: [number, string, string][] = [[41, "지금 S3 처리 중", C.accent], [12, "승인 후 이어짐", C.statusWarning], [30, "다음 세션 첫 행동", C.border], [7, "체인 종료 · 완료", C.border]];
+  const rendered: Record<number, Rendered> = {};
+  for (const [n, label, border] of expected) {
+    const r = (rendered[n] = await renderEpic(n));
+    const [hero] = r.byTestID("hero");
+    assert.ok(hero, `#${n}: hero`);
+    assert.ok(hero.text.includes(label), `#${n}: hero label 「${label}」`);
+    assert.equal(hero.style["border-color"], border, `#${n}: hero border`);
+    assert.ok(r.byTestID("badge").length >= 1, `#${n}: StateBadge in the header`);
+    assert.ok(r.byTestID("progress").length >= 1, `#${n}: ProgressBar in the header`);
+    const gh = button(r.root, "GitHub");
+    assert.ok(gh && iconNames(gh).includes("ExternalLink"), `#${n}: GitHub button with ExternalLink`);
+    assert.equal(r.byType("Text").some((t) => t.text === "닫힘"), n === 7, `#${n}: 「닫힘」 chip only when the issue is closed`);
+  }
+  const [callout] = rendered[12].byTestID("callout");
+  assert.ok(callout, "#12 callout");
+  const review = button(callout, "승인 검토");
+  assert.ok(review, "#12: 승인 검토 button in the callout");
+  rendered[12].press(review);
+  assert.equal(rendered[12].calls.openApprovals, 1);
+  const stats = rendered[7].byTestID("stat");
+  assert.equal(stats.length, 4);
+  assert.deepEqual(stats.map((s) => iconNames(s)[0]), ["SquareCheck", "GitMerge", "Layers", "Clock"]);
+  assert.ok(stats[0].text.includes("5/5") && stats[1].text.includes("5") && stats[2].text.includes("2") && stats[3].text !== "", "tasks 5/5, 5 merged PRs, 2 sessions, a span");
+});
+
+expectedFailure("C57 (R31·R33): the gauge panel draws 72k on the 0–120k bar, waiting is muted, ended sessions keep a last-measure bar, nodes hold no context", async () => {
+  const r41 = await renderEpic(41);
+  const [g] = r41.byTestID("gauge");
+  assert.ok(g, "#41 gauge panel");
+  for (const part of ["72k", "/ 100k 교대선", "80k", "100k", "여유 28k"]) assert.ok(g.text.includes(part), `gauge panel shows 「${part}」`);
+  assertGeometry(g, "60%");
+  const r12 = await renderEpic(12);
+  const [g12] = r12.byTestID("gauge");
+  assert.ok(g12 && g12.text.includes("대기"), "#12 gauge labels the session 대기");
+  assert.equal(within(g12, "gauge-fill")[0]?.style["background-color"], C.foregroundMuted);
+  const r30 = await renderEpic(30);
+  assert.ok(r30.byType("Text").some((t) => t.text.includes("실행 중인 세션 없음")), "#30 says no live session");
+  for (const [n, r, ended] of [[41, r41, 2], [30, r30, 2]] as const) {
+    const small = r.byTestID("gauge").filter((x) => x.text.includes("마지막 측정값"));
+    assert.equal(small.length, ended, `#${n}: one last-measure entry per ended session`);
+    for (const s of small) assert.ok(within(s, "tick-100").length === 1 || within(s, "warn").some((w) => w.text.includes("확인 안 됨")), `#${n}: a 100k bar or its reason`);
+  }
+  for (const n of r41.byTestID("node")) assert.doesNotMatch(n.text, /\d+k\b/, "no context value inside a chain node");
+});
+
+const PLANNED: [state: string, label: string | null][] = [
+  ["진행 중", "100k 도달 시 생성"], ["멈춤 예약됨", "띄우지 않음"], ["응답 대기", "승인 후 생성"], ["종료 · 현재 태스크 뒤 멈춤", "재개 대기"],
+  ["종료 · 사용자 중지", "재개 대기"], ["종료 · 원인 확인 안 됨", "재개 대기"], ["완료", null], ["세션 없음", null],
+];
+const withState = (epic: EpicOutput, state: string | null): EpicOutput => {
+  const e = clone(epic);
+  e.state = (state === null ? sourced("paseo", "unknown", 0) : sourced("paseo", "fresh", 0, state)) as EpicOutput["state"];
+  return e;
+};
+
+expectedFailure("C58 (R34): arrows between nodes, a dashed planned node by state, accent/border outlines, short times, and a danger icon for 사용자 중지", async () => {
+  const r41 = await renderEpic(41);
+  const nodes = r41.byTestID("node");
+  assert.equal(nodes.length, 3, "three chain nodes");
+  const arrows = r41.byTestID("arrow");
+  assert.equal(arrows.length, 3, "N−1 arrows plus one before the planned node");
+  for (const a of arrows) {
+    assert.equal(a.label, "다음 세션");
+    assert.deepEqual(iconNames(a), ["ArrowRight"]);
+  }
+  assert.deepEqual(nodes.slice(0, 2).map((n) => [n.style["border-width"], n.style["border-color"]]), [["1px", C.border], ["1px", C.border]]);
+  assert.deepEqual([nodes[2].style["border-width"], nodes[2].style["border-color"]], ["2px", C.accent]);
+  const [planned] = r41.byTestID("node-planned");
+  assert.ok(planned, "planned node");
+  assert.equal(planned.style["border-style"], "dashed");
+  assert.equal(buttons(planned).length, 0, "no tab button on the planned node");
+  assert.doesNotMatch(planned.text, /[0-9a-f]{8}/, "no agent id on the planned node");
+  ["11/29 09:12 – 10:41", "11/29 10:42 – 12:30", "11/29 12:31 – 진행 중"].forEach((range, i) => assert.ok(nodes[i].text.includes(range), `node ${i + 1}: ${range}`));
+  const tree = [r41.root.text, ...all(r41.root).flatMap((n) => [n.label ?? "", ...Object.values(n.attrs)])].join("\n");
+  assert.doesNotMatch(tree, /T\d\d:\d\d/, "no ISO time anywhere");
+  assert.doesNotMatch(r41.root.text, /handoff-from 라벨로 연결/);
+  for (const n of nodes) assert.ok(fixedLength(n) <= 24, `node ${n.text.slice(0, 20)}: ${fixedLength(n)} fixed chars (B3: 24 max)`);
+
+  const r12 = await renderEpic(12);
+  assert.equal(r12.byTestID("node").at(-1)?.style["border-color"], C.statusWarning, "a waiting live node is outlined in statusWarning");
+  for (const [state, label] of PLANNED) {
+    const r = await render({ screen: "epic", data: { epic: withState(epics[41], state) } });
+    const found = r.byTestID("node-planned");
+    assert.equal(found.length, label === null ? 0 : 1, `${state}: planned node ${label ?? "absent"}`);
+    if (label) assert.ok(found[0].text.includes(label), `${state}: 「${label}」`);
+  }
+  assert.equal((await render({ screen: "epic", data: { epic: withState(epics[41], null) } })).byTestID("node-planned").length, 0, "unknown state: no planned node");
+  const stopped = clone(epics[41]);
+  assert.ok(stopped.chain.state !== "unknown");
+  stopped.chain.value.nodes[0].reason = "사용자 중지";
+  const rs = await render({ screen: "epic", data: { epic: stopped } });
+  const stopIcon = icons(rs.byTestID("node")[0]).find((i) => i.attrs["data-icon"] === "OctagonX");
+  assert.ok(stopIcon, "OctagonX on the 사용자 중지 reason");
+  assert.equal(stopIcon.attrs["data-color"], C.statusDanger);
+  const r7 = await renderEpic(7);
+  assert.equal(r7.byTestID("arrow").length, 1);
+  assert.equal(r7.byTestID("node-planned").length, 0);
+  assert.equal((await renderEpic(30)).byTestID("arrow").length, 2, "an ended chain: 2 nodes → 1 arrow, plus one before the planned node");
+});
+
+expectedFailure("C59 (R33): task rows show done / current / blocked / wait icons and tones, PR chips by state, within the 16-char row budget", async () => {
+  const iconOf = (task: RNode) => ({ name: icons(task)[0]?.attrs["data-icon"], color: icons(task)[0]?.attrs["data-color"] });
+  const r41 = await renderEpic(41);
+  const rows41 = r41.byTestID("task");
+  assert.equal(rows41.length, 7, "seven task rows");
+  rows41.forEach((row, i) => {
+    const want = i < 4 ? { name: "SquareCheck", color: C.foreground } : i === 4 ? { name: "SquareDot", color: C.accent } : { name: "Square", color: C.foregroundMuted };
+    assert.deepEqual(iconOf(row), want, `#41 task ${i + 1}`);
+    assert.ok(fixedLength(row) <= 16, `task ${i + 1}: ${fixedLength(row)} fixed chars (B3: 16 max)`);
+  });
+  const r12 = await renderEpic(12);
+  const rows12 = r12.byTestID("task");
+  assert.equal(rows12.length, 5);
+  assert.deepEqual(rows12.map(iconOf).map((i) => i.name), ["SquareCheck", "SquareCheck", "SquareCheck", "TriangleAlert", "Square"]);
+  assert.equal(iconOf(rows12[3]).color, C.statusWarning);
+  assert.match(rows12[3].text, /확인 대기/);
+  assert.match(rows12[3].text, /\d+분째/);
+  assert.ok(!rows12[4].text.includes("확인 대기"), "other open tasks carry no pending memo");
+  const r30 = await renderEpic(30);
+  assert.ok(r30.byTestID("task").every((t) => iconOf(t).name !== "SquareDot"), "an ended chain has no current task");
+  const closed = clone(epics[41]);
+  assert.ok(closed.prs.state !== "unknown");
+  closed.prs.value.links.push({ number: 230, title: "C6 환불 API 어댑터 이전", url: "https://github.com/example/web/pull/230", state: "CLOSED", taskIds: ["C6"] });
+  const withClosed = await render({ screen: "epic", data: { epic: closed } });
+  const chip = (r: Rendered, n: number) => r.byTestID("pr").find((p) => p.text.includes(`#${n}`));
+  for (const [n, icon, color] of [[212, "GitMerge", C.foreground], [226, "GitPullRequest", C.accent], [230, "GitPullRequestClosed", C.foregroundMuted]] as const) {
+    const pr = chip(withClosed, n);
+    assert.ok(pr, `PR chip #${n}`);
+    assert.deepEqual([iconNames(pr)[0], icons(pr)[0].attrs["data-color"]], [icon, color], `PR #${n}`);
+  }
+});
+
+expectedFailure("C60 (R33·R29 B7): five logs fold to three plus 「더 보기 2」, the layout pairs by width, and the common assertions hold on four epics", async () => {
+  const five = clone(epics[41]);
+  assert.ok(five.epic.state !== "unknown");
+  const base = five.epic.value.logs;
+  five.epic.value.logs = [...base, ...[3, 4, 5].map((i) => ({ ...base[1], createdAt: `2026-11-28T0${i}:00:00.000Z`, date: "2026-11-28" }))];
+  const r = await render({ screen: "epic", data: { epic: five } });
+  assert.equal(r.byTestID("log").length, 3, "three expanded logs");
+  const more = r.byTestID("more");
+  assert.equal(more.length, 1);
+  assert.equal(more[0].text, "더 보기 2");
+  const lca = (a: RNode, b: RNode, root: RNode) => {
+    const pa = pathTo(root, a) ?? [];
+    const pb = pathTo(root, b) ?? [];
+    return [...pa].reverse().find((n) => pb.includes(n));
+  };
+  const pairs = (rr: Rendered) => [lca(rr.byTestID("hero")[0], rr.byTestID("gauge")[0], rr.root), lca(rr.byTestID("task")[0], rr.byTestID("log")[0], rr.root)];
+  for (const rowish of pairs(r)) assert.equal(rowish?.style["flex-direction"], "row", "wide: hero + gauge, tasks + logs each in one row");
+  const narrow = await render({ screen: "epic", compact: true, data: { epic: five } });
+  for (const stacked of pairs(narrow)) assert.equal(stacked?.style["flex-direction"], "column", "compact: one column");
+  for (const n of [41, 12, 7, 30]) assertScreenCommon(await renderEpic(n), `C60 #${n}`);
+});
+
+// ---- #45 T6: approvals and controls ----
+
+expectedFailure("C61 (R35): approval cards carry kind and danger badges, one Text per impact item, no fingerprint, count pills and an epic chip", async () => {
+  const r = await render({ screen: "approvals", data: { approvals: UI.data.approvals } });
+  const kinds = r.byTestID("kind");
+  const confirm = kinds.find((k) => iconNames(k).includes("ShieldAlert"));
+  assert.ok(confirm && confirm.text.includes("확인"), "confirm kind badge");
+  const question = kinds.find((k) => iconNames(k).includes("MessageCircleQuestion"));
+  assert.ok(question && question.text.includes("질문"), "question kind badge");
+  const danger = r.byType("Text").find((t) => t.text === "복구 불가");
+  assert.ok(danger, "복구 불가 badge text");
+  const badge = parentOf(r.root, danger)!;
+  assert.deepEqual([iconNames(badge)[0], icons(badge)[0].attrs["data-color"]], ["ShieldX", C.statusDanger]);
+  for (const item of CONFIRM.impact) assert.equal(r.byType("Text").filter((t) => t.text === item).length, 1, `impact 「${item}」 is one Text`);
+  const tree = [r.root.text, ...all(r.root).flatMap((n) => [n.label ?? "", ...Object.values(n.attrs)])].join("\n");
+  assert.ok(!tree.includes(CONFIRM.fingerprint), "no fingerprint anywhere in the tree");
+  assert.deepEqual(r.byTestID("count").map((c) => c.text), ["1", "1"], "a count pill per section header");
+  assert.doesNotMatch(r.root.text, /일괄 승인|체크\+이름/, "no policy sentence");
+  const chip = buttons(r.root).find((b) => b.text.includes("#12"));
+  assert.ok(chip, "epic chip");
+  r.press(chip);
+  assert.deepEqual(r.calls.openEpic, [{ repo: "example/infra", issue: 12 }]);
+});
+
+expectedFailure("C62 (R35·R19): nextStage is the state machine; idle cards offer two decisions, the confirm stage adds affirm, confirm word and a danger approve", async () => {
+  assert.equal(nextStage("idle", "start"), "confirm");
+  assert.equal(nextStage("idle", "reject"), "reject");
+  assert.equal(nextStage("confirm", "cancel"), "idle");
+  assert.equal(nextStage("reject", "cancel"), "idle");
+  for (const [stage, event] of [["idle", "cancel"], ["confirm", "start"], ["confirm", "reject"], ["reject", "start"], ["reject", "reject"]] as const) {
+    assert.equal(nextStage(stage, event), stage, `${stage} + ${event} stays`);
+  }
+  const ready = confirmView(CONFIRM, { checked: true, typed: CONFIRM.confirmWord, reason: "", seen: CONFIRM.fingerprint, busy: false }, nowMs);
+  const unchecked = confirmView(CONFIRM, { checked: false, typed: CONFIRM.confirmWord, reason: "", seen: CONFIRM.fingerprint, busy: false }, nowMs);
+  assert.deepEqual([ready.approve, unchecked.approve], [true, false]);
+
+  const idle = await render({ screen: "approvals", data: { approvals: UI.data.approvals } });
+  const [stage] = idle.byTestID("stage:idle");
+  assert.ok(stage, "stage:idle");
+  assert.deepEqual(buttons(stage).map((b) => b.text).sort(), ["거절…", "승인 절차 시작"].sort());
+  assert.equal(all(stage).filter((n) => n.type === "TextInput" || n.role === "checkbox").length, 0, "no input or check box at idle");
+  assert.ok(buttons(stage).every((b) => b.style["background-color"] !== C.statusDanger), "no danger fill at idle");
+
+  const expired = clone(UI.data.approvals);
+  assert.ok(expired.inbox.state !== "unknown");
+  expired.inbox.value.confirm[0].impactCheckedAt = iso(11 * MIN);
+  const re = await render({ screen: "approvals", data: { approvals: expired } });
+  const reStage = re.byTestID("stage:idle")[0];
+  assert.equal(button(reStage, "승인 절차 시작")?.disabled, true, "expired impact closes 승인 절차 시작");
+  assert.equal(button(reStage, "다시 확인 요청")?.disabled, false, "and opens 다시 확인 요청");
+  const ended = clone(UI.data.approvals);
+  assert.ok(ended.inbox.state !== "unknown");
+  ended.inbox.value.confirm[0].owner = sourced("paseo", "fresh", 0, { ended: true });
+  const rEnded = await render({ screen: "approvals", data: { approvals: ended } });
+  assert.ok(button(rEnded.root, "기록 닫기"), "an ended owner offers 기록 닫기");
+
+  const confirm = await component("ConfirmStageBody", { stage: "confirm", record: CONFIRM });
+  const [cs] = confirm.byTestID("stage:confirm");
+  assert.ok(cs, "stage:confirm");
+  assert.equal(cs.style["border-color"], C.statusDanger);
+  assert.equal(within(cs, "affirm").length, 1);
+  assert.ok(within(cs, "affirm")[0].text.length > 0);
+  assert.equal(all(cs).find((n) => n.type === "TextInput")?.attrs["data-placeholder"], CONFIRM.confirmWord);
+  const [approve] = within(cs, "approve");
+  assert.ok(approve, "approve");
+  assert.equal(approve.text, `${CONFIRM.confirmWord} 승인`);
+  assert.equal(approve.style["background-color"], C.statusDanger);
+  assert.equal(approve.disabled, true, "closed until the check and the name match");
+
+  const reject = await component("ConfirmStageBody", { stage: "reject", record: CONFIRM });
+  const [rs] = reject.byTestID("stage:reject");
+  assert.ok(rs, "stage:reject");
+  assert.ok(all(rs).some((n) => n.type === "TextInput"), "a reason input");
+  assert.deepEqual(buttons(rs).map((b) => b.text).sort(), ["거절 보내기", "취소"].sort());
+  assert.ok(buttons(rs).every((b) => b.style["background-color"] !== C.statusDanger), "no danger fill when rejecting");
+});
+
+expectedFailure("C63 (R36): Controls draws iconed toolbar buttons, closes 시작/재개… unless ended, opens the resume panel on #30, and splits out a message section", async () => {
+  const r41 = await controls(41);
+  for (const [text, icon] of [["시작/재개…", "Play"], ["현재 태스크 뒤 멈춤", "CirclePause"], ["즉시 중지…", "OctagonX"], ["탭 열기", "MessageSquare"]]) {
+    const b = buttons(r41.root).find((x) => x.text.includes(text));
+    assert.ok(b, `#41: ${text} button`);
+    assert.ok(iconNames(b).includes(icon), `#41: ${text} carries ${icon}`);
+  }
+  for (const [n, open] of [[41, false], [12, false], [7, false], [30, true]] as const) {
+    const r = await controls(n);
+    const b = buttons(r.root).find((x) => x.text.includes("시작/재개…"));
+    assert.ok(b, `#${n}: 시작/재개… button`);
+    assert.equal(b.disabled, !open, `#${n}: 시작/재개… is ${open ? "open" : "closed"}`);
+  }
+  assert.ok(!r41.root.text.includes("프롬프트 미리 보기"), "#41: the resume panel starts closed");
+  const r30 = await controls(30);
+  assert.ok(r30.root.text.includes("프롬프트 미리 보기"), "#30: the resume panel is open on first render");
+  const close = buttons(r30.root).find((b) => b.label === "닫기");
+  assert.ok(close && iconNames(close).includes("X"), "the panel's close is an X icon button named 「닫기」");
+  for (const gone of ["handoff-from=", "교대 기준", "기본값은"]) assert.ok(!r30.root.text.includes(gone), `no 「${gone}」 in the panel`);
+  const [msg] = r41.byTestID("section:message");
+  assert.ok(msg, "section:message");
+  assert.ok(button(msg, "끊고 전달") && button(msg, "끼워 넣기"), "delivery buttons 「끊고 전달」「끼워 넣기」");
+  assert.equal(button(msg, "보내기")?.disabled, true, "보내기 stays closed until a delivery is chosen");
+});
+
+expectedFailure("C64 (R29): approvals, controls, the resume panel and the message panel keep fixed text to 12 chars and pass the common assertions", async () => {
+  const shots: [string, Rendered][] = [
+    ["approvals", await render({ screen: "approvals", data: { approvals: UI.data.approvals } })],
+    ["controls #41", await controls(41)],
+    ["controls #30 (resume panel open)", await controls(30)],
+  ];
+  for (const [where, r] of shots) {
+    assertChunksShort(r, where);
+    assertScreenCommon(r, where);
+  }
+});

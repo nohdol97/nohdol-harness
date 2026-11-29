@@ -1,5 +1,6 @@
 import type { ApprovalsOutput } from "../../shared/contracts";
 import { impactAge } from "../../shared/impact";
+import { NotImplementedError } from "../../shared/not-implemented";
 
 // Approval inbox forms (spec R9, R19, D13). The server re-checks everything before sending (C26);
 // these only decide which buttons open.
@@ -79,4 +80,11 @@ export function questionView(
     showCloseRecord: ended,
     closeRecord: !form.busy && ended,
   };
+}
+
+export type ApprovalStage = "idle" | "confirm" | "reject";
+
+/** #45 T0 stub (spec 「새 순수 함수」, C62): the confirm-record stage machine. */
+export function nextStage(stage: ApprovalStage, event: "start" | "reject" | "cancel"): ApprovalStage {
+  throw new NotImplementedError("C62");
 }

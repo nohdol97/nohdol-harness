@@ -1,0 +1,103 @@
+import { createElement, type ReactNode } from "react";
+
+// Host double for the render seam (spec D49): the names the screens take from react-native and
+// @getpaseo/plugin/client(/ui), drawn as tagged HTML that tree.ts reads back. Bundled with the screens.
+
+type Props = Record<string, any>;
+
+/** Per-render state: the onPress handlers by data-k, and what openExternalUrl was called with. */
+export const hostState = {
+  seq: 0,
+  handlers: new Map<number, (...args: unknown[]) => unknown>(),
+  externalUrls: [] as string[],
+  reset() {
+    this.seq = 0;
+    this.handlers = new Map();
+    this.externalUrls = [];
+  },
+};
+
+const UNITLESS = new Set(["flex", "flexGrow", "flexShrink", "opacity", "fontWeight", "zIndex"]);
+const EXPAND: Record<string, string[]> = {
+  paddingHorizontal: ["paddingLeft", "paddingRight"],
+  paddingVertical: ["paddingTop", "paddingBottom"],
+};
+/** The style keys client/** uses today; a screen that adds a shape extends this list with its double (D49). */
+const ALLOWED = new Set([
+  "alignItems", "backgroundColor", "borderColor", "borderRadius", "borderWidth", "color", "flex", "flexDirection", "flexWrap",
+  "fontSize", "fontWeight", "gap", "justifyContent", "lineHeight", "minHeight", "minWidth", "opacity", "padding",
+  ...Object.keys(EXPAND),
+]);
+const VIEW_DEFAULTS = { display: "flex", flexDirection: "column", position: "relative", boxSizing: "border-box" };
+
+/** An RN style (object, nested arrays, falsy holes) as a React DOM style object of CSS strings. */
+export function toCss(style: unknown, defaults: Record<string, string> = {}): Record<string, string> {
+  const out: Record<string, string> = { ...defaults };
+  const put = (key: string, value: unknown) => {
+    if (!ALLOWED.has(key)) throw new Error(`render seam: unsupported style key ${key}`);
+    const css = typeof value === "number" && !UNITLESS.has(key) ? `${value}px` : String(value);
+    for (const k of EXPAND[key] ?? [key]) out[k] = css;
+  };
+  const walk = (s: unknown) => {
+    if (Array.isArray(s)) s.forEach(walk);
+    else if (s && typeof s === "object") {
+      for (const [k, v] of Object.entries(s)) if (v !== undefined && v !== null && v !== false) put(k, v);
+    }
+  };
+  walk(style);
+  return out;
+}
+
+function common(rn: string, p: Props, style: Record<string, string>): Props {
+  return { "data-rn": rn, "data-testid": p.testID, "aria-label": p.accessibilityLabel, "data-role": p.accessibilityRole, style };
+}
+
+export function View(p: Props) {
+  return createElement("div", common("View", p, toCss(p.style, VIEW_DEFAULTS)), p.children);
+}
+
+export function Text(p: Props) {
+  return createElement("span", { ...common("Text", p, toCss(p.style)), "data-lines": p.numberOfLines }, p.children);
+}
+
+export function Pressable(p: Props) {
+  const k = hostState.seq++;
+  if (p.onPress) hostState.handlers.set(k, p.onPress);
+  const style = typeof p.style === "function" ? p.style({ pressed: false }) : p.style;
+  const state = p.accessibilityState ?? {};
+  const disabled = Boolean(state.disabled);
+  return createElement("div", {
+    ...common("Pressable", p, toCss(style)), "data-k": k,
+    "aria-disabled": disabled ? "true" : undefined
+  }, p.children);
+}
+
+export function ScrollView(p: Props) {
+  return createElement("div", common("ScrollView", p, toCss([p.style, p.contentContainerStyle])), p.children);
+}
+
+export function TextInput(p: Props) {
+  return createElement("div", {
+    ...common("TextInput", p, toCss(p.style)), "data-placeholder": p.placeholder,
+    "aria-disabled": p.editable === false ? "true" : undefined,
+  }, p.value);
+}
+
+export function Icon(p: Props) {
+  return createElement("i", { ...common("Icon", p, {}), "data-icon": p.name, "data-color": p.color, "data-size": p.size });
+}
+
+export function SidebarRow(p: Props): ReactNode {
+  return createElement("div", { "data-rn": "SidebarRow", "data-icon": p.icon }, p.label, p.trailing);
+}
+
+export const AppState = { currentState: "active", addEventListener: () => ({ remove() {} }) };
+
+/** Values come from the pre-filled cache only; a screen that really asks is a defect the seam reports. */
+export const useRpc = () => async () => {
+  throw new Error("render seam: no RPC");
+};
+
+export const openExternalUrl = async (url: string) => {
+  hostState.externalUrls.push(url);
+};

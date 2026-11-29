@@ -1,7 +1,8 @@
 import type { PluginHostProps } from "@getpaseo/plugin/client";
 import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
-import type { Shown } from "./logic/view";
+import { NotImplementedError } from "../shared/not-implemented";
+import type { ChainState, pendingFor, Shown, Sourced as SourcedValue } from "./logic/view";
 
 // React Native primitives only (spec R1). Colors come from the host theme.
 
@@ -95,4 +96,30 @@ export function Lines({ lines, tone, colors }: { lines: string[]; tone: "ok" | "
 
 export function Row({ compact, children }: { compact: boolean; children: ReactNode }) {
   return <View style={{ flexDirection: compact ? "column" : "row", flexWrap: "wrap", gap: 8 }}>{children}</View>;
+}
+
+// #45 T0 stubs for the shared display elements (spec 「새 순수 함수」·「화면 렌더」); T3 builds them. The props are
+// provisional: they carry what each criterion (C47–C52) feeds in, and T3 may refine them with the tests.
+
+export function StateBadge(props: { state: ChainState | "unknown"; colors: Colors }): never {
+  throw new NotImplementedError("C47");
+}
+
+export function Gauge(props: {
+  context: SourcedValue<{ tokens: number | null; reason: string | null }>;
+  alive: boolean; waiting: boolean; now: number; variant: "panel" | "card"; colors: Colors;
+}): never {
+  throw new NotImplementedError("C48");
+}
+
+export function ProgressBar(props: { done: number; total: number; state: ChainState | null; colors: Colors }): never {
+  throw new NotImplementedError("C49");
+}
+
+export function Freshness(props: { values: SourcedValue<unknown>[]; now: number; colors: Colors }): never {
+  throw new NotImplementedError("C50");
+}
+
+export function PendingCallout(props: { pending: NonNullable<ReturnType<typeof pendingFor>>; colors: Colors; onReview(): void }): never {
+  throw new NotImplementedError("C52");
 }

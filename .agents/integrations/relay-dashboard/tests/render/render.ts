@@ -1,0 +1,146 @@
+import { build } from "esbuild";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { ApprovalsOutput, EpicOutput, OverviewOutput } from "../../shared/contracts";
+import type { ResumePreviewOutput } from "../../shared/control-contracts";
+import { NotImplementedError } from "../../shared/not-implemented";
+import type { hostState } from "./host";
+import { THEME } from "./theme";
+import { parseTree } from "./tree";
+
+// The render seam (spec D49): fixtures in, the screen the host double draws out, as a tree tests can query.
+
+export type ScreenName = "screen" | "overview" | "epic" | "approvals" | "sidebar";
+export interface RenderInput {
+  screen: ScreenName | { component: string; props: Record<string, unknown> };
+  data: { overview?: OverviewOutput; epic?: EpicOutput; approvals?: ApprovalsOutput; preview?: ResumePreviewOutput };
+  now: string;
+  timeZone?: string;
+  compact?: boolean;
+  navigation?: boolean;
+}
+export interface RNode {
+  type: string;
+  testID: string | null; label: string | null; role: string | null; disabled: boolean;
+  style: Record<string, string>;
+  attrs: Record<string, string>;
+  text: string;
+  children: RNode[];
+  key: number | null;
+}
+export interface Rendered {
+  html: string;
+  root: RNode;
+  byTestID(id: string): RNode[];
+  byType(type: string): RNode[];
+  press(node: RNode): void;
+  calls: { openApprovals: number; openEpic: { repo: string; issue: number }[]; openAgent: string[]; openExternalUrl: string[] };
+}
+
+const DIR = dirname(fileURLToPath(import.meta.url));
+const PLUGIN_DIR = dirname(dirname(DIR));
+export const HOST_ID = "render-host";
+const require = createRequire(join(PLUGIN_DIR, "package.json"));
+const { createElement } = require("react");
+const { renderToStaticMarkup } = require("react-dom/server");
+const { QueryClientProvider } = require("@tanstack/react-query");
+
+interface Bundle { queryClient: any; keys: any; hostState: typeof hostState; [component: string]: any }
+let bundled: Promise<Bundle> | undefined;
+
+function load(): Promise<Bundle> {
+  bundled ??= build({
+    entryPoints: [join(DIR, "entry.ts")], bundle: true, format: "cjs", platform: "node", target: "node20", write: false, logLevel: "silent",
+    jsx: "automatic",
+    alias: { "react-native": join(DIR, "host.ts"), "@getpaseo/plugin/client/ui": join(DIR, "host.ts"), "@getpaseo/plugin/client": join(DIR, "host.ts") },
+    external: ["react", "react/jsx-runtime", "react-dom/server", "@tanstack/react-query", "zod"],
+  }).then((result) => {
+    const module = { exports: {} as Bundle };
+    new Function("require", "module", "exports", result.outputFiles[0].text)(require, module, module.exports);
+    return module.exports;
+  });
+  return bundled;
+}
+
+const walk = (n: RNode, hit: (n: RNode) => boolean, out: RNode[] = []): RNode[] => {
+  if (hit(n)) out.push(n);
+  for (const c of n.children) walk(c, hit, out);
+  return out;
+};
+
+export async function renderScreen(input: RenderInput): Promise<Rendered> {
+  const b = await load();
+  // Synchronous from here: the pinned clock and the shared query cache never interleave with another render.
+  const { data } = input;
+  const nowMs = Date.parse(input.now);
+  const compact = input.compact ?? false;
+  const calls: Rendered["calls"] = { openApprovals: 0, openEpic: [], openAgent: [], openExternalUrl: [] };
+  b.hostState.reset();
+  calls.openExternalUrl = b.hostState.externalUrls;
+  b.queryClient.clear();
+  if (data.overview) b.queryClient.setQueryData(b.keys.overview(HOST_ID), data.overview);
+  if (data.approvals) b.queryClient.setQueryData(b.keys.approvals(HOST_ID), data.approvals);
+  if (data.epic) b.queryClient.setQueryData(b.keys.epic(HOST_ID, data.epic.repo, data.epic.number), data.epic);
+  if (data.preview) {
+    if (!data.epic) throw new Error("render seam: preview data needs data.epic for its repo and issue");
+    b.queryClient.setQueryData(b.keys.preview(HOST_ID, data.epic.repo, data.epic.number), data.preview);
+  }
+  const navigation = input.navigation === false ? undefined : {
+    openAgent: ({ agentId }: { agentId: string }) => void calls.openAgent.push(agentId),
+    openWorkspace: () => {},
+  };
+  const host = { id: HOST_ID, label: "Render host" };
+  const callbacks = {
+    onOpen: (repo: string, issue: number) => void calls.openEpic.push({ repo, issue }),
+    onOpenEpic: (repo: string, issue: number) => void calls.openEpic.push({ repo, issue }),
+    onOpenApprovals: () => void calls.openApprovals++,
+  };
+  const base = { host: HOST_ID, colors: THEME.colors, compact, now: nowMs, navigation };
+  const target = input.screen;
+  let element;
+  if (typeof target === "object") {
+    const component = b[target.component];
+    if (typeof component !== "function") throw new Error(`render seam: unknown component ${target.component}`);
+    element = createElement(component, { ...base, ...callbacks, ...target.props });
+  } else if (target === "screen") {
+    element = createElement(b.Screen, { theme: THEME, host, layout: { compact, platform: "web" }, navigation, params: {} });
+  } else if (target === "sidebar") {
+    element = createElement(b.SidebarItem, { theme: THEME, host, layout: { compact, platform: "web" }, currentScreen: null, openScreen() {}, openPopover() {} });
+  } else if (target === "overview") {
+    element = createElement(b.Overview, { ...base, ...callbacks });
+  } else if (target === "epic") {
+    if (!data.epic) throw new Error("render seam: the epic screen needs data.epic");
+    element = createElement(b.EpicDetail, { ...base, ...callbacks, repo: data.epic.repo, issue: data.epic.number });
+  } else {
+    element = createElement(b.Approvals, { ...base, ...callbacks });
+  }
+  const realNow = Date.now;
+  const hadTz = Object.prototype.hasOwnProperty.call(process.env, "TZ");
+  const realTz = process.env.TZ;
+  Date.now = () => nowMs;
+  process.env.TZ = input.timeZone ?? "Asia/Seoul";
+  let html: string;
+  try {
+    html = renderToStaticMarkup(createElement(QueryClientProvider, { client: b.queryClient }, element));
+  } catch (e) {
+    // The bundle carries its own copy of shared/not-implemented, so `instanceof` would miss it: hand back the test's class.
+    if (e instanceof Error && e.name === "NotImplementedError") throw new NotImplementedError(e.message.replace(/^not implemented: /, ""));
+    throw e;
+  } finally {
+    Date.now = realNow;
+    if (hadTz) process.env.TZ = realTz;
+    else delete process.env.TZ;
+  }
+  const root = parseTree(html);
+  return {
+    html, root, calls,
+    byTestID: (id) => walk(root, (n) => n.testID === id),
+    byType: (type) => walk(root, (n) => n.type === type),
+    press(node) {
+      const handler = node.key === null ? undefined : b.hostState.handlers.get(node.key);
+      if (!handler) throw new Error("render seam: no onPress on this node");
+      handler();
+    },
+  };
+}

@@ -1,0 +1,10 @@
+// The bundle entry for the render seam: what tests/render/render.ts needs from the screens (spec D49).
+export { Approvals, ConfirmStageBody } from "../../client/approvals";
+export { Controls } from "../../client/controls";
+export { EpicDetail } from "../../client/epic";
+export { Overview } from "../../client/overview";
+export { keys, queryClient } from "../../client/query";
+export { Screen } from "../../client/screen";
+export { SidebarItem } from "../../client/sidebar";
+export { Freshness, Gauge, PendingCallout, ProgressBar, StateBadge } from "../../client/ui";
+export { hostState } from "./host";
