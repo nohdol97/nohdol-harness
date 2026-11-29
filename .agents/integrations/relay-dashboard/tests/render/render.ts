@@ -19,6 +19,10 @@ export interface RenderInput {
   timeZone?: string;
   compact?: boolean;
   navigation?: boolean;
+  /** #46: these queries keep their value but report `fetchStatus: "fetching"`; a query absent from `data` stays an empty cache. */
+  fetching?: ("overview" | "epic" | "approvals")[];
+  /** #46: the epic screen's repo and issue when `data.epic` is absent (it then renders from an empty cache). */
+  epicKey?: { repo: string; issue: number };
 }
 export interface RNode {
   type: string;
@@ -35,7 +39,11 @@ export interface Rendered {
   byTestID(id: string): RNode[];
   byType(type: string): RNode[];
   press(node: RNode): void;
-  calls: { openApprovals: number; openEpic: { repo: string; issue: number }[]; openAgent: string[]; openExternalUrl: string[] };
+  calls: {
+    openApprovals: number; openEpic: { repo: string; issue: number }[]; openAgent: string[]; openExternalUrl: string[];
+    /** #46: the epic detail's `onParallel(task)` calls. */
+    parallel: { repo: string; issue: number; task: string }[];
+  };
 }
 
 const DIR = dirname(fileURLToPath(import.meta.url));
@@ -75,7 +83,8 @@ export async function renderScreen(input: RenderInput): Promise<Rendered> {
   const { data } = input;
   const nowMs = Date.parse(input.now);
   const compact = input.compact ?? false;
-  const calls: Rendered["calls"] = { openApprovals: 0, openEpic: [], openAgent: [], openExternalUrl: [] };
+  const calls: Rendered["calls"] = { openApprovals: 0, openEpic: [], openAgent: [], openExternalUrl: [], parallel: [] };
+  const epicKey = data.epic ? { repo: data.epic.repo, issue: data.epic.number } : input.epicKey;
   b.hostState.reset();
   calls.openExternalUrl = b.hostState.externalUrls;
   b.queryClient.clear();
@@ -86,6 +95,13 @@ export async function renderScreen(input: RenderInput): Promise<Rendered> {
     if (!data.epic) throw new Error("render seam: preview data needs data.epic for its repo and issue");
     b.queryClient.setQueryData(b.keys.preview(HOST_ID, data.epic.repo, data.epic.number), data.preview);
   }
+  for (const name of input.fetching ?? []) {
+    const key = name === "overview" ? b.keys.overview(HOST_ID)
+      : name === "approvals" ? b.keys.approvals(HOST_ID)
+      : epicKey ? b.keys.epic(HOST_ID, epicKey.repo, epicKey.issue) : null;
+    if (!key) throw new Error("render seam: fetching epic needs data.epic or epicKey");
+    b.queryClient.getQueryCache().find({ queryKey: key, exact: true })?.setState({ fetchStatus: "fetching" });
+  }
   const navigation = input.navigation === false ? undefined : {
     openAgent: ({ agentId }: { agentId: string }) => void calls.openAgent.push(agentId),
     openWorkspace: () => {},
@@ -95,6 +111,10 @@ export async function renderScreen(input: RenderInput): Promise<Rendered> {
     onOpen: (repo: string, issue: number) => void calls.openEpic.push({ repo, issue }),
     onOpenEpic: (repo: string, issue: number) => void calls.openEpic.push({ repo, issue }),
     onOpenApprovals: () => void calls.openApprovals++,
+    onParallel: (task: string) => {
+      if (!epicKey) throw new Error("render seam: onParallel needs data.epic or epicKey");
+      calls.parallel.push({ ...epicKey, task });
+    },
   };
   const base = { host: HOST_ID, colors: THEME.colors, compact, now: nowMs, navigation };
   const target = input.screen;
@@ -110,8 +130,8 @@ export async function renderScreen(input: RenderInput): Promise<Rendered> {
   } else if (target === "overview") {
     element = createElement(b.Overview, { ...base, ...callbacks });
   } else if (target === "epic") {
-    if (!data.epic) throw new Error("render seam: the epic screen needs data.epic");
-    element = createElement(b.EpicDetail, { ...base, ...callbacks, repo: data.epic.repo, issue: data.epic.number });
+    if (!epicKey) throw new Error("render seam: the epic screen needs data.epic or epicKey");
+    element = createElement(b.EpicDetail, { ...base, ...callbacks, repo: epicKey.repo, issue: epicKey.issue });
   } else {
     element = createElement(b.Approvals, { ...base, ...callbacks });
   }

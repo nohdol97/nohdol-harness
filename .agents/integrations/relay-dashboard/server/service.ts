@@ -26,12 +26,24 @@ import {
   type Read,
   type Source,
 } from "./model";
+import { NotImplementedError } from "../shared/not-implemented";
 import { contextOutput, fromOutcome, ghIssue, ghOwner, ghPr, inspectInfo, lsAgents, parseJson, readPause, readPending } from "./sources";
 
 // Read RPC handlers (spec R4, R6–R9, R12). Each area is read on its own, so one failing source or
 // setting leaves only its area unknown (C17).
 
 export const GITHUB_CACHE_MS = 60_000;
+
+// #46 (spec R43, D68·D69): read-cost values. T0 lands the values only; T2 uses them and removes GITHUB_CACHE_MS.
+export const GITHUB_TTL_MIN_MS = 15_000;
+export const GITHUB_BUDGET_PER_HOUR = 1000;
+export const OWNER_TTL_MS = 3_600_000;
+export const INSPECT_CONCURRENCY = 4;
+
+/** GitHub reuse time for one cycle of `cost` reads: max(15 s, cost × 3600 s ÷ 1000). #46 T0 stub — T2 implements it. */
+export function githubTtlMs(cost: number): number {
+  throw new NotImplementedError("C75");
+}
 
 export interface ServiceDeps {
   exec: Executor;

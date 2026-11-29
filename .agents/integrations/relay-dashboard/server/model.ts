@@ -1,3 +1,5 @@
+import { NotImplementedError } from "../shared/not-implemented";
+
 // Pure state model (spec R6–R9, R22): GitHub text, Paseo agents and harness records in, screen values out.
 
 export const STALE_AFTER_MS = 10 * 60_000;
@@ -293,6 +295,15 @@ export function buildChain(agents: LsAgent[], label: string, inspects: Map<strin
     }
   }
   return nodes;
+}
+
+/** The main chain and the parallel lanes (spec R44, D71): a member's lane is its `handoff-from` root's `relay-task`. #46 T0 stub — T3 implements it. */
+export function buildLanes(
+  agents: LsAgent[],
+  label: string,
+  inspects: Map<string, InspectInfo>,
+): { main: ChainNode[]; lanes: { task: string; nodes: ChainNode[] }[] } {
+  throw new NotImplementedError("C79");
 }
 
 export type ChainState =

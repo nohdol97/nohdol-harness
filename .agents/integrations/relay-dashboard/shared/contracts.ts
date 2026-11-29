@@ -17,6 +17,9 @@ export const chainStates = [
   "완료", "세션 없음", "응답 대기", "종료 · 사용자 중지", "종료 · 현재 태스크 뒤 멈춤", "멈춤 예약됨", "종료 · 원인 확인 안 됨", "진행 중",
 ] as const;
 export const endReasons = ["완료", "후속 세션으로 교대", "현재 태스크 뒤 멈춤", "사용자 중지", "원인 확인 안 됨"] as const;
+/** Why a task is not a parallel candidate, in the order of the 「병렬 가능 판정」 table (R45); server/parallel.ts re-exports it. */
+export const parallelReasons = ["deps-unparsed", "deps-pending", "t0-hold", "held-lane", "held-main", "declared", "pr-open"] as const;
+export type ParallelReason = (typeof parallelReasons)[number];
 
 /** A value with its source and read time; `unknown` never carries a value (R4). */
 export function sourced<T extends z.ZodType>(value: T) {
@@ -55,6 +58,9 @@ const card = z.strictObject({
   freshness: z.strictObject({ state: z.enum(["fresh", "stale"]), source: z.literal("github"), checkedAt: time }),
   state: sourced(z.enum(chainStates)),
   session: sourced(session.nullable()),
+  // #46 T0: optional until T3 lands them (R44, R46) — C80 asserts the contract requires them.
+  parallel: z.number().int().nonnegative().nullable().optional(),
+  lanesAlive: z.number().int().nonnegative().optional(),
 });
 
 export const overviewRpc = defineRpc({
@@ -120,6 +126,9 @@ export const epicRpc = defineRpc({
     chain: sourced(z.strictObject({ nodes: z.array(node) })),
     state: sourced(z.enum(chainStates)),
     pause: sourced(marker.nullable()),
+    // #46 T0: optional until T3 lands them (R44, R45) — C80 asserts the contract requires them.
+    parallel: sourced(z.array(z.strictObject({ id: text, candidate: z.boolean(), reason: z.enum(parallelReasons).nullable() }))).optional(),
+    lanes: sourced(z.array(z.strictObject({ task: text, nodes: z.array(node) }))).optional(),
   }),
 });
 

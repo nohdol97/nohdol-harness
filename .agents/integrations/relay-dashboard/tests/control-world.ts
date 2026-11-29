@@ -28,7 +28,7 @@ const [ALIVE, ARCHIVED] = Object.values(fixture<Record<string, any>>("paseo-insp
 const [LS_SHAPE] = fixture<any[]>("paseo-ls.json");
 const CONTEXT = fixture<any>("session-handoff-context.json");
 
-export interface Session { id: string; alive: boolean; from?: string; epic?: string; created: number; provider?: string }
+export interface Session { id: string; alive: boolean; from?: string; epic?: string; created: number; provider?: string; task?: string }
 
 export class ControlWorld {
   sessions: Session[] = [
@@ -38,6 +38,13 @@ export class ControlWorld {
   ];
   /** The 「다음」 of the latest trusted progress log; tests change it between reads. */
   next = NEXT;
+  /** #46: the issue body, author, extra comments and PR list the tests change between reads. */
+  body = "## 태스크\n- [x] T1 하나\n- [x] T2 둘\n- [x] T3 셋\n- [ ] T4 화면\n";
+  author = "nohdol97";
+  comments: { author: { login: string }; authorAssociation: string; createdAt: string; body: string }[] = [];
+  prs: unknown[] = [];
+  /** #46: awaited before `run` answers (the parallel lock, C82). */
+  runGate: Promise<void> | null = null;
   failing = new Set<string>();
   sendReply: Reply = "";
   /** Awaited before a `send` answers (C27 concurrency). */
@@ -47,19 +54,21 @@ export class ControlWorld {
   issue() {
     return {
       number: ISSUE, title: TITLE, state: "OPEN", closedAt: null, updatedAt: ago(NOW, MIN), url: `https://github.com/${REPO}/issues/${ISSUE}`,
-      author: { login: "nohdol97", is_bot: false },
-      body: "## 태스크\n- [x] T1 하나\n- [x] T2 둘\n- [x] T3 셋\n- [ ] T4 화면\n",
+      author: { login: this.author, is_bot: false },
+      body: this.body,
       comments: [{
         author: { login: "nohdol97" }, authorAssociation: "OWNER", createdAt: ago(NOW, 2 * MIN),
         body: `### 진행 로그 (2026-11-29)\n- 완료: T3\n- 다음: ${this.next}\n`,
-      }],
+      }, ...this.comments],
     };
   }
 
   lsItem(s: Session) {
     return {
       ...LS_SHAPE, id: s.id, shortId: s.id.slice(0, 7), name: "세션", status: s.alive ? "idle" : "closed",
-      labels: { ...(s.epic ? { "relay-epic": epicLabel(s.epic) } : {}), ...(s.from ? { "handoff-from": s.from } : {}) },
+      labels: {
+        ...(s.epic ? { "relay-epic": epicLabel(s.epic) } : {}), ...(s.from ? { "handoff-from": s.from } : {}), ...(s.task ? { "relay-task": s.task } : {}),
+      },
     };
   }
 
@@ -70,7 +79,7 @@ export class ControlWorld {
       const verb = `${args[0]} ${args[1]}`;
       if (verb === "issue view") return this.issue();
       if (verb === "issue list") return [this.issue()];
-      if (verb === "pr list") return [];
+      if (verb === "pr list") return this.prs;
       if (verb === "repo view") return { owner: { id: "x", login: "nohdol97" } };
       return undefined;
     }
@@ -106,6 +115,7 @@ export function setupControl(world = new ControlWorld(), root = harnessRoot()) {
   const fake = fakeRunner(world.route);
   const run: Runner = async (command, args, options) => {
     if (args[0] === "send" && world.gate) await world.gate;
+    if (args[0] === "run" && world.runGate) await world.runGate;
     return fake.run(command, args, options);
   };
   const deps = {

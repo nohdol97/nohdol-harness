@@ -1,4 +1,4 @@
-import type { ApprovalsOutput, chainStates, EpicOutput, OverviewOutput, unknownReasons } from "../../shared/contracts";
+import type { ApprovalsOutput, chainStates, EpicOutput, OverviewOutput, ParallelReason, unknownReasons } from "../../shared/contracts";
 import type { ControlResult, RejectReason, StepOutcome } from "../../shared/control-contracts";
 import { delivery } from "../../shared/delivery";
 import { FUTURE_SKEW_MS } from "../../shared/impact";
@@ -178,6 +178,10 @@ const REJECTED: Record<RejectReason, string> = {
   "provider-invalid": "제공자·모델 값이 목록에 없음",
   "marker-exists": "이미 멈춤 표지가 있음",
   "not-cancellable": "취소할 수 있는 예약이 아님",
+  // #46 R47 (T0 lands the reasons with their contract; T4/T5 may reword).
+  "not-candidate": "병렬 후보가 아님 — 다시 읽기",
+  "task-changed": "태스크 줄이 바뀌었음 — 다시 읽기",
+  "lane-busy": "그 태스크의 병렬 세션이 살아 있음",
 };
 
 const STEP: Record<StepOutcome["step"], string> = {
@@ -379,4 +383,9 @@ export function doneStats(epic: EpicOutput): { tasks: string; merged: number; se
 /** A progress-log 「막힘」 that names a real block (F-D8): anything but empty or one starting 「없음」. */
 export function isBlocked(blocked: string | null): blocked is string {
   return blocked !== null && blocked.trim() !== "" && !blocked.trim().startsWith("없음");
+}
+
+/** #46 T0 stub (spec R48): a task's parallel verdict as icon, tone and short phrase; T5 implements it. */
+export function parallelView(verdict: { id: string; candidate: boolean; reason: ParallelReason | null }): { icon: string; tone: Tone; label: string } | null {
+  throw new NotImplementedError("C84");
 }

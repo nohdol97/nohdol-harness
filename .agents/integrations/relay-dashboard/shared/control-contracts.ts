@@ -1,5 +1,6 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
+import { parallelReasons } from "./contracts";
 import { AGENT_ID, REPO } from "./patterns";
 
 // Control RPC contracts (spec R14–R17, R19–R21; 「시험 접점 (T0)」). Landed whole by T0 (D26):
@@ -44,6 +45,7 @@ export const rejectReasons = [
   "invalid-input", "settings", "unsupported-os", "busy", "already-sent", "record-missing", "fingerprint-changed",
   "confirm-word", "impact-expired", "owner-ended", "owner-alive", "owner-unknown", "not-ended", "before-log",
   "has-successor", "next-changed", "provider-invalid", "marker-exists", "not-cancellable",
+  "not-candidate", "task-changed", "lane-busy",
 ] as const;
 
 export const stepOutcome = z.strictObject({
@@ -72,6 +74,33 @@ export const controlResult = z.discriminatedUnion("status", [
   }),
   z.strictObject({ status: z.literal("failed"), steps: z.array(stepOutcome), warnings: z.array(text), detail: text }),
 ]);
+
+// ---- parallel session (#46 R47; schemas only — server/control.ts parallelPreview·parallel are T4) ----
+
+/** A parallel task id; the verdict's row 1 keeps any other id out of the candidates (R45). */
+const taskId = z.string().regex(/^T\d+[a-z]?$/);
+
+export const parallelPreviewOutput = z.strictObject({
+  open: z.boolean(),
+  blocked: z.enum(["settings", "paseo-unknown", "github-unknown", "not-candidate", ...parallelReasons]).nullable(),
+  task: taskId,
+  expectedTask: text.nullable(),
+  prompt: text,
+  defaults: z.strictObject({ provider: text, model: text.nullable(), mode: text.nullable(), thinking: text.nullable() }).nullable(),
+  providers: z.array(z.strictObject({ provider: text, hasModes: z.boolean() })),
+});
+
+export const parallelInput = z.strictObject({
+  repo,
+  issue,
+  task: taskId,
+  expectedTask: text,
+  prompt: z.string().min(1).max(8192),
+  provider: flagValue,
+  model: model.nullable(),
+  mode: flagValue.nullable(),
+  thinking: flagValue.nullable(),
+});
 
 export const resumePreviewRpc = defineRpc({ name: "relay.resume-preview", input: z.strictObject({ repo, issue }), output: resumePreviewOutput });
 export const resumeRpc = defineRpc({ name: "relay.resume", input: resumeInput, output: controlResult });
@@ -104,12 +133,17 @@ export const answerRpc = defineRpc({
 export const recheckRpc = defineRpc({ name: "relay.recheck", input: z.strictObject({ agentId, recordId }), output: controlResult });
 export const closeRecordRpc = defineRpc({ name: "relay.close-record", input: z.strictObject({ agentId, recordId }), output: controlResult });
 
+export const parallelPreviewRpc = defineRpc({ name: "relay.parallel-preview", input: z.strictObject({ repo, issue, task: taskId }), output: parallelPreviewOutput });
+export const parallelRpc = defineRpc({ name: "relay.parallel", input: parallelInput, output: controlResult });
+
 export const controlRpcs = [
   resumePreviewRpc, resumeRpc, messageRpc, stopNowRpc, pauseAfterTaskRpc, cancelPauseRpc,
   approveRpc, rejectRpc, answerRpc, recheckRpc, closeRecordRpc,
 ] as const;
 
 export type ResumePreviewOutput = z.infer<typeof resumePreviewOutput>;
+export type ParallelPreviewOutput = z.infer<typeof parallelPreviewOutput>;
+export type ParallelInput = z.infer<typeof parallelInput>;
 export type ControlResult = z.infer<typeof controlResult>;
 export type StepOutcome = z.infer<typeof stepOutcome>;
 export type RejectReason = (typeof rejectReasons)[number];

@@ -1,0 +1,222 @@
+{
+  "_source": {
+    "command": "gh issue view 45 --json body; gh issue view 46 --json body",
+    "measuredAt": "2026-11-29",
+    "note": "Every line of each body's 「## 태스크」 checklist, verbatim; deps is the expected parseDeps result per the spec's 「선행:」 grammar (hand-written)."
+  },
+  "data": {
+    "lines": [
+      {
+        "epic": 45,
+        "task": "T1",
+        "line": "- [x] T1 설계·스펙 개정 — 화면별 목업 요소 대조표(아이콘화/유지/삭제와 사유), 글자 예산 원칙, 아이콘 집합(Paseo `Icon`=Lucide 실측), 상태 색 토큰, 미리 보기 수단(목 데이터로 화면을 실제로 그려 목업과 나란히 보기), 완료 기준",
+        "deps": []
+      },
+      {
+        "epic": 45,
+        "task": "T0",
+        "line": "- [x] T0 테스트 골격 — T2~T7 모든 완료 기준의 실패 예정 시험 먼저 머지 (선행: T1)",
+        "deps": [
+          {
+            "epic": null,
+            "task": "T1"
+          }
+        ]
+      },
+      {
+        "epic": 45,
+        "task": "T2",
+        "line": "- [x] T2 미리 보기 렌더 — fixture로 각 화면을 그려 스크린샷을 만드는 개발용 수단 (선행: T0)",
+        "deps": [
+          {
+            "epic": null,
+            "task": "T0"
+          }
+        ]
+      },
+      {
+        "epic": 45,
+        "task": "T3",
+        "line": "- [x] T3 공통 표시 요소 — 상태 배지(색+아이콘), 진행 막대, 컨텍스트 게이지(100k 교대선, R7 ⑤), 신선도 점 (선행: T0)",
+        "deps": [
+          {
+            "epic": null,
+            "task": "T0"
+          }
+        ]
+      },
+      {
+        "epic": 45,
+        "task": "T4",
+        "line": "- [ ] T4 홈·에픽 카드 — 구역(내 응답 필요/진행·멈춤/최근 완료)·격자, 카드의 막힘 사유·상태별 행동 (선행: T2, T3)",
+        "deps": [
+          {
+            "epic": null,
+            "task": "T2"
+          },
+          {
+            "epic": null,
+            "task": "T3"
+          }
+        ]
+      },
+      {
+        "epic": 45,
+        "task": "T5",
+        "line": "- [ ] T5 에픽 상세·세션 체인 — 상태별 머리 영역, 체인 화살표·예정 노드, 게이지 패널 (선행: T2, T3)",
+        "deps": [
+          {
+            "epic": null,
+            "task": "T2"
+          },
+          {
+            "epic": null,
+            "task": "T3"
+          }
+        ]
+      },
+      {
+        "epic": 45,
+        "task": "T6",
+        "line": "- [ ] T6 승인 대기함·제어 — 단계형 승인 확인(위험 색), 종류 배지, 재개·메시지·중지 패널 글자 정리 (선행: T2, T3, T4, T5 — T5가 C45의 `hero`를 더하므로. C45·C46 실패 예정 표시도 T6이 뗀다)",
+        "deps": [
+          {
+            "epic": null,
+            "task": "T2"
+          },
+          {
+            "epic": null,
+            "task": "T3"
+          },
+          {
+            "epic": null,
+            "task": "T4"
+          },
+          {
+            "epic": null,
+            "task": "T5"
+          }
+        ]
+      },
+      {
+        "epic": 45,
+        "task": "T7",
+        "line": "- [ ] T7 독립 리뷰(목업과 나란히)·실환경 확인 가능 범위·변경 이력 (선행: T2, T4, T5, T6)",
+        "deps": [
+          {
+            "epic": null,
+            "task": "T2"
+          },
+          {
+            "epic": null,
+            "task": "T4"
+          },
+          {
+            "epic": null,
+            "task": "T5"
+          },
+          {
+            "epic": null,
+            "task": "T6"
+          }
+        ]
+      },
+      {
+        "epic": 46,
+        "task": "T1",
+        "line": "- [x] T1 설계·스펙 개정 — 사전 로딩 시작점 실측(Paseo 시작부터 마운트되는 지점), 주기·캐시 값과 GitHub 사용량 실측, 병렬 가능 판정 규칙(선행 표기 파싱·보유 세션·착수 선언·T0 보류), 실행 경로(R14 재개와의 차이: `handoff-from` 없음, 태스크 지정 프롬프트), 완료 기준 C70~",
+        "deps": []
+      },
+      {
+        "epic": 46,
+        "task": "T0",
+        "line": "- [ ] T0 테스트 골격 — T2~T5 모든 완료 기준(C70~C85·C87·C88)의 실패 예정 시험 (선행: T1, **#45 T0 머지** — `tests/helpers.ts`를 같이 고침)",
+        "deps": [
+          {
+            "epic": null,
+            "task": "T1"
+          },
+          {
+            "epic": 45,
+            "task": "T0"
+          }
+        ]
+      },
+      {
+        "epic": 46,
+        "task": "T2",
+        "line": "- [ ] T2 사전 로딩·짧은 주기 재읽기 — 상시 마운트 지점에서 전체 관제·전 에픽 상세 미리 읽기, 이전 값 유지, 주기·서버 캐시 변경 (선행: T0, **#45 T6 머지** — `client/screen.tsx`·`query.ts` 겹침)",
+        "deps": [
+          {
+            "epic": null,
+            "task": "T0"
+          },
+          {
+            "epic": 45,
+            "task": "T6"
+          }
+        ]
+      },
+      {
+        "epic": 46,
+        "task": "T3",
+        "line": "- [ ] T3 병렬 가능 판정(서버) — 선행 파싱·보유/선언 판정·T0 보류, 전체 관제·에픽 상세 응답에 후보 포함 (선행: T0)",
+        "deps": [
+          {
+            "epic": null,
+            "task": "T0"
+          }
+        ]
+      },
+      {
+        "epic": 46,
+        "task": "T4",
+        "line": "- [ ] T4 병렬 세션 실행(서버) — 미리 보기·직전 재판정·`paseo run --no-wait`·`relay-epic` 라벨·detach (선행: T3)",
+        "deps": [
+          {
+            "epic": null,
+            "task": "T3"
+          }
+        ]
+      },
+      {
+        "epic": 46,
+        "task": "T5",
+        "line": "- [ ] T5 화면 단추 — 전체 에픽 카드·에픽 상세의 「병렬 세션 열기」, 미리 보기·확인·결과·탭 열기 (선행: T2, T4, **#45 T4·T5 머지**)",
+        "deps": [
+          {
+            "epic": null,
+            "task": "T2"
+          },
+          {
+            "epic": null,
+            "task": "T4"
+          },
+          {
+            "epic": 45,
+            "task": "T4"
+          },
+          {
+            "epic": 45,
+            "task": "T5"
+          }
+        ]
+      },
+      {
+        "epic": 46,
+        "task": "T6",
+        "line": "- [ ] T6 독립 리뷰·실환경 확인 가능 범위·변경 이력 (선행: T2, T5)",
+        "deps": [
+          {
+            "epic": null,
+            "task": "T2"
+          },
+          {
+            "epic": null,
+            "task": "T5"
+          }
+        ]
+      }
+    ]
+  }
+}

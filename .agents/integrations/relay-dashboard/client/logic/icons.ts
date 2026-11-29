@@ -1,5 +1,5 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import type { endReasons } from "../../shared/contracts";
+import type { endReasons, ParallelReason } from "../../shared/contracts";
 import type { ChainState } from "./view";
 
 // Icon and tone tables (spec 「아이콘 집합」·「상태 색 토큰」, D50·D51): the one place Lucide names and tone colors are decided.
@@ -84,6 +84,21 @@ export const ACTION_ICON = {
   span: entry("Clock", "idle", "기간"),
   activity: entry("Clock", "idle", "마지막 활동"),
 } satisfies Record<string, IconEntry>;
+
+/**
+ * #46 (D77, 「아이콘 집합」 병렬 rows): the parallel button and the verdict reasons with their short phrases.
+ * T0 lands the table values only; T5 adds it to ENTRIES (C85), with the five new names in C51's checked list.
+ */
+export const PARALLEL_ICON = {
+  parallel: entry("GitFork", "run", "병렬"),
+  "deps-unparsed": entry("CircleHelp", "idle", "해석 불가"),
+  "deps-pending": entry("Hourglass", "idle", "선행 대기"),
+  "t0-hold": entry("FlaskConical", "idle", "T0 먼저"),
+  "held-lane": entry("Lock", "idle", "진행 중"),
+  "held-main": entry("Lock", "idle", "본 체인"),
+  declared: entry("Flag", "idle", "선언됨"),
+  "pr-open": entry("GitPullRequest", "idle", "PR 열림"),
+} satisfies Record<ParallelReason | "parallel", IconEntry>;
 
 const ENTRIES = [
   ...Object.values(STATE_ICON), ...Object.values(NODE_ICON), ...Object.values(REASON_ICON), ...Object.values(TASK_ICON),

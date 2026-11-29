@@ -5,10 +5,11 @@ import { z } from "zod";
 import {
   answerRpc, approveRpc, cancelPauseRpc, closeRecordRpc, messageRpc, pauseAfterTaskRpc, recheckRpc, rejectRpc,
   resumePreviewRpc, resumeRpc, stopNowRpc,
-  type ControlResult, type RejectReason, type ResumePreviewOutput, type StepOutcome,
+  type ControlResult, type ParallelPreviewOutput, type RejectReason, type ResumePreviewOutput, type StepOutcome,
 } from "../shared/control-contracts";
 import { delivery, type Sent } from "../shared/delivery";
 import { impactAge } from "../shared/impact";
+import { NotImplementedError } from "../shared/not-implemented";
 import { AGENT_ID } from "../shared/patterns";
 import { validateConfig, type Config } from "./config";
 import { epicLabel } from "./epic-label";
@@ -32,6 +33,9 @@ export interface Control {
   answer(input: unknown): Promise<ControlResult>;
   recheck(input: unknown): Promise<ControlResult>;
   closeRecord(input: unknown): Promise<ControlResult>;
+  /** #46 R47 (T4): the parallel-session preview and run; lock key `parallel:<repo>#<issue>`. */
+  parallelPreview(input: unknown): Promise<ParallelPreviewOutput>;
+  parallel(input: unknown): Promise<ControlResult>;
 }
 
 // Fixed strings (spec 「고정 전송 문구」, 「T7 제어」).
@@ -409,5 +413,15 @@ export function createControl({ exec, readSettings, now = Date.now }: ServiceDep
     return accepted({ steps: [] });
   });
 
-  return { resumePreview, resume, message, stopNow, pauseAfterTask, cancelPause, approve, reject, answer, recheck, closeRecord };
+  // ---- parallel session (R47) — #46 T0 stubs, T4 implements them ----
+
+  async function parallelPreview(raw: unknown): Promise<ParallelPreviewOutput> {
+    throw new NotImplementedError("C81");
+  }
+
+  async function parallel(raw: unknown): Promise<ControlResult> {
+    throw new NotImplementedError("C83");
+  }
+
+  return { resumePreview, resume, message, stopNow, pauseAfterTask, cancelPause, approve, reject, answer, recheck, closeRecord, parallelPreview, parallel };
 }
