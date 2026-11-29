@@ -3,6 +3,7 @@
 
 Usage:
   session-handoff.py context
+  session-handoff.py context --agent ID --json
   session-handoff.py spawn --prompt-file PATH [--title TEXT]
 
 context  prints the token count of this session's latest main-thread request
@@ -11,6 +12,16 @@ context  prints the token count of this session's latest main-thread request
          and/or the Claude Code transcript of CLAUDE_CODE_SESSION_ID; when both
          exist, the more recently written record is this session's.
          Prints `unknown` and exits 3 when neither yields a usage record.
+context --agent ID --json
+         measures another Paseo agent from outside it: finds the agent's record
+         under <PASEO_HOME|~/.paseo>/agents/*/ID.json, follows persistence.provider
+         and persistence.sessionId to its transcript, and prints one UTF-8 JSON line
+         {"agentId","provider","tokens":int|null,"reason":null|"no-record"|
+         "unsupported-provider"|"no-transcript"|"no-usage"}. Only Claude transcripts
+         are counted (<CLAUDE_CONFIG_DIR|~/.claude>/projects/*/<sessionId>.jsonl, the
+         same count as `context`). Exits 0 with tokens, 3 without. IDs that are not
+         Paseo UUIDs never reach a path; they read as no-record. The record is
+         daemon-internal storage, so any other shape also reads as no-record.
 spawn    opens a successor agent with this agent's provider, model, thinking and
          mode (mode only when `paseo provider ls` lists modes for the provider),
          in the same working directory, labelled handoff-from=<this agent>,
@@ -28,9 +39,12 @@ or child process that inherited its variables; the caller must be the former.
 import glob
 import json
 import os
+import re
 import subprocess
 import sys
 
+# Paseo agent and Claude session ids are lowercase hyphenated UUIDs (measured 2026-11-29).
+UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 EX_USAGE, EX_UNAVAILABLE, EX_SOFTWARE, EX_OSERR, EX_CANTCREAT = 64, 69, 70, 71, 73
 FAILURES = (RuntimeError, ValueError, KeyError, TypeError, AttributeError, OSError, subprocess.TimeoutExpired)
 
@@ -101,6 +115,34 @@ def context():
             return 0
     print("unknown")
     return 3
+
+
+def agent_context(agent_id):
+    out = {"agentId": agent_id, "provider": None, "tokens": None, "reason": "no-record"}
+    home = os.environ.get("PASEO_HOME") or os.path.expanduser("~/.paseo")
+    paths = glob.glob(os.path.join(home, "agents", "*", f"{agent_id}.json")) if UUID.fullmatch(agent_id) else []
+    persisted = {}
+    for path in sorted(paths):
+        try:
+            with open(path, encoding="utf-8") as f:
+                rec = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if isinstance(rec, dict) and rec.get("id") == agent_id and isinstance(rec.get("persistence"), dict):
+            persisted = rec["persistence"]
+            break
+    provider, sid = persisted.get("provider"), persisted.get("sessionId")
+    if isinstance(provider, str):
+        out.update(provider=provider, reason="unsupported-provider")
+        if provider == "claude":
+            root = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
+            found = glob.glob(os.path.join(root, "projects", "*", f"{sid}.jsonl")) \
+                if isinstance(sid, str) and UUID.fullmatch(sid) else []
+            out["tokens"] = claude_total(found[0]) if found else None
+            out["reason"] = None if out["tokens"] else "no-usage" if found else "no-transcript"
+    # Bytes, not print(): a non-UTF-8 locale would re-encode or fail on non-ASCII values.
+    sys.stdout.buffer.write(json.dumps(out, ensure_ascii=False).encode("utf-8") + b"\n")
+    return 0 if out["tokens"] else 3
 
 
 def paseo(cli, *args):
@@ -185,6 +227,8 @@ def usage():
 def main(argv):
     if argv == ["context"]:
         return context()
+    if argv[:2] == ["context", "--agent"] and len(argv) == 4 and argv[3] == "--json":
+        return agent_context(argv[2])
     if argv[:1] == ["spawn"]:
         return spawn(argv[1:])
     return usage()

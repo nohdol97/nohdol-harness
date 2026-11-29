@@ -2,6 +2,7 @@
 """Behavior of the session handoff helper (context measurement, successor guards)."""
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -266,6 +267,126 @@ class Handoff(unittest.TestCase):
             with self.subTest(path=path):
                 r = self.run_script(["context"], PI_SESSION_FILE=path)
                 self.assertEqual((r.returncode, r.stdout.strip()), (3, "unknown"))
+
+
+AGENT = "0a555065-6562-40eb-bc76-3142c382a460"
+SESSION = "97f9171c-956f-4a6b-b1ee-31db62ccb138"
+
+
+def paseo_record(agent_id, provider="claude", session_id=SESSION):
+    # Field shape of a persisted Paseo agent record (abridged; daemon-internal format).
+    return {"_source": "~/.paseo/agents/<cwd-slug>/<id>.json, Paseo 0.18.1, measured 2026-11-29",
+            "id": agent_id, "provider": provider, "cwd": "/work", "lastStatus": "idle",
+            "config": {"modeId": "auto", "model": "m-1", "thinkingOptionId": "medium"},
+            "runtimeInfo": {"provider": provider, "sessionId": None, "model": "m-1", "modeId": "auto"},
+            "persistence": {"provider": provider, "sessionId": session_id, "nativeHandle": session_id,
+                            "metadata": {"provider": provider, "cwd": "/work"}},
+            "requiresAttention": False, "internal": False}
+
+
+class AgentContext(unittest.TestCase):
+    """`context --agent <id> --json`: another session's context, read from outside it (R12)."""
+
+    run_script = Handoff.run_script
+
+    def setUp(self):
+        Handoff.setUp(self)
+        self.home = Path(self.dir) / "paseo-home"
+        self.claude = Path(self.dir) / "claude"
+        self.env = {"PASEO_HOME": str(self.home), "CLAUDE_CONFIG_DIR": str(self.claude)}
+
+    def put_record(self, record, agent_id=AGENT, slug="Users-x-work"):
+        d = self.home / "agents" / slug
+        d.mkdir(parents=True, exist_ok=True)
+        (d / f"{agent_id}.json").write_text(record if isinstance(record, str) else json.dumps(record))
+
+    def put_transcript(self, session_id, rows, slug="-work"):
+        d = self.claude / "projects" / slug
+        d.mkdir(parents=True, exist_ok=True)
+        (d / f"{session_id}.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\nnot json\n")
+
+    def ask(self, agent_id=AGENT, **env):
+        r = self.run_script(["context", "--agent", agent_id, "--json"], **{**self.env, **env})
+        return r.returncode, json.loads(r.stdout)
+
+    @staticmethod
+    def usage(a, b, c):
+        return {"message": {"usage": {"input_tokens": a, "cache_read_input_tokens": b,
+                                      "cache_creation_input_tokens": c, "output_tokens": 999}}}
+
+    def test_counts_the_agents_transcript_like_claude_total(self):
+        self.put_record(paseo_record(AGENT))
+        self.put_transcript(SESSION, [self.usage(1, 1, 1), self.usage(2, 100000, 500),
+                                      {**self.usage(9, 9, 9), "isSidechain": True}, self.usage(0, 0, 0)])
+        # The caller's own session must not be read: the dashboard is not the agent it asks about.
+        self.put_transcript("caller-session", [self.usage(7, 7, 7)])
+        code, out = self.ask(CLAUDE_CODE_SESSION_ID="caller-session")
+        self.assertEqual((code, out), (0, {"agentId": AGENT, "provider": "claude", "tokens": 100502,
+                                           "reason": None}))
+
+    def test_each_missing_link_reports_its_reason(self):
+        other = "11111111-2222-4333-8444-555555555555"
+        cases = {
+            "no-record": lambda: None,
+            "unsupported-provider": lambda: self.put_record(paseo_record(AGENT, provider="codex")),
+            "no-transcript": lambda: self.put_record(paseo_record(AGENT, session_id=other)),
+            "no-usage": lambda: (self.put_record(paseo_record(AGENT)),
+                                 self.put_transcript(SESSION, [{"type": "user", "message": {"content": "hi"}}])),
+        }
+        for reason, arrange in cases.items():
+            with self.subTest(reason=reason):
+                shutil.rmtree(self.home, ignore_errors=True)
+                shutil.rmtree(self.claude, ignore_errors=True)
+                arrange()
+                code, out = self.ask()
+                self.assertEqual((code, out["agentId"], out["tokens"], out["reason"]), (3, AGENT, None, reason))
+                self.assertEqual(out["provider"], {"no-record": None, "unsupported-provider": "codex"}.get(
+                    reason, "claude"))
+
+    def test_unreadable_or_foreign_record_is_no_record(self):
+        # Daemon-internal format (spec U6): anything not shaped like a record falls to no-record.
+        for record in ("{not json", json.dumps(["x"]), json.dumps({**paseo_record(AGENT), "persistence": None}),
+                       json.dumps(paseo_record(AGENT, provider=123)),
+                       json.dumps(paseo_record("11111111-2222-4333-8444-555555555555"))):
+            with self.subTest(record=record[:40]):
+                self.put_record(record)
+                self.put_transcript(SESSION, [self.usage(1, 2, 3)])
+                code, out = self.ask()
+                self.assertEqual((code, out["tokens"], out["reason"]), (3, None, "no-record"))
+
+    def test_ids_are_never_used_as_paths_unchecked(self):
+        # `agents/*/../x.json` would resolve to agents/x.json; plant a readable record and
+        # transcript there so an unchecked id or session id would yield tokens.
+        (self.home / "agents" / "Users-x-work").mkdir(parents=True)  # `*` needs a directory to cross
+        (self.home / "agents" / "x.json").write_text(json.dumps(paseo_record("../x")))
+        self.put_transcript(SESSION, [self.usage(1, 2, 3)])
+        code, out = self.ask("../x")
+        self.assertEqual((code, out["tokens"], out["reason"]), (3, None, "no-record"))
+
+        self.put_record(paseo_record(AGENT, session_id="../evil"))
+        (self.claude / "projects" / "evil.jsonl").write_text(json.dumps(self.usage(1, 2, 3)) + "\n")
+        code, out = self.ask()
+        self.assertEqual((code, out["tokens"], out["reason"]), (3, None, "no-transcript"))
+
+    def test_output_is_utf8_under_non_utf8_locale(self):
+        self.put_record(paseo_record(AGENT, provider="가제"))
+        e = {**self.env, "LC_ALL": "ko_KR.CP949", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0",
+             "PYTHONIOENCODING": None}
+        raw = subprocess.run([sys.executable, SCRIPT, "context", "--agent", AGENT, "--json"],
+                             env={k: v for k, v in {**os.environ, **e}.items()
+                                  if v is not None and not k.startswith(("PASEO_AGENT", "CLAUDE_CODE"))},
+                             capture_output=True, timeout=30)
+        self.assertEqual(raw.returncode, 3, raw.stderr)
+        out = json.loads(raw.stdout.decode("utf-8"))
+        self.assertEqual((out["provider"], out["reason"]), ("가제", "unsupported-provider"))
+        self.assertIn("가제".encode("utf-8"), raw.stdout)
+
+    def test_agent_form_usage_errors(self):
+        for args in (["context", "--agent"], ["context", "--agent", AGENT],
+                     ["context", "--json"], ["context", "--agent", AGENT, "--json", "extra"]):
+            with self.subTest(args=args):
+                r = self.run_script(args, **self.env)
+                self.assertEqual((r.returncode, r.stdout), (64, ""))
 
 
 if __name__ == "__main__":
