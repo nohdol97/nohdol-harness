@@ -131,6 +131,8 @@ def make_good_fixture(root):
                     {"type": "command", "command": shim(CPD, "gate-reminder.py", "--check")}]},
                 {"matcher": "Agent", "hooks": [
                     {"type": "command", "command": shim(CPD, "tier-gate.py")}]},
+                {"matcher": "AskUserQuestion", "hooks": [
+                    {"type": "command", "command": shim(CPD, "pending-gate.py")}]},
             ],
             "PostToolUse": [{"matcher": "Bash", "hooks": [
                 {"type": "command", "command": shim(CPD, "gate-reminder.py", "--record")}]}],
@@ -613,9 +615,33 @@ class TestIntegrityCheck(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("FAIL R21 Claude hooks tier-gate.py", out)
 
+    def test_claude_settings_missing_pending_gate_fails(self):
+        """R21: the AskUserQuestion gate has no Codex mirror, so R21 is the only check that
+        names its registration — dropping it or pointing its matcher elsewhere must FAIL."""
+        def drop(hooks):
+            hooks["PreToolUse"] = [e for e in hooks["PreToolUse"] if e["matcher"] != "AskUserQuestion"]
+
+        def rematch(hooks):
+            for entry in hooks["PreToolUse"]:
+                if entry["matcher"] == "AskUserQuestion":
+                    entry["matcher"] = "AskUser"
+        for mutate, detail in ((drop, "not registered under PreToolUse"),
+                               (rematch, "PreToolUse matcher missing: AskUserQuestion")):
+            with self.subTest(mutate=mutate.__name__):
+                settings_path = os.path.join(self.root, ".claude/settings.json")
+                with open(settings_path, encoding="utf-8") as f:
+                    original = f.read()
+                self._edit_claude_settings(mutate)
+                code, out = run_check(self.root)
+                write(settings_path, original)
+                self.assertEqual(code, 1, out)
+                self.assertIn("FAIL R21 Claude hooks pending-gate.py", out)
+                self.assertIn(detail, out)
+
     def test_claude_settings_intact_passes_r21(self):
         code, out = run_check(self.root)
         self.assertIn("PASS R21 Claude hooks tier-gate.py", out)
+        self.assertIn("PASS R21 Claude hooks pending-gate.py", out)
         # `gate-reminder`는 PreToolUse·PostToolUse 양쪽에 필수라 PASS 줄이 둘이다.
         # `assertIn`으로 두면 한쪽을 지워도 다른 쪽이 어서션을 충족시켜 변이가
         # 살아남는다 — 개수로 고정한다(독립 검증 2026-08-07 C-02).
@@ -660,7 +686,7 @@ class TestIntegrityCheck(unittest.TestCase):
         """R21: 매처와 커맨드는 같은 항목이어야 한다 — 두 항목의 커맨드를 맞바꾸면
         각 스크립트가 남의 도구에 걸려 둘 다 조용히 헛돈다."""
         def mutate(hooks):
-            a, b = hooks["PreToolUse"]
+            a, b = hooks["PreToolUse"][:2]
             a["hooks"], b["hooks"] = b["hooks"], a["hooks"]
         self._edit_claude_settings(mutate)
         code, out = run_check(self.root)
@@ -679,7 +705,7 @@ class TestIntegrityCheck(unittest.TestCase):
             original = f.read()
         commands = [h["command"] for entries in json.loads(original)["hooks"].values()
                     for entry in entries for h in entry["hooks"]]
-        self.assertEqual(len(commands), 5)
+        self.assertEqual(len(commands), 6)
         for command in commands:
             with self.subTest(command=command):
                 bare = command.replace('[ -r "$f" ] || exit 0; ', "")

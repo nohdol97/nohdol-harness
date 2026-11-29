@@ -412,6 +412,10 @@ CLAUDE_HOOK_REGISTRATIONS = {
         (frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"}),
          ("gate-reminder.py", "--check")),
         (frozenset({"Agent"}), ("tier-gate.py",)),
+        # Claude-only: the gate registers only for Claude's AskUserQuestion. Codex exposes a
+        # mode-limited `request_user_input` instead and is not mirrored here, so
+        # CODEX_HOOK_COMMANDS has no counterpart; Codex/Pi rely on the §13-0 sentence.
+        (frozenset({"AskUserQuestion"}), ("pending-gate.py",)),
     ],
     "PostToolUse": [(frozenset({"Bash"}), ("gate-reminder.py", "--record"))],
 }
