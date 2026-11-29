@@ -4,7 +4,8 @@
 Usage:
   session-handoff.py context
   session-handoff.py context --agent ID --json
-  session-handoff.py spawn --prompt-file PATH [--title TEXT]
+  session-handoff.py paused [--honor]
+  session-handoff.py spawn --prompt-file PATH [--title TEXT] [--epic OWNER/REPO#N]
 
 context  prints the token count of this session's latest main-thread request
          (input + cache read + cache creation). A Pi session is read from
@@ -22,30 +23,51 @@ context --agent ID --json
          same count as `context`). Exits 0 with tokens, 3 without. IDs that are not
          Paseo UUIDs never reach a path; they read as no-record. The record is
          daemon-internal storage, so any other shape also reads as no-record.
+paused   reads the relay dashboard's pause marker for this agent,
+         <harness root>/_workspace/relay/pause/<PASEO_AGENT_ID>.json (the root is this
+         script's own location, never cwd or environment). Prints `none` when neither
+         the marker nor its directory exists, `pause after-task` / `pause stop` for a
+         valid marker, and `pause unreadable` for anything else (permission error,
+         bad JSON, unknown version or reason, another agentId, a PASEO_AGENT_ID that
+         is not a Paseo UUID); all exit 0. Exits 69 when PASEO_AGENT_ID is unset.
+         --honor also records honoredAt in a valid marker (atomic rewrite; the first
+         honoredAt is kept), telling the dashboard the session handed the baton over.
 spawn    opens a successor agent with this agent's provider, model, thinking and
          mode (mode only when `paseo provider ls` lists modes for the provider),
          in the same working directory, labelled handoff-from=<this agent>,
          then detaches it so it outlives this agent. Prints the new agent id.
+         The successor also carries relay-epic=<hex>: from --epic (lowercase hex of
+         the UTF-8 bytes of OWNER/REPO#N), else inherited from this agent's entry in
+         `paseo ls -a -g --json`; an unreadable list opens it unlabelled with a warning.
 
-Exit codes for spawn: 0 opened; 64 usage or empty/option-like prompt; 69 not a
-Paseo agent session (PASEO_CLI / PASEO_AGENT_ID unset); 73 this agent already
-opened a successor; 71 the Paseo CLI failed before the open was attempted. Those
+Exit codes for spawn: 0 opened. Refusals, checked in this order: 64 usage or
+empty/option-like prompt; 69 not a Paseo agent session (PASEO_CLI / PASEO_AGENT_ID
+unset); 77 `paused` is not `none` (the Paseo CLI is never called); 73 this agent
+already opened a successor; 71 the Paseo CLI failed before the open was attempted. Those
 mean no successor was opened. 70 means the open was attempted and its result could not
 be read: stderr names the successor found by label, or says none is listed.
 A failed detach is warned on stderr with exit 0.
 The environment check cannot tell a Paseo agent's main thread from a subagent
 or child process that inherited its variables; the caller must be the former.
 """
+import datetime
 import glob
 import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
+from pathlib import Path
 
 # Paseo agent and Claude session ids are lowercase hyphenated UUIDs (measured 2026-11-29).
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
-EX_USAGE, EX_UNAVAILABLE, EX_SOFTWARE, EX_OSERR, EX_CANTCREAT = 64, 69, 70, 71, 73
+EX_USAGE, EX_UNAVAILABLE, EX_SOFTWARE, EX_OSERR, EX_CANTCREAT, EX_IOERR, EX_NOPERM = 64, 69, 70, 71, 73, 74, 77
+PAUSE_DIR = Path(__file__).resolve().parents[2] / "_workspace" / "relay" / "pause"
+PAUSE_REASONS = ("after-task", "stop")
+# relay-pending.py REPO plus the issue number; a leading "-" would read as an option.
+EPIC = re.compile(r"(?!-)[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[1-9][0-9]*")
+HEX = re.compile(r"[0-9a-f]+")
 FAILURES = (RuntimeError, ValueError, KeyError, TypeError, AttributeError, OSError, subprocess.TimeoutExpired)
 
 
@@ -145,6 +167,78 @@ def agent_context(agent_id):
     return 0 if out["tokens"] else 3
 
 
+def pause_marker(me):
+    """Returns (state, marker): state is none, after-task, stop or unreadable; marker only when valid."""
+    if not UUID.fullmatch(me):
+        return "unreadable", None
+    path = PAUSE_DIR / f"{me}.json"
+    try:
+        try:
+            rec = json.loads(path.read_bytes())
+        except FileNotFoundError:
+            # Absent is `none` only while the directory itself is absent or listable.
+            try:
+                os.listdir(PAUSE_DIR)
+            except FileNotFoundError:
+                pass
+            return "none", None
+        if (isinstance(rec, dict) and type(rec.get("version")) is int and rec["version"] == 1
+                and rec.get("agentId") == me and rec.get("reason") in PAUSE_REASONS):
+            return rec["reason"], rec
+        print(f"session-handoff: pause marker {path} is not a version-1 marker of this agent", file=sys.stderr)
+    except Exception as e:  # fail toward pausing: anything unexpected reads as unreadable
+        print(f"session-handoff: pause marker {path} unreadable: {e}", file=sys.stderr)
+    return "unreadable", None
+
+
+def paused(argv):
+    if argv not in ([], ["--honor"]):
+        return usage()
+    me = os.environ.get("PASEO_AGENT_ID")
+    if not me:
+        print("session-handoff: not a Paseo agent session; no pause signal applies", file=sys.stderr)
+        return EX_UNAVAILABLE
+    state, rec = pause_marker(me)
+    print("none" if state == "none" else f"pause {state}")
+    if argv and rec is not None and "honoredAt" not in rec:
+        rec["honoredAt"] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+        tmp = None
+        try:
+            fd, tmp = tempfile.mkstemp(dir=PAUSE_DIR, prefix=".", suffix=".tmp")
+            with os.fdopen(fd, "wb") as f:
+                f.write((json.dumps(rec, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+            os.replace(tmp, PAUSE_DIR / f"{me}.json")
+        except OSError as e:
+            if tmp:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+            print(f"session-handoff: honoredAt not recorded: {e}", file=sys.stderr)
+            return EX_IOERR
+    return 0
+
+
+def epic_label(epic):
+    """relay-epic label value: lowercase hex of the UTF-8 bytes (R13; the TS twin tests the same fixture)."""
+    return epic.encode("utf-8").hex()
+
+
+def inherited_epic(cli, me):
+    try:
+        agents = json.loads(paseo(cli, "ls", "-a", "-g", "--json"))
+        mine = [a for a in agents if a["id"] == me]
+        value = mine[0]["labels"].get("relay-epic") if mine else None
+    except FAILURES as e:
+        print(f"session-handoff: agent list unreadable ({e}); successor opened without relay-epic", file=sys.stderr)
+        return None
+    if value is not None and not (isinstance(value, str) and HEX.fullmatch(value)):
+        print("session-handoff: this agent's relay-epic label is not hex; successor opened without it",
+              file=sys.stderr)
+        return None
+    return value
+
+
 def paseo(cli, *args):
     r = subprocess.run([cli, *args], capture_output=True, text=True, timeout=120, encoding="utf-8")
     if r.returncode != 0:
@@ -153,7 +247,7 @@ def paseo(cli, *args):
 
 
 def spawn(argv):
-    opts = {"--prompt-file": None, "--title": None}
+    opts = {"--prompt-file": None, "--title": None, "--epic": None}
     i = 0
     while i < len(argv):
         if argv[i] in opts and i + 1 < len(argv):
@@ -168,10 +262,17 @@ def spawn(argv):
         return usage()
     if not prompt or prompt.startswith("-"):
         return usage()
+    if opts["--epic"] is not None and not EPIC.fullmatch(opts["--epic"]):
+        return usage()
     cli, me = os.environ.get("PASEO_CLI"), os.environ.get("PASEO_AGENT_ID")
     if not cli or not me:
         print("session-handoff: not a Paseo agent session; no successor opened", file=sys.stderr)
         return EX_UNAVAILABLE
+    state, _ = pause_marker(me)
+    if state != "none":
+        print(f"session-handoff: the dashboard paused this session (pause {state}); no successor opened",
+              file=sys.stderr)
+        return EX_NOPERM
     labelled = ("ls", "-a", "-g", "--label", f"handoff-from={me}", "--json")
     try:
         prior = json.loads(paseo(cli, *labelled))
@@ -191,6 +292,9 @@ def spawn(argv):
             args += ["--thinking", info["Thinking"]]
         if opts["--title"]:
             args += ["--title", opts["--title"]]
+        epic = epic_label(opts["--epic"]) if opts["--epic"] else inherited_epic(cli, me)
+        if epic:
+            args += ["--label", f"relay-epic={epic}"]
     except FAILURES as e:
         print(f"session-handoff: {e}; no successor opened", file=sys.stderr)
         return EX_OSERR
@@ -225,10 +329,18 @@ def usage():
 
 
 def main(argv):
+    # A non-UTF-8 locale would re-encode or escape non-ASCII output (paths, labels, CLI errors).
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
     if argv == ["context"]:
         return context()
     if argv[:2] == ["context", "--agent"] and len(argv) == 4 and argv[3] == "--json":
         return agent_context(argv[2])
+    if argv[:1] == ["paused"]:
+        return paused(argv[1:])
     if argv[:1] == ["spawn"]:
         return spawn(argv[1:])
     return usage()

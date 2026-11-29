@@ -1,7 +1,15 @@
 #!/usr/bin/env python3
-"""Behavior of the session handoff helper (context measurement, successor guards)."""
+"""Behavior of the session handoff helper (context measurement, successor guards, dashboard pause
+signal and epic label — spec 2026-11-29-relay-dashboard R10·R13, C6–C9, C12).
+
+Every case runs a copy of the helper inside a temporary harness root whose path carries non-ASCII
+characters, with cwd set to a different directory, so the pause marker is read from
+<temp root>/_workspace/relay/ only.
+"""
+import importlib.util
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -10,8 +18,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-SCRIPT = str(Path(__file__).resolve().parent / "session-handoff.py")
-ME = "agent-me"
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+SCRIPT = HERE / "session-handoff.py"
+# Paseo agent ids are lowercase hyphenated UUIDs (R10); fixtures use the same form.
+ME = "3f6c1a2e-9b4d-4e7a-8c15-2d0b7e9f4a61"
+NEW = "c2d4e6f8-1a3b-4c5d-8e7f-90a1b2c3d4e5"
+OLD = "7e8f9a0b-1c2d-4e3f-a4b5-c6d7e8f9a0b1"
+EPIC_FIXTURE = ROOT / ".agents/integrations/relay-dashboard/tests/fixtures/epic-label-encoding.json"
 
 # Fake Paseo CLI. Like the real parser it rejects unknown options and options
 # missing their value, so a call the real CLI would refuse fails here too.
@@ -50,6 +64,10 @@ if cmd == "ls":
         print(json.dumps(["not-an-agent"]))
     elif "--label" in opts:
         print(json.dumps(load("successors.json", [])))
+    elif os.environ.get("FAKE_FAIL") == "ls-all":
+        sys.exit("boom")
+    elif os.environ.get("FAKE_LS_GARBAGE"):
+        print("not json")
     else:
         print(json.dumps(load("ls.json", [])))
 elif cmd == "inspect":
@@ -72,17 +90,17 @@ elif cmd == "run":
     parse(rest, {"--provider", "--mode", "--cwd", "--label", "--thinking", "--title"}, {"--no-wait", "--json"}, 1)
     if os.environ.get("FAKE_RUN_GARBAGE"):
         if os.environ["FAKE_RUN_GARBAGE"] == "created":
-            json.dump([{"id": "agent-new"}], open(os.path.join(state, "successors.json"), "w"))
+            json.dump([{"id": "__NEW__"}], open(os.path.join(state, "successors.json"), "w"))
         print("not json")
     else:
-        print(json.dumps({"agentId": "agent-new", "status": "running"}))
+        print(json.dumps({"agentId": "__NEW__", "status": "running"}))
 elif cmd == "agent" and rest[:1] == ["detach"]:
     parse(rest[1:], set(), set(), 1)
     if os.environ.get("FAKE_FAIL") == "detach":
         sys.exit("boom")
 else:
     sys.exit(f"error: unknown command {cmd}")
-'''
+'''.replace("__NEW__", NEW)
 
 
 class Handoff(unittest.TestCase):
@@ -99,6 +117,21 @@ class Handoff(unittest.TestCase):
             Path(self.cli).write_text(f'@"{sys.executable}" "%~dp0paseo.py" %*\r\n')
         self.prompt = os.path.join(self.dir, "prompt.txt")
         Path(self.prompt).write_text("이어서 진행해\n", encoding="utf-8")
+        self.root = Path(self.dir) / "하네스"
+        (self.root / ".agents/hooks").mkdir(parents=True)
+        shutil.copy(SCRIPT, self.root / ".agents/hooks/session-handoff.py")
+        self.script = str(self.root / ".agents/hooks/session-handoff.py")
+        self.pause = self.root / "_workspace/relay/pause"
+        self.cwd = Path(self.dir) / "elsewhere"
+        self.cwd.mkdir()
+
+    def tearDown(self):
+        for d in (self.pause, self.pause.parent):
+            if d.exists():
+                os.chmod(d, 0o755)
+        if (self.pause / f"{ME}.json").exists():
+            os.chmod(self.pause / f"{ME}.json", 0o644)
+        shutil.rmtree(self.dir, ignore_errors=True)
 
     def run_script(self, args, **env):
         e = {k: v for k, v in os.environ.items()
@@ -107,38 +140,40 @@ class Handoff(unittest.TestCase):
         e.update({"FAKE_STATE": self.dir, "PASEO_CLI": self.cli, "PASEO_AGENT_ID": ME,
                   "PASEO_AGENT_CWD": "/work", **env})
         e = {k: v for k, v in e.items() if v is not None}
-        return subprocess.run([sys.executable, SCRIPT, *args], env=e, capture_output=True, text=True, timeout=30)
+        return subprocess.run([sys.executable, self.script, *args], env=e, cwd=self.cwd, capture_output=True,
+                              text=True, encoding="utf-8", timeout=30)
 
-    def calls(self, cmd):
+    def calls(self, cmd=None):
         p = Path(self.dir) / "calls.jsonl"
         rows = [json.loads(l) for l in p.read_text().splitlines()] if p.exists() else []
-        return [r for r in rows if r[0] == cmd]
+        return [r for r in rows if cmd is None or r[0] == cmd]
 
     def spawn(self, *extra, **env):
         return self.run_script(["spawn", "--prompt-file", self.prompt, *extra], **env)
 
     def test_spawn_inherits_settings_labels_and_detaches(self):
         r = self.spawn("--title", "PKI 이어서")
-        self.assertEqual((r.returncode, r.stdout.strip()), (0, "agent-new"), r.stderr)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, NEW), r.stderr)
         run = self.calls("run")[0]
         self.assertEqual(run[-1], "이어서 진행해")
         for opt, val in (("--provider", "claude/m-1"), ("--mode", "auto"), ("--thinking", "medium"),
                          ("--cwd", "/work"), ("--label", f"handoff-from={ME}"), ("--title", "PKI 이어서")):
             self.assertEqual(run[run.index(opt) + 1], val)
         self.assertIn("--no-wait", run)
-        self.assertEqual(self.calls("agent"), [["agent", "detach", "agent-new"]])
-        self.assertEqual(self.calls("ls"), [["ls", "-a", "-g", "--label", f"handoff-from={ME}", "--json"]])
+        self.assertEqual(self.calls("agent"), [["agent", "detach", NEW]])
+        self.assertEqual(self.calls("ls"), [["ls", "-a", "-g", "--label", f"handoff-from={ME}", "--json"],
+                                            ["ls", "-a", "-g", "--json"]])
 
     def test_spawn_decodes_cli_output_as_utf8_under_non_utf8_locale(self):
         # Windows Korean locale decodes child output as cp949 unless told otherwise.
         r = self.spawn(FAKE_UTF8="1", LC_ALL="ko_KR.CP949", PYTHONUTF8="0", PYTHONCOERCECLOCALE="0",
                        PYTHONIOENCODING=None)
-        self.assertEqual((r.returncode, r.stdout.strip()), (0, "agent-new"), r.stderr)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, NEW), r.stderr)
 
     def test_mode_passed_only_to_providers_that_register_modes(self):
         run = lambda: self.calls("run")[-1]
         r = self.spawn(FAKE_PROVIDER="pi")
-        self.assertEqual((r.returncode, r.stdout.strip()), (0, "agent-new"), r.stderr)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, NEW), r.stderr)
         self.assertNotIn("--mode", run())
         self.assertEqual(run()[run().index("--provider") + 1], "pi/m-1")
         (Path(self.dir) / "calls.jsonl").unlink()
@@ -158,16 +193,16 @@ class Handoff(unittest.TestCase):
         self.assertEqual(self.calls("run"), [])
 
     def test_refuses_second_successor(self):
-        (Path(self.dir) / "successors.json").write_text(json.dumps([{"id": "agent-old"}]))
+        (Path(self.dir) / "successors.json").write_text(json.dumps([{"id": OLD}]))
         r = self.spawn()
         self.assertEqual(r.returncode, 73)
-        self.assertIn("agent-old", r.stderr)
+        self.assertIn(OLD, r.stderr)
         self.assertEqual(self.calls("run"), [])
 
     def test_running_agents_do_not_limit_the_successor(self):
         (Path(self.dir) / "ls.json").write_text(json.dumps([{"id": f"p{n}", "status": "running"} for n in range(50)]))
         r = self.spawn()
-        self.assertEqual((r.returncode, r.stdout.strip()), (0, "agent-new"), r.stderr)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, NEW), r.stderr)
 
     def test_cli_failure_opens_nothing_and_detach_failure_still_reports_id(self):
         for cmd in ("ls", "inspect"):
@@ -177,7 +212,7 @@ class Handoff(unittest.TestCase):
         self.assertEqual(self.calls("run"), [])
         self.assertEqual(self.spawn(FAKE_FAIL="run").returncode, 70)
         r = self.spawn(FAKE_FAIL="detach")
-        self.assertEqual((r.returncode, r.stdout.strip()), (0, "agent-new"))
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, NEW))
         self.assertIn("not detached", r.stderr)
 
     def test_unreadable_open_result_reports_what_is_listed(self):
@@ -186,8 +221,8 @@ class Handoff(unittest.TestCase):
         self.assertIn("no successor is listed", r.stderr)
         r = self.spawn(FAKE_RUN_GARBAGE="created")
         self.assertEqual(r.returncode, 70)
-        self.assertIn("successor agent-new is listed and detached", r.stderr)
-        self.assertEqual(self.calls("agent"), [["agent", "detach", "agent-new"]])
+        self.assertIn(f"successor {NEW} is listed and detached", r.stderr)
+        self.assertEqual(self.calls("agent"), [["agent", "detach", NEW]])
         self.assertNotIn("no successor opened", r.stderr)
 
     def test_usage_errors(self):
@@ -288,6 +323,7 @@ class AgentContext(unittest.TestCase):
     """`context --agent <id> --json`: another session's context, read from outside it (R12)."""
 
     run_script = Handoff.run_script
+    tearDown = Handoff.tearDown
 
     def setUp(self):
         Handoff.setUp(self)
@@ -372,7 +408,7 @@ class AgentContext(unittest.TestCase):
         self.put_record(paseo_record(AGENT, provider="가제"))
         e = {**self.env, "LC_ALL": "ko_KR.CP949", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0",
              "PYTHONIOENCODING": None}
-        raw = subprocess.run([sys.executable, SCRIPT, "context", "--agent", AGENT, "--json"],
+        raw = subprocess.run([sys.executable, self.script, "context", "--agent", AGENT, "--json"],
                              env={k: v for k, v in {**os.environ, **e}.items()
                                   if v is not None and not k.startswith(("PASEO_AGENT", "CLAUDE_CODE"))},
                              capture_output=True, timeout=30)
@@ -387,6 +423,295 @@ class AgentContext(unittest.TestCase):
             with self.subTest(args=args):
                 r = self.run_script(args, **self.env)
                 self.assertEqual((r.returncode, r.stdout), (64, ""))
+
+
+def marker(reason="after-task", agent=ME, version=1, **extra):
+    return {"version": version, "agentId": agent, "reason": reason,
+            "requestedAt": "2026-11-29T10:00:00+09:00", **extra}
+
+
+class PauseSignal(unittest.TestCase):
+    """R10: the dashboard pause marker, read by `paused` and enforced by `spawn` (C6, C7, C12)."""
+
+    setUp, tearDown, run_script, calls, spawn = (Handoff.setUp, Handoff.tearDown, Handoff.run_script,
+                                                 Handoff.calls, Handoff.spawn)
+
+    def put(self, content, agent=ME):
+        self.pause.mkdir(parents=True, exist_ok=True)
+        path = self.pause / f"{agent}.json"
+        path.write_text(content if isinstance(content, str) else json.dumps(content), encoding="utf-8")
+        return path
+
+    def paused(self, *extra, **env):
+        r = self.run_script(["paused", *extra], **env)
+        return r.returncode, r.stdout.strip()
+
+    def unreadable_cases(self):
+        """Each arranges one way the marker cannot be trusted; all must read as a pause."""
+        def file_perm():
+            os.chmod(self.put(marker()), 0)
+
+        def dir_perm():
+            self.put(marker())
+            os.chmod(self.pause, 0)
+
+        def dir_unlistable():  # no marker, but the directory cannot be listed: absence is unproven
+            self.pause.mkdir(parents=True)
+            os.chmod(self.pause, 0o300)
+        perms = {} if os.name == "nt" or os.geteuid() == 0 else {"file-permission": file_perm,
+                                                                  "dir-permission": dir_perm,
+                                                                  "dir-unlistable": dir_unlistable}
+        return {**perms,
+                "bad-json": lambda: self.put("{not json"),
+                "not-an-object": lambda: self.put(json.dumps([marker()])),
+                "unknown-reason": lambda: self.put(marker(reason="later")),
+                "unknown-version": lambda: self.put(marker(version=2)),
+                "bool-version": lambda: self.put(marker(version=True)),
+                "other-agent": lambda: self.put(marker(agent=OLD)),
+                "pause-is-a-file": lambda: (self.pause.parent.mkdir(parents=True), self.pause.write_text("x"))}
+
+    def reset(self):
+        for d in (self.pause, self.pause.parent):
+            if d.is_dir():
+                os.chmod(d, 0o755)
+        if (self.pause / f"{ME}.json").exists():
+            os.chmod(self.pause / f"{ME}.json", 0o644)
+        shutil.rmtree(self.root / "_workspace", ignore_errors=True)
+
+    # C7
+    def test_paused_reports_each_marker_reason(self):
+        for reason in ("after-task", "stop"):
+            with self.subTest(reason=reason):
+                self.put(marker(reason))
+                self.assertEqual(self.paused(), (0, f"pause {reason}"))
+
+    def test_paused_is_none_without_marker_or_directory(self):
+        self.assertEqual(self.paused(), (0, "none"))  # no _workspace/relay at all
+        self.pause.mkdir(parents=True)
+        self.assertEqual(self.paused(), (0, "none"))  # directory, no marker
+        self.put(marker(agent=OLD), agent=OLD)        # another agent's marker is not ours
+        self.assertEqual(self.paused(), (0, "none"))
+
+    def test_paused_reads_unreadable_markers_as_pause(self):
+        cases = self.unreadable_cases()
+        self.assertTrue({"bad-json", "unknown-reason", "other-agent"} <= set(cases))
+        for name, arrange in cases.items():
+            with self.subTest(case=name):
+                self.reset()
+                arrange()
+                self.assertEqual(self.paused(), (0, "pause unreadable"))
+
+    def test_malformed_agent_id_never_reaches_a_path(self):
+        # `pause/../x.json` would resolve to relay/x.json; a readable marker there would say `stop`.
+        self.pause.mkdir(parents=True)
+        (self.pause.parent / "x.json").write_text(json.dumps(marker("stop", agent="../x")))
+        for bad in ("../x", ME.upper(), ME + "0", "agent-me"):
+            with self.subTest(agent=bad):
+                self.assertEqual(self.paused(PASEO_AGENT_ID=bad), (0, "pause unreadable"))
+
+    def test_paused_outside_paseo_is_69(self):
+        self.put(marker("stop"))
+        for value in (None, ""):
+            with self.subTest(value=value):
+                code, _ = self.paused(PASEO_AGENT_ID=value)
+                self.assertEqual(code, 69)
+
+    def test_paused_uses_the_scripts_root_not_cwd(self):
+        decoy = self.cwd / "_workspace/relay/pause"
+        decoy.mkdir(parents=True)
+        (decoy / f"{ME}.json").write_text(json.dumps(marker("stop")))
+        self.assertEqual(self.paused(), (0, "none"))
+        self.put(marker("after-task"))
+        self.assertEqual(self.paused(), (0, "pause after-task"))
+
+    def test_honor_records_honored_at_and_keeps_the_marker(self):
+        path = self.put(marker("stop"))
+        self.assertEqual(self.paused("--honor"), (0, "pause stop"))
+        rec = json.loads(path.read_text(encoding="utf-8"))
+        self.assertRegex(rec.pop("honoredAt"), r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d")
+        self.assertEqual(rec, marker("stop"))
+        self.assertEqual([p.name for p in self.pause.iterdir()], [f"{ME}.json"])  # no temp file left
+
+    def test_honor_without_marker_writes_nothing(self):
+        self.assertEqual(self.paused("--honor"), (0, "none"))
+        self.assertFalse((self.root / "_workspace").exists())
+
+    def test_honor_keeps_the_first_honored_at_and_leaves_bad_markers_alone(self):
+        path = self.put(marker("after-task", honoredAt="2026-11-29T01:00:00+00:00"))
+        before = path.read_bytes()
+        self.assertEqual(self.paused("--honor"), (0, "pause after-task"))
+        self.assertEqual(path.read_bytes(), before)
+        path = self.put(marker(reason="later"))
+        before = path.read_bytes()
+        self.assertEqual(self.paused("--honor"), (0, "pause unreadable"))
+        self.assertEqual(path.read_bytes(), before)
+
+    @unittest.skipIf(os.name == "nt" or os.geteuid() == 0, "POSIX permission semantics")
+    def test_honor_write_failure_is_74_not_a_traceback(self):
+        path = self.put(marker("stop"))
+        before = path.read_bytes()
+        self.pause.chmod(0o555)
+        try:
+            r = self.run_script(["paused", "--honor"])
+        finally:
+            self.pause.chmod(0o755)
+        self.assertEqual((r.returncode, r.stdout.strip()), (74, "pause stop"))
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_paused_usage_errors(self):
+        for args in (["paused", "--bogus"], ["paused", "--honor", "x"], ["paused", "x"]):
+            with self.subTest(args=args):
+                self.assertEqual(self.run_script(args).returncode, 64)
+
+    # C12
+    def test_paused_output_is_utf8_under_non_utf8_locale(self):
+        self.put("{not json")
+        e = {k: v for k, v in os.environ.items() if not k.startswith(("PASEO_", "PYTHONIOENCODING"))}
+        e.update({"PASEO_AGENT_ID": ME, "LC_ALL": "C", "LANG": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"})
+        r = subprocess.run([sys.executable, self.script, "paused"], env=e, cwd=self.cwd, capture_output=True,
+                           timeout=30)
+        self.assertEqual((r.returncode, r.stdout), (0, b"pause unreadable\n"))
+        # The diagnostic names the marker path, which here carries non-ASCII characters.
+        self.assertIn("하네스".encode("utf-8"), r.stderr)
+
+    # C6
+    def test_spawn_refuses_while_paused_without_calling_paseo(self):
+        for reason in ("after-task", "stop"):
+            with self.subTest(reason=reason):
+                self.put(marker(reason))
+                r = self.spawn()
+                self.assertEqual(r.returncode, 77, r.stderr)
+                self.assertEqual(self.calls(), [])
+
+    def test_spawn_refuses_on_unreadable_marker(self):
+        for name, arrange in self.unreadable_cases().items():
+            with self.subTest(case=name):
+                self.reset()
+                arrange()
+                r = self.spawn()
+                self.assertEqual(r.returncode, 77, r.stderr)
+                self.assertEqual(self.calls(), [])
+
+    def test_spawn_refuses_malformed_agent_id(self):
+        r = self.spawn(PASEO_AGENT_ID="../x")
+        self.assertEqual(r.returncode, 77, r.stderr)
+        self.assertEqual(self.calls(), [])
+
+    def test_spawn_exit_order_64_69_77_73(self):
+        self.put(marker("stop"))
+        (Path(self.dir) / "successors.json").write_text(json.dumps([{"id": OLD}]))
+        Path(self.prompt).write_text("  \n")
+        self.assertEqual(self.spawn().returncode, 64)
+        Path(self.prompt).write_text("ok")
+        for missing in ("PASEO_CLI", "PASEO_AGENT_ID"):
+            with self.subTest(missing=missing):
+                self.assertEqual(self.spawn(**{missing: None}).returncode, 69)
+        self.assertEqual(self.spawn().returncode, 77)
+        self.assertEqual(self.calls(), [])
+        (self.pause / f"{ME}.json").unlink()
+        self.assertEqual(self.spawn().returncode, 73)
+
+
+class EpicLabel(unittest.TestCase):
+    """R13: the `relay-epic` label on the successor (C9)."""
+
+    setUp, tearDown, run_script, calls, spawn = (Handoff.setUp, Handoff.tearDown, Handoff.run_script,
+                                                 Handoff.calls, Handoff.spawn)
+
+    def labels(self):
+        run = self.calls("run")[-1]
+        return [run[i + 1] for i, a in enumerate(run) if a == "--label"]
+
+    def test_epic_argument_adds_hex_label(self):
+        r = self.spawn("--epic", "o/r#43")
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, NEW), r.stderr)
+        self.assertEqual(self.labels(), [f"handoff-from={ME}", "relay-epic=6f2f72233433"])
+        # An explicit epic needs no inherited one: only the successor check lists agents.
+        self.assertEqual(self.calls("ls"), [["ls", "-a", "-g", "--label", f"handoff-from={ME}", "--json"]])
+
+    def test_label_is_inherited_from_this_sessions_ls_entry(self):
+        (Path(self.dir) / "ls.json").write_text(json.dumps([
+            {"id": OLD, "labels": {"relay-epic": "aa"}},
+            {"id": ME, "labels": {"handoff-from": OLD, "relay-epic": "6f2f72233433"}}]))
+        r = self.spawn()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.labels(), [f"handoff-from={ME}", "relay-epic=6f2f72233433"])
+        self.assertIn(["ls", "-a", "-g", "--json"], self.calls("ls"))
+
+    def test_no_label_when_this_session_has_none(self):
+        (Path(self.dir) / "ls.json").write_text(json.dumps([{"id": ME, "labels": {}},
+                                                             {"id": OLD, "labels": {"relay-epic": "aa"}}]))
+        r = self.spawn()
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        self.assertEqual(self.labels(), [f"handoff-from={ME}"])
+
+    def test_unreadable_list_spawns_without_label_and_warns(self):
+        for env in ({"FAKE_FAIL": "ls-all"}, {"FAKE_LS_GARBAGE": "1"}):
+            with self.subTest(env=env):
+                r = self.spawn(**env)
+                self.assertEqual((r.returncode, r.stdout.strip()), (0, NEW), r.stderr)
+                self.assertEqual(self.labels(), [f"handoff-from={ME}"])
+                self.assertIn("relay-epic", r.stderr)
+
+    def test_inherited_value_outside_hex_is_not_passed(self):
+        (Path(self.dir) / "ls.json").write_text(json.dumps([{"id": ME, "labels": {"relay-epic": "--mode=x"}}]))
+        r = self.spawn()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.labels(), [f"handoff-from={ME}"])
+        self.assertIn("relay-epic", r.stderr)
+
+    def test_bad_epic_shape_is_usage_error(self):
+        for epic in ("o/r", "o/r#", "o/r#x", "o/r#0", "o#1", "o/r/x#1", "o r/x#1", "--json", "-o/r#1", "o/r#1 "):
+            with self.subTest(epic=epic):
+                self.assertEqual(self.spawn("--epic", epic).returncode, 64)
+        self.assertEqual(self.spawn("--epic").returncode, 64)
+        self.assertEqual(self.calls(), [])
+
+    def test_encoding_matches_the_shared_fixture(self):
+        spec = importlib.util.spec_from_file_location("session_handoff", SCRIPT)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        cases = json.loads(EPIC_FIXTURE.read_text(encoding="utf-8"))["cases"]
+        self.assertGreaterEqual(len(cases), 3)
+        for case in cases:
+            with self.subTest(epic=case["epic"]):
+                got = mod.epic_label(case["epic"])
+                self.assertEqual(got, case["hex"])
+                self.assertRegex(got, r"^[0-9a-f]+$")
+
+
+SKILL = ROOT / ".agents/skills/orchestrate/SKILL.md"
+SURVEY = ROOT / ".agents/skills/orchestrate/references/inflight-survey.md"
+
+
+def section(path, heading):
+    m = re.search(rf"^##+ {re.escape(heading)}.*?(?=^## |\Z)", path.read_text(encoding="utf-8"), re.S | re.M)
+    assert m, f"{heading} missing in {path.name}"
+    return m.group(0)
+
+
+class RotationContract(unittest.TestCase):
+    """C8: orchestrate wording for the pause signal and the epic label."""
+
+    def test_rotation_section_phrases(self):
+        body = section(SKILL, "Completed-task context rotation")
+        for phrase in ("At every completed task boundary, run `python3 .agents/hooks/session-handoff.py paused`",  # ①
+                       "Only exit 0 with `none`, or exit 69, continues",                                          # ②
+                       "ends the chain exactly like a user stop",                                                 # ②
+                       "write the progress log first, then run `session-handoff.py paused --honor`",              # ③
+                       "the same order when you receive the dashboard's immediate-stop phrase",                   # ③
+                       "77 (the dashboard paused this session",                                                   # ④
+                       "standing instruction points at an epic, pass `--epic <owner>/<repo>#<n>`"):               # ⑤
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, body)
+
+    def test_wait_and_watch_checks_the_pause_signal(self):
+        body = section(SURVEY, "Wait and watch")
+        for phrase in ("On every check — the arm and every wake — run `session-handoff.py paused`",
+                       "judge it by the rule in orchestrate 「Completed-task context rotation」"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, body)
 
 
 if __name__ == "__main__":

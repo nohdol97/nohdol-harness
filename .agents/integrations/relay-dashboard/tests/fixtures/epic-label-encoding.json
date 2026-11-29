@@ -1,0 +1,25 @@
+{
+  "_source": "Hand-written contract fixture for the relay-epic label encoding (spec 2026-11-29-relay-dashboard R13, C9); hex = lowercase hex of the UTF-8 bytes, computed 2026-11-29. Shared by .agents/hooks/session-handoff.py epic_label() and the dashboard's TypeScript encoder (T5).",
+  "cases": [
+    {
+      "epic": "o/r#43",
+      "hex": "6f2f72233433"
+    },
+    {
+      "epic": "nohdol97/nohdol-harness#43",
+      "hex": "6e6f68646f6c39372f6e6f68646f6c2d6861726e657373233433"
+    },
+    {
+      "epic": "A.b_c-d/e.f#1",
+      "hex": "412e625f632d642f652e662331"
+    },
+    {
+      "epic": "Owner/Repo#9007199254740993",
+      "hex": "4f776e65722f5265706f2339303037313939323534373430393933"
+    },
+    {
+      "epic": "한글/저장소#7",
+      "hex": "ed959ceab8802feca080ec9ea5ec868c2337"
+    }
+  ]
+}

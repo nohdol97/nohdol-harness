@@ -274,9 +274,9 @@ stateDiagram-v2
 
 **T3 멈춤 신호와 에픽 귀속**
 
-- [ ] C6 (R10): 시험은 임시 루트에 복사한 스크립트로 돈다. 멈춤 표지가 있으면 `spawn`은 `paseo`를 한 번도 부르지 않고 77로 끝난다. 표지 파일을 읽을 수 없게 하거나, `relay/pause/` 디렉터리를 읽을 수 없게 하거나, 표지 JSON을 깨뜨려도 77이다(사례마다 1건). 표지가 없으면 기존 시험이 모두 통과한다. `PASEO_AGENT_ID`가 없으면 표지가 있어도 69다(순서 64 → 69 → 77 → 73). `PASEO_AGENT_ID`가 `../x`처럼 형식이 틀리면 77이다.
-- [ ] C7 (R10): `paused`는 표지에 따라 `pause after-task`·`pause stop`을, 표지·디렉터리가 없으면 `none`을, 권한 오류·JSON 오류·모르는 `reason`·다른 `agentId`·형식이 틀린 `PASEO_AGENT_ID`면 `pause unreadable`을 출력한다(사례마다 1건). cwd를 다른 디렉터리로 바꿔 실행해도 같은 표지를 읽는다. `paused --honor` 뒤 표지에 `honoredAt`이 생긴다.
-- [ ] C8 (R10·R13): orchestrate 「Completed-task context rotation」에 ① 태스크 경계마다 `paused`를 실행 ② `none`·69만 계속, 그 밖의 결과는 사용자 중지로 끝냄 ③ 진행 로그를 먼저 남기고 그 뒤 `--honor` 실행(즉시 중지 문구를 받았을 때도) ④ `spawn` 종료 코드 77 ⑤ 에픽을 가리키는 상시 지시면 `--epic` 전달이라는 문구가 있고, `orchestrate/references/inflight-survey.md`의 Wait and watch 절에 매 확인마다 `paused`를 실행하고 같은 규칙으로 판정한다는 문구가 있음을 문구 계약 시험이 확인한다.
+- [x] C6 (R10): 시험은 임시 루트에 복사한 스크립트로 돈다. 멈춤 표지가 있으면 `spawn`은 `paseo`를 한 번도 부르지 않고 77로 끝난다. 표지 파일을 읽을 수 없게 하거나, `relay/pause/` 디렉터리를 읽을 수 없게 하거나, 표지 JSON을 깨뜨려도 77이다(사례마다 1건). 표지가 없으면 기존 시험이 모두 통과한다. `PASEO_AGENT_ID`가 없으면 표지가 있어도 69다(순서 64 → 69 → 77 → 73). `PASEO_AGENT_ID`가 `../x`처럼 형식이 틀리면 77이다.
+- [x] C7 (R10): `paused`는 표지에 따라 `pause after-task`·`pause stop`을, 표지·디렉터리가 없으면 `none`을, 권한 오류·JSON 오류·모르는 `reason`·다른 `agentId`·형식이 틀린 `PASEO_AGENT_ID`면 `pause unreadable`을 출력한다(사례마다 1건). cwd를 다른 디렉터리로 바꿔 실행해도 같은 표지를 읽는다. `paused --honor` 뒤 표지에 `honoredAt`이 생긴다.
+- [x] C8 (R10·R13): orchestrate 「Completed-task context rotation」에 ① 태스크 경계마다 `paused`를 실행 ② `none`·69만 계속, 그 밖의 결과는 사용자 중지로 끝냄 ③ 진행 로그를 먼저 남기고 그 뒤 `--honor` 실행(즉시 중지 문구를 받았을 때도) ④ `spawn` 종료 코드 77 ⑤ 에픽을 가리키는 상시 지시면 `--epic` 전달이라는 문구가 있고, `orchestrate/references/inflight-survey.md`의 Wait and watch 절에 매 확인마다 `paused`를 실행하고 같은 규칙으로 판정한다는 문구가 있음을 문구 계약 시험이 확인한다.
 - [ ] C9 (R13): `spawn --epic o/r#43`이면 `run` 인자에 16진 인코딩된 `relay-epic` 라벨이 들어간다. 인자가 없고 `ls` 결과의 이 세션 항목에 라벨이 있으면 같은 값이 들어간다. `ls`가 실패하면 라벨 없이 `run`이 실행되고 stderr에 경고가 나온다. 같은 인코딩 fixture에서 파이썬과 TS 함수가 같은 문자열을 내고, 결과 문자열이 `[0-9a-f]`만 담는다.
 
 **T4 외부 컨텍스트**
@@ -379,9 +379,9 @@ stateDiagram-v2
 | 태스크 | 완료 기준 | 산출물 | depends_on | 담당·방식 | 기대 증거 |
 |---|---|---|---|---|---|
 | T2 대기 기록 | C1~C5, C12(일부) | `.agents/hooks/relay-pending.py`·`relay-pending_test.py`, orchestrate 스킬 문단 | T1 | implementer | `python3 -m unittest` 대상 시험 통과, 빨강→초록 기록 |
-| T3 멈춤 신호·에픽 라벨 | C6~C9, C12(일부) | `session-handoff.py` `paused`·`--honor`·77·`--epic`, 시험, orchestrate 문구 | T1, T2(같은 SKILL.md) | implementer | 대상 시험 통과, 표지 판정 제거 변이 시 C6 빨강 |
+| T3 멈춤 신호·에픽 라벨 | C6~C9(C9의 TS 함수 대조는 T5), C12(일부) | `session-handoff.py` `paused`·`--honor`·77·`--epic`, 시험, orchestrate 문구 | T1, T2(같은 SKILL.md) | implementer | 대상 시험 통과, 표지 판정 제거 변이 시 C6 빨강 |
 | T4 외부 컨텍스트 | C10~C12 | `session-handoff.py context --agent`, 실측 형태 fixture | T3(같은 파일) | implementer | 대상 시험 통과, 실제 레코드 1건 대조 출력 |
-| T5 상태 어댑터·실행기 | C13~C18, C31~C34 | `server/` 고정 argv 실행기(읽기)·어댑터·상태 모델, `shared/` 계약, fixture 시험 | T2, T3, T4 | implementer | `npm test` 해당 시험 통과 |
+| T5 상태 어댑터·실행기 | C13~C18, C31~C34, C9 TS 절반(`tests/fixtures/epic-label-encoding.json`) | `server/` 고정 argv 실행기(읽기)·어댑터·상태 모델, `shared/` 계약, fixture 시험 | T2, T3, T4 | implementer | `npm test` 해당 시험 통과 |
 | T6 화면 | C19~C22, C35~C37 | `client/`·`index.client.tsx`, 목업 수정 3건 | T5 | implementer | `npm run typecheck` 0, 화면·등록 시험 통과 |
 | T7 제어 | C23~C27, C38 | 실행기 제어 argv·제어 RPC·전송 장부, 모의 실행기 시험 | T5, T6 | implementer | `npm test` 통과, argv 스냅숏 |
 | T8a 실환경 검증 (이슈 T8 앞부분) | C28 | 설치·검증 기록 | T2~T7 | 오케스트레이터 | 실환경 출력 원본 |
