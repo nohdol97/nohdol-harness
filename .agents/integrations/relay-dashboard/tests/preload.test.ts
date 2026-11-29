@@ -178,6 +178,44 @@ test("C71 (R41): refetchInterval is 10 s while active and off otherwise", () => 
   assert.equal(interval({ appState: "inactive" }), false);
 });
 
+test("C128 (R68): a cached overview is stored at once and read again straight away; the second answer replaces it", async () => {
+  const h = harness();
+  const CACHED = { ...OVERVIEW, cached: true } as OverviewOutput;
+  const stored: unknown[] = [];
+  h.queryClient.getQueryCache().subscribe((e) => {
+    if (e.type === "updated" && e.action.type === "success" && JSON.stringify(e.query.queryKey) === JSON.stringify(keys.overview())) stored.push(e.action.data);
+  });
+  let finish = () => {};
+  h.reply["relay.overview"] = async (input) => {
+    if (h.count("relay.overview") === 1) return CACHED;
+    assert.deepEqual(input, {}, "the second read is a plain one, not wait");
+    await new Promise<void>((r) => (finish = r));
+    return OVERVIEW;
+  };
+  const stop = startPreload(h.deps);
+  await flush();
+  assert.equal(h.count("relay.overview"), 2, "re-read at once on a cached answer");
+  assert.deepEqual(h.queryClient.getQueryData(keys.overview()), CACHED, "the cached one is already on screen");
+  assert.equal(h.count("relay.epic"), 0, "the epics wait for the fresh overview");
+  finish();
+  await flush();
+  assert.deepEqual(stored, [CACHED, OVERVIEW]);
+  assert.equal(h.count("relay.epic"), OPEN.length);
+  await h.advance(10_000);
+  assert.equal(h.count("relay.overview"), 3, "a built answer is not re-read");
+  stop();
+});
+
+test("C128 (R68): the overview query refetches soon while it holds a cached answer, and not otherwise", () => {
+  const every = overviewQuery(async () => null).refetchInterval as unknown as (q: { state: { data: unknown; status: string } }) => number | false;
+  const cached = { ...OVERVIEW, cached: true };
+  assert.equal(typeof every({ state: { data: cached, status: "success" } }), "number");
+  assert.ok((every({ state: { data: cached, status: "success" } }) as number) <= 1000);
+  assert.equal(every({ state: { data: OVERVIEW, status: "success" } }), false);
+  assert.equal(every({ state: { data: undefined, status: "pending" } }), false);
+  assert.equal(every({ state: { data: cached, status: "error" } }), false, "a failing rebuild is not retried every 250 ms");
+});
+
 test("C71 (R40·R41): the overview query is fresh for 10 s; an epic query polls only when the cached overview does not list it as open", () => {
   const read = async () => null;
   const overview = overviewQuery(read);

@@ -41,7 +41,9 @@ export function startPreload(deps: {
     running = true;
     try {
       const approvals = put(keys.approvals(), () => rpc(approvalsRpc, {}));
-      const overview = await put(keys.overview(), () => rpc(overviewRpc, {}));
+      let overview = await put(keys.overview(), () => rpc(overviewRpc, {}));
+      // R68: a cached answer is on screen now; the plain re-read waits for the server's rebuild and replaces it.
+      if (overview?.cached && !stopped) overview = (await put(keys.overview(), () => rpc(overviewRpc, {}))) ?? overview;
       await Promise.all([
         approvals,
         ...(stopped ? [] : openEpics(overview)).map(({ repo, issue }) => put(keys.epic(repo, issue), () => rpc(epicRpc, { repo, issue }))),

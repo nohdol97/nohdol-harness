@@ -6,9 +6,17 @@ import { REFETCH_MS, refetchInterval } from "./refetch";
 
 // The screens' query options and re-reads (spec R40–R42), outside the hooks so they run without a renderer.
 
+const CACHED_REREAD_MS = 250;
+
 /** The overview query: read on mount only when missing or older than 10 s; the preload keeps it fresh (R40). */
 export function overviewQuery<T>(read: () => Promise<T>) {
-  return { queryKey: keys.overview(), queryFn: read, staleTime: REFETCH_MS };
+  return {
+    queryKey: keys.overview(), queryFn: read, staleTime: REFETCH_MS,
+    // R68: a cached answer (disk snapshot) is shown at once and read again soon, which waits for the server's rebuild.
+    // A failed re-read stops it: the preload's 10 s batch retries, not a 250 ms loop of failing rebuilds.
+    refetchInterval: (query: { state: { data: unknown; status: string } }) =>
+      ((query.state.data as { cached?: boolean } | undefined)?.cached && query.state.status !== "error" ? CACHED_REREAD_MS : false) as number | false,
+  };
 }
 
 /** An epic's query: it polls (R41) only when the cached overview does not list it as open — outside the preload (R40). */

@@ -130,7 +130,7 @@
 | [2026-10-08-retire-harness-review](specs/2026-10-08-retire-harness-review.md) | 구현됨 | 일일·주간 리뷰 스킬·알림·활성 참조 제거 | 056 |
 | [2026-10-07-long-command-logs](specs/2026-10-07-long-command-logs.md) | 구현됨 | 장기 명령 원본 로그·전체 스위트 공유 한도 | — |
 | [2026-11-28-inflight-stopped-test-cli-class](specs/2026-11-28-inflight-stopped-test-cli-class.md) | 초안(미구현) | in-flight survey 정지 판정을 작성자 CLI 종류에 맞추기 — 노트에 작성자 CLI 기록 | — |
-| [2026-11-29-relay-dashboard](specs/2026-11-29-relay-dashboard.md) | 구현됨(화면 충실도 개정 #45·사전 로딩·병렬 세션 개정 #46·기존 이슈 등록 개정 #47·프로젝트 저장소·초기 로딩 개정 2026-11-30 포함) | `.agents/integrations/relay-dashboard/`(`setup.py` 포함), `.agents/hooks/{session-handoff.py,relay-pending.py}`, orchestrate 이어 달리기, `.agents/skills/harness-install/SKILL.md` — 이어달리기 관제 대시보드(에픽 #43) | 068 |
+| [2026-11-29-relay-dashboard](specs/2026-11-29-relay-dashboard.md) | 구현됨(화면 충실도 개정 #45·사전 로딩·병렬 세션 개정 #46·기존 이슈 등록 개정 #47·프로젝트 저장소·초기 로딩 개정 2026-11-30·읽기 캐시 개정 2026-11-30 포함) | `.agents/integrations/relay-dashboard/`(`setup.py` 포함), `.agents/hooks/{session-handoff.py,relay-pending.py}`, orchestrate 이어 달리기, `.agents/skills/harness-install/SKILL.md` — 이어달리기 관제 대시보드(에픽 #43) | 068 |
 | [2026-11-29-pending-gate-hook](specs/2026-11-29-pending-gate-hook.md) | 구현됨 | `.agents/hooks/pending-gate.py`, `.claude/settings.json`, R21 — Paseo 주 세션이 대기 기록 없이 AskUserQuestion을 부르면 차단(서브에이전트·Paseo 밖·판정 불가는 통과, 30분 mtime 창) | — |
 
 ## 운영 절차 — `docs/runbooks/`

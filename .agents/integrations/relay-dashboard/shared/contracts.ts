@@ -74,6 +74,8 @@ export const overviewRpc = defineRpc({
     /** `project`: a project repository's directory name, null for a settings repository (R59). */
     repos: sourced(z.array(z.strictObject({ repo, project: z.string().nullable(), read: sourced(z.number().int().nonnegative()) }))),
     cards: z.array(card),
+    /** `true`: the last overview read from the disk cache, served until the rebuild finishes (R68); absent on a built one. */
+    cached: z.boolean().optional(),
   }),
 });
 

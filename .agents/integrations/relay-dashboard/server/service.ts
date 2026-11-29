@@ -1,5 +1,6 @@
 import type { z } from "zod";
-import type { ApprovalsOutput, EpicOutput, OverviewOutput, epicInput } from "../shared/contracts";
+import { STALE_AFTER_MS, type ApprovalsOutput, type EpicOutput, type OverviewOutput, type epicInput } from "../shared/contracts";
+import { diskCache, type EndedEntry } from "./cache";
 import { validateConfig, type Check, type Config } from "./config";
 import { epicLabel } from "./epic-label";
 import { PR_LIMIT, type ExecOutcome, type Executor, type ReadCommand, type Tools } from "./executor";
@@ -78,6 +79,33 @@ const needsSetting = (source: Source, checkedAt: number, check: Check<unknown>):
   ok: false, source, checkedAt, reason: "설정 필요", detail: check.ok ? "" : check.detail,
 });
 
+/** A cached response's values by their original read times (R68): older than 10 minutes — or from the future — is stale. */
+export function restamp<T>(value: T, at: number): T {
+  if (Array.isArray(value)) return value.map((v) => restamp(v, at)) as T;
+  if (value === null || typeof value !== "object") return value;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value)) out[k] = restamp(v, at);
+  if ((out.state === "fresh" || out.state === "stale") && typeof out.checkedAt === "string") {
+    const age = at - Date.parse(out.checkedAt);
+    out.state = age >= 0 && age <= STALE_AFTER_MS ? "fresh" : "stale";
+  }
+  return out as T;
+}
+
+/**
+ * The trustedLogins setting as it applies to `repos` (R68): each repository's logins, lower-cased and sorted; null when
+ * any repository's entry is invalid, so a cached overview built under another trust setting is never shown.
+ */
+export function trustFingerprint(config: Config, repos: string[]): string | null {
+  const lists: string[][] = [];
+  for (const repo of repos) {
+    const check = config.trustedLogins(repo);
+    if (!check.ok) return null;
+    lists.push(check.value.map((l) => l.toLowerCase()).sort());
+  }
+  return JSON.stringify(lists);
+}
+
 export function createService({ exec, readSettings, now = Date.now }: ServiceDeps) {
   // GitHub answers are reused (R43); failures are not cached. Identical concurrent reads share one run (R43).
   const ghCache = new Map<string, { checkedAt: number; stdout: string }>();
@@ -85,7 +113,14 @@ export function createService({ exec, readSettings, now = Date.now }: ServiceDep
   /** One cycle's GitHub reads, from the last built overview (R43); 0 until one is built, which gives the 15 s floor. */
   let cycleCost = 0;
   /** An ended session's last inspect and the `ls` status it was read under; reused while that status holds (R43, D69). */
-  const endedInspects = new Map<string, { lsStatus: string; read: Read<InspectInfo> }>();
+  const endedInspects = new Map<string, { lsStatus: string; read: Extract<Read<InspectInfo>, { ok: true }> }>();
+  // Disk cache (R67~R73): the harness root of the last call (null: no cache), whether `endedInspects` changed since it was
+  // written, and one write at a time so an older snapshot never lands after a newer one.
+  let cacheRoot: string | null = null;
+  let endedDirty = false;
+  let hydration: { root: string; done: Promise<void> } | null = null;
+  let writing: Promise<unknown> = Promise.resolve();
+  const afterWrites = (task: () => Promise<void>) => (writing = writing.then(task, task));
   /** Each epic's candidate count from its last built detail; a card shows null until one is built (R46). */
   const parallelCounts = new Map<string, number | null>();
   /** One `inspect` limit for the whole service: the warm-up and the preload read every open epic at once (R43). */
@@ -143,8 +178,12 @@ export function createService({ exec, readSettings, now = Date.now }: ServiceDep
       const kept = endedInspects.get(id);
       if (kept && kept.lsStatus === status) return kept.read;
       const read = await inspect(id);
-      if (read.ok && !isAlive(read.value.Status, read.value.Archived)) endedInspects.set(id, { lsStatus: status, read });
-      else endedInspects.delete(id);
+      // Delete first so the map's order stays oldest-first for the disk file's bound (R70).
+      if (endedInspects.delete(id)) endedDirty = true;
+      if (read.ok && !isAlive(read.value.Status, read.value.Archived)) {
+        endedInspects.set(id, { lsStatus: status, read });
+        endedDirty = true;
+      }
       return read;
     }
 
@@ -232,8 +271,34 @@ export function createService({ exec, readSettings, now = Date.now }: ServiceDep
 
   const mainOf = (split: Read<ReturnType<typeof buildLanes>>): Read<ChainNode[]> => (split.ok ? { ...split, value: split.value.main } : split);
 
+  /** Merges the ended inspects on disk into memory once per root, before the first read of a build (R69). */
+  function hydrate(root: string | null): Promise<void> {
+    cacheRoot = root;
+    if (root === null) return Promise.resolve();
+    if (hydration?.root !== root) {
+      hydration = {
+        root,
+        done: diskCache(root).loadEnded().then((entries) => {
+          for (const [id, { lsStatus, checkedAt, value }] of entries) {
+            if (!endedInspects.has(id)) endedInspects.set(id, { lsStatus, read: { ok: true, source: "paseo", checkedAt, value } });
+          }
+        }),
+      };
+    }
+    return hydration.done;
+  }
+
+  /** Writes the ended inspects when a build changed them; a failed write is dropped (R71). */
+  function flushEnded(): Promise<void> {
+    if (cacheRoot === null || !endedDirty) return Promise.resolve();
+    endedDirty = false;
+    const entries = new Map<string, EndedEntry>([...endedInspects].map(([id, { lsStatus, read }]) => [id, { lsStatus, checkedAt: read.checkedAt, value: read.value }]));
+    return afterWrites(() => diskCache(cacheRoot).saveEnded(entries)) as Promise<void>;
+  }
+
   const load = async () => {
     const config = validateConfig(await readSettings());
+    await hydrate(config.harnessRoot.ok ? config.harnessRoot.value : null);
     return { config, r: reads(config), at: now() };
   };
 
@@ -282,7 +347,15 @@ export function createService({ exec, readSettings, now = Date.now }: ServiceDep
     }));
     cycleCost = built.reduce((sum, b) => sum + b.cost, 0);
     const repos: OverviewOutput["repos"] = { state: "fresh", source: "github", checkedAt: new Date(at).toISOString(), value: built.map((b) => b.repo) };
-    return { repos, cards: sortCards(built.flatMap((b) => b.entries)).map((e) => e.card) };
+    const out: OverviewOutput = { repos, cards: sortCards(built.flatMap((b) => b.entries)).map((e) => e.card) };
+    // R69·R70: an overview that read at least one repository is the next start's first answer; one that read none is not kept.
+    const trusted = trustFingerprint(config, config.repositories.value);
+    if (cacheRoot !== null && built.some((b) => b.repo.read.state !== "unknown")) {
+      const root = cacheRoot;
+      await afterWrites(() => diskCache(root).saveOverview(out, trusted ?? ""));
+    }
+    await flushEnded();
+    return out;
   }
 
   async function buildEpic(repo: string, issue: number): Promise<EpicOutput> {
@@ -364,23 +437,57 @@ export function createService({ exec, readSettings, now = Date.now }: ServiceDep
   }
 
   // Snapshots (R42): the overview, and each epic's detail on its own.
-  const overviewSnapshot = createSnapshot(buildOverview, { now });
+  let built = false;
+  let firstTaken = false;
+  const overviewSnapshot = createSnapshot(async () => {
+    const out = await buildOverview();
+    built = true;
+    return out;
+  }, { now });
   const epicSnapshots = new Map<string, ReturnType<typeof createSnapshot<EpicOutput>>>();
 
-  function overview({ wait }: { wait?: boolean } = {}): Promise<OverviewOutput> {
-    return overviewSnapshot.get({ wait });
+  /** The last overview on disk, its values keeping their own read times; null when none fits the current settings (R68). */
+  async function cachedOverview(): Promise<OverviewOutput | null> {
+    const config = validateConfig(await readSettings());
+    if (!config.harnessRoot.ok || !config.repositories.ok) return null;
+    const file = await diskCache(config.harnessRoot.value).loadOverview();
+    const saved = file?.overview;
+    if (!file || !saved || saved.repos.state === "unknown") return null;
+    // Repositories the settings no longer list are not shown, even for a moment.
+    if (JSON.stringify(saved.repos.value.map((r) => r.repo)) !== JSON.stringify(config.repositories.value)) return null;
+    // Nor cards built under another trustedLogins setting, nor under an invalid one (R6).
+    if (trustFingerprint(config, config.repositories.value) !== file.trusted) return null;
+    return { ...restamp(saved, now()), cached: true };
+  }
+
+  /**
+   * R68: the first request of a service that has built nothing yet starts the rebuild and, when a saved overview fits,
+   * answers with it marked `cached`; every later request waits for the rebuild as usual. `wait` requests never get it.
+   */
+  async function overview({ wait }: { wait?: boolean } = {}): Promise<OverviewOutput> {
+    if (wait || firstTaken) return overviewSnapshot.get({ wait });
+    firstTaken = true;
+    const next = overviewSnapshot.get();
+    const cached = await cachedOverview().catch(() => null);
+    if (!cached || built) return next;
+    next.catch(() => {});
+    return cached;
   }
 
   function epic({ repo, issue, wait }: z.infer<typeof epicInput>): Promise<EpicOutput> {
     const key = `${repo}#${issue}`;
     let snapshot = epicSnapshots.get(key);
-    if (!snapshot) epicSnapshots.set(key, (snapshot = createSnapshot(() => buildEpic(repo, issue), { now })));
+    if (!snapshot) epicSnapshots.set(key, (snapshot = createSnapshot(async () => {
+      const out = await buildEpic(repo, issue);
+      await flushEnded();
+      return out;
+    }, { now })));
     return snapshot.get({ wait });
   }
 
   /** The warm-up at load (R42): the overview and every open epic's detail, unasked. */
   async function warm(): Promise<void> {
-    const { cards } = await overview();
+    const { cards } = await overviewSnapshot.get();
     await Promise.all(cards.filter((c) => c.issueState === "OPEN").map((c) => epic({ repo: c.repo, issue: c.number })));
   }
 
