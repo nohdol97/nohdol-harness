@@ -33,9 +33,16 @@ gh issue create --title "<간결한 작업명>" --label epic --body "$(cat <<'EO
 <이 작업이 임계값을 넘는 구조를 담으면 **Mermaid 다이어그램을 넣는다**(`diagram` 스킬 1절이 정본) — ⓐ 행위자 2인 이상 + 메시지 3개 이상이고 그중 하나는 직전의 단순 응답이 아님 ⓑ 상태 3개 이상 + '다음'이 아닌 전이 ⓒ 결정 2개 이상(이 축은 임계값만으로 갈리지 않으므로 결정 기준을 함께 적용한다 — 관계 둘 이상을 동시에 들고 있어야 하는가) ⓓ 구성요소 4개 이상 + 관계 3개 이상이며 선형 사슬이 아님.
 어느 것도 못 넘으면 이 절을 "해당 없음 — <사유>"로 남긴다. 맨 형태(행위자·분기가 있다는 것만)로는 발동하지 않는다 — 임계값이 없으면 모든 이슈가 다이어그램을 지게 되고 그건 소음이다>
 
+## 테스트
+<코드 에픽이면 아래 표 — 절차는 `references/test-scaffold.md`. 코드 동작을 바꾸지 않는 에픽이면 "해당 없음 — <사유>">
+| 완료 기준 | 테스트 | 태스크 | 상태 |
+|---|---|---|---|
+| C1 | `<테스트 파일::이름>` 또는 `수동 — <자동화 불가 사유>` | T1 | 골격 / 통과 |
+
 ## 태스크
-- [ ] <완료 기준 단위의 태스크 1>
-- [ ] <태스크 2>
+- [ ] T0 테스트 골격 — 남은 태스크의 모든 완료 기준 테스트를 실패 예상 표시로 먼저 머지(코드 에픽만)
+- [ ] T1 <완료 기준 단위의 태스크> (C1, C2 · 선행: T0)
+- [ ] T2 <태스크> (C3 · 선행: T0)
 
 ## 진행 로그
 (세션이 끝나거나 중단할 때 코멘트로 추가)
@@ -46,9 +53,19 @@ EOF
 (The issue title/body are user-read external artifacts — keep them in Korean per root §15; the template above is the literal text to use.)
 
 - **The 흐름 section is where the diagram obligation is held for an issue** — no review ever sees an issue body (it is created at registration, before any review exists), so registration is the only step that can withhold it: **do not create the issue while a met threshold has no diagram, or while the section is blank**. `해당 없음` plus a reason is a complete answer; an empty section is not. Reason it exists at all — an issue is read by a session that arrives with no context, sometimes weeks later, and rebuilding an ordered exchange from prose is the single most expensive part of a resume. Where the firing condition applies, the diagram is not decoration; where it does not, `해당 없음` plus a reason is the correct content (a diagram restating the 태스크 checklist costs attention and adds nothing). **Issue bodies cannot reference repository-relative images**, so a diagram past the node threshold gets split rather than rendered to a file (`diagram` skill §2).
-- Split tasks **by the spec's completion-criterion (C-number) units** (§13 SDD) — each checkbox must correspond to one verifiable state change so the resume point is unambiguous.
+- Split tasks **by the spec's completion-criterion (C-number) units** (§13 SDD) — each checkbox must correspond to one verifiable state change so the resume point is unambiguous. On a code epic, T0 (below) comes first and every later task names its C numbers.
 - For code work, continue into the `branch-workflow` start procedure, and reference the issue number in the branch name/commits (e.g. `feat/login-oauth` + commit body `#12`).
 - **Never write secrets/credentials into the issue body** (guardrail §3) — issues are external artifacts that persist outside the repository (on GitHub) as well.
+
+### Test scaffold — T0 lands every criterion's failing test before any implementation task
+
+**Fires on every code epic**, meaning an epic with at least one task that adds a feature or changes behavior in code (root §13 scope). Docs, research, and behavior-invariant epics write `해당 없음 — <사유>` in `## 테스트` and skip T0.
+
+Reason: §13-2 writes each test just before its own implementation. The tests for later tasks are then designed by a session that has already bent the earlier code toward its own convenience. Landing them all first fixes the contract while the design is the only thing that exists, and gives every resume a red-to-green target instead of a prose task.
+
+**The hold:** while a code epic's T0 is neither merged nor waived, no implementation task inside T0 scope starts. This applies right after registration, on resume, and in a continuous run. T0 scope is defined only in reference §1. Do not judge it from the marker alone: an epic that has not been retrofitted yet carries no markers, and its tasks are still inside. Asking for speed does not lift the hold.
+
+Read `references/test-scaffold.md` before writing a T0 or any task of a code epic. It holds the procedure: scope including per-task specs, peer-held tasks, and paused tests; strict markers per framework; right-reason evidence; `수동` rows; issue edits; the rules after T0; the waiver.
 
 ## Flow 2 — Progress log (at session end/interruption)
 
@@ -77,7 +94,7 @@ gh issue list --state open --label epic   # 대상 프로젝트 저장소에서
 gh issue view <번호> --comments           # 마지막 진행 로그 확인
 ```
 
-The "다음" (next) item of the last progress log is the starting point. For code work, confirm the branch exists (`git branch -a`); if missing or merged, start over from the branch-workflow start procedure. If the project is ambiguous, query open epic issues in REGISTRY.md registry order and report.
+The "다음" (next) item of the last progress log is the starting point, **except on a code epic whose T0 is neither merged nor waived**. There T0 comes first, whatever "다음" says (the 「Test scaffold」 hold). An epic registered without T0 gets a T0 and a `## 테스트` section, scoped per `references/test-scaffold.md` §1. Editing the issue body is a write, so it waits for the in-flight survey below and for the declaration in that reference's §5. For code work, confirm the branch exists (`git branch -a`); if missing or merged, start over from the branch-workflow start procedure. If the project is ambiguous, query open epic issues in REGISTRY.md registry order and report.
 
 **If the resumed work is new implementation or a behavior change, re-enter the orchestrate gate (0-1)** — a session does not continue implementing directly just "because it's a resume". The gate also judges the implementation owner (3+ files → dispatch implementer; high-risk → team judgment — orchestrate implementation-owner rule; real case 2026-07-21: a resume session went straight to direct implementation without the gate). This skill only hands over the starting point; it does not decide the implementation path. The gate's in-flight work survey (orchestrate 0-2 item 7) runs on every resume: if another session holds or has declared the "다음" item or its files, never take it over: run other ready tasks from the epic that no peer holds and report the skip, or — when none remain — say plainly that no further parallel work is possible and watch until an item is released (orchestrate `references/inflight-survey.md` §Wait and watch). Finishing the "다음" item is not the end of a resume: continue per orchestrate 「Completed-task context rotation」 Continuous run.
 
@@ -95,3 +112,4 @@ The "다음" (next) item of the last progress log is the starting point. For cod
 | State location | Session-local devices like checkpoint — cannot cross installation sites | Persisted in the project repository (issues) — queryable anywhere |
 | Completion consistency | Work done but the tracking item left open | PR `Closes #N` closes code and state together |
 | Noise | Recording everything creates an issue graveyard | Only multi-session work registered (fixed criteria) |
+| Test contract | Each task's tests written just before its own code, by a session already shaped by earlier tasks | T0 merges every criterion's failing test first; each resume turns named tests from red to green |
