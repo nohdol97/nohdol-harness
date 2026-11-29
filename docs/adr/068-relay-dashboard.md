@@ -2,6 +2,7 @@
 
 - **날짜**: 2026-11-29
 - **상태**: 활성
+- **개정**: 2026-11-29 에픽 [#47](https://github.com/nohdol97/nohdol-harness/issues/47) — GitHub 쓰기 예외 1종(`epic` 라벨 추가). 아래 「개정」 절
 - **관련**: [스펙 2026-11-29-relay-dashboard](../specs/2026-11-29-relay-dashboard.md), 에픽 [#43](https://github.com/nohdol97/nohdol-harness/issues/43), [ADR 064](064-session-merge-and-continuous-run.md)(연속 진행·이어 달리기), [ADR 066](066-retire-paperclip-integration.md)(Paperclip 패널 폐기), [ADR 067](067-epic-test-scaffold-first.md)(T0 시험 골격), 루트 AGENTS.md §3·§4·§13-0
 - **대상**: `.agents/integrations/relay-dashboard/`(플러그인·`setup.py`·`README.md`), `.agents/hooks/relay-pending.py`, `.agents/hooks/session-handoff.py`(`paused`·`spawn` 77·`--epic`·`context --agent`), `.agents/skills/orchestrate/SKILL.md`, `.agents/skills/harness-install/SKILL.md` 3j, `AGENTS.md`·`AGENTS.ko.md` §4(`relay/` 보존 예외)·§14(태스크 경계의 멈춤 확인), `README.md`
 
@@ -14,8 +15,8 @@
 ## 결정
 
 1. **Paseo 0.18.1 클라이언트·서버 플러그인으로 둔다.** 위치는 `.agents/integrations/relay-dashboard/`다. 매니페스트는 상한 없이 `>=0.18.1`이고, 호환성은 설치 때 `plugin ls --json` 등록 확인이 판정한다(스펙 D22).
-2. **화면은 읽기 위주의 사본이다(G5).** GitHub 이슈와 Paseo가 원본이고 플러그인은 권위 있는 상태를 갖지 않는다. 값마다 읽은 시각을 붙이고, 읽지 못한 값은 「확인 안 됨」으로 둔다. GitHub에는 쓰지 않는다. 서버가 디스크에 쓰는 것은 멈춤 표지와 주인 세션이 끝난 대기 기록 1건 지우기뿐이다.
-3. **제어는 고정 argv로만 한다.** `gh` 읽기 전용 명령, `paseo ls|inspect|provider ls|run|send|stop|agent detach`, `session-handoff.py context --agent`만 `shell: false`로 실행한다. 모든 id·저장소는 정규식으로 검증하고, Windows에서는 아무것도 실행하지 않는다. 승인·거절·답변은 언제나 `--behavior steer`로 보낸다.
+2. **화면은 읽기 위주의 사본이다(G5).** GitHub 이슈와 Paseo가 원본이고 플러그인은 권위 있는 상태를 갖지 않는다. 값마다 읽은 시각을 붙이고, 읽지 못한 값은 「확인 안 됨」으로 둔다. GitHub에는 쓰지 않는다(예외 1종 — 아래 「개정」). 서버가 디스크에 쓰는 것은 멈춤 표지와 주인 세션이 끝난 대기 기록 1건 지우기뿐이다.
+3. **제어는 고정 argv로만 한다.** `gh` 읽기 전용 명령(#47 개정으로 쓰기 `gh issue edit <n> --repo <r> --add-label epic` 하나가 더해졌다 — 아래 「개정」), `paseo ls|inspect|provider ls|run|send|stop|agent detach`, `session-handoff.py context --agent`만 `shell: false`로 실행한다. 모든 id·저장소는 정규식으로 검증하고, Windows에서는 아무것도 실행하지 않는다. 승인·거절·답변은 언제나 `--behavior steer`로 보낸다.
 4. **하네스 쪽 신호는 `_workspace/relay/` 아래 파일로 주고받는다.** 사용자 확인·질문은 `relay-pending.py`가 쓰는 대기 기록(`pending/<agentId>/<id>.json`, 지문 16자)이다. 멈춤은 서버가 쓰는 표지(`pause/<agentId>.json`)다. `session-handoff.py paused`는 표지가 없다고 확실할 때만 `none`이고, `spawn`은 그 밖의 모든 경우 77로 후속을 띄우지 않는다(멈춤 쪽으로 실패). 이 디렉터리는 세션이 끝나도 의미가 남으므로 루트 AGENTS.md §4의 정리 예외에 `relay/`를 넣는다.
 5. **신뢰 필터를 둔다.** 에픽 이슈와 PR은 작성자가 설정 `trustedLogins`(기본 저장소 소유자)에 든 것만, 진행 로그는 `authorAssociation`이 `OWNER`·`MEMBER`·`COLLABORATOR`인 코멘트만 믿는다. 외부 텍스트가 다른 세션으로 가는 길은 재개 프롬프트 하나이고, 봉투를 씌워 사용자가 미리 본 뒤에만 간다.
 6. **harness-install에 붙인다.** 설치 도우미 `setup.py`가 `pluginsEnabled`를 켜고, 이 디렉터리를 로컬 플러그인으로 설치하고, 등록을 확인한다. 사용자 결정(2026-11-29, 「물어보지 않고 설치하게 해」)에 따라 묻지 않고 실행하며 `사내` 프로필에서도 같다. 플러그인 제거·재설치는 하지 않는다 — `plugin remove`가 플러그인 설정까지 지우기 때문이다(D46). 설정은 쓰지 않고 넣을 값만 출력한다(D48).
@@ -26,7 +27,7 @@
 | 대안 | 기각 이유 |
 |---|---|
 | 폐기한 Paperclip 패널(ADR 060, ADR 066이 폐기) 되살리기 | 사용자가 Paperclip을 쓰지 않는다. 0.11.2 코드가 0.18.1에서 그대로 컴파일되는지도 미확인이었다(U9). 보안 자세와 `node:test` 모의 시험 방식만 재사용했다 |
-| 대시보드가 GitHub에 쓰기(체크박스·코멘트·태스크 건너뛰기) | 이슈 본문을 두 곳에서 고치면 진행 로그와 체크리스트가 어긋나고 그 어긋남을 고칠 주인이 사라진다(비목표) |
+| 대시보드가 GitHub에 쓰기(체크박스·코멘트·태스크 건너뛰기) | 이슈 본문을 두 곳에서 고치면 진행 로그와 체크리스트가 어긋나고 그 어긋남을 고칠 주인이 사라진다(비목표). 라벨 추가 1종은 #47 개정에서 허용했다 — 이슈 내용이 아니라 선택 키라 이 이유가 닿지 않는다(아래 「개정」) |
 | 대기 기록을 이슈 코멘트로 두기 | 확인 요청에는 사내 식별값이 들기 쉽고 이슈는 저장소 밖으로 나가는 산출물이다(§3, D3) |
 | Paseo `status`로 세션 생사 판정 | 일하는 중에도 `idle`로 보인다. 끝남 증거(`closed`·보관)만 쓴다(R8) |
 | 플러그인 `PaseoApi`로 조회·제어 | CLI 출력과 `--behavior`는 실측됐지만 API의 `send` 옵션은 미확인이었다. 실행기 한 곳을 모의로 바꿔 시험할 수 있다(D6) |
@@ -47,3 +48,9 @@
 ## 이유
 
 체인의 상태와 제어를 한 화면에 모으되, 화면이 원본을 가장하거나 외부 텍스트가 다음 세션의 지시가 되는 길을 열지 않으려는 것이다. 그래서 상태는 사본으로만 두고, 실행은 고정 argv로 묶고, 멈춤은 읽지 못해도 멈추는 쪽으로 실패하게 했다.
+
+## 개정
+
+| 날짜 | 변경 | 대상 | 이유 |
+|---|---|---|---|
+| 2026-11-29 | GitHub 쓰기 예외 1종 — 「기존 이슈 등록」이 `gh issue edit <n> --repo <repo> --add-label epic`(인자 배열, 셸 없음, 라벨 이름은 실행기 상수)을 실행한다. 체크박스·코멘트·본문 수정·라벨 지우기는 계속 하지 않는다. 결정 2·3과 기각 표의 「GitHub에 쓰기」 행은 이 예외를 뺀 나머지에 그대로 적용된다 | [스펙](../specs/2026-11-29-relay-dashboard.md) 「기존 이슈 등록 (#47)」 R50~R58·D80, `server/executor.ts` `gh-add-epic-label` | 사용자 지시(2026-11-29, 에픽 #47) — 라벨이 없는 기존 이슈는 대시보드에 나타날 길이 없었다. `epic` 라벨은 이슈 내용이 아니라 work-tracker 에픽 표지이자 대시보드의 선택 키라 기각 이유(본문을 두 곳에서 고쳐 어긋남)가 닿지 않고, GitHub에서 떼면 되돌아간다 |

@@ -1,7 +1,7 @@
 # 스펙: 이어달리기 관제 대시보드 (Paseo 연계)
 
-- 날짜: 2026-11-29 / 상태: 구현됨(화면 충실도 개정 #45 포함) — 사전 로딩·병렬 세션 개정 중(#46)
-- 관련: 에픽 [#43](https://github.com/nohdol97/nohdol-harness/issues/43) (이 스펙이 T1), 개정 [#45](https://github.com/nohdol97/nohdol-harness/issues/45)(화면 충실도 — 이 개정이 T1), 개정 [#46](https://github.com/nohdol97/nohdol-harness/issues/46)(사전 로딩·병렬 세션 — 이 개정이 T1), 선행 [2026-10-15-paseo-paperclip-panel](2026-10-15-paseo-paperclip-panel.md)·[2026-10-15-paseo-paperclip-actions](2026-10-15-paseo-paperclip-actions.md)(폐기, 보안 자세만 재사용), [ADR 064](../adr/064-session-merge-and-continuous-run.md)(이어 달리기), [ADR 066](../adr/066-retire-paperclip-integration.md)(패널 폐기)
+- 날짜: 2026-11-29 / 상태: 구현됨(화면 충실도 개정 #45 포함) — 사전 로딩·병렬 세션 개정 중(#46), 기존 이슈 등록 개정 중(#47)
+- 관련: 에픽 [#43](https://github.com/nohdol97/nohdol-harness/issues/43) (이 스펙이 T1), 개정 [#45](https://github.com/nohdol97/nohdol-harness/issues/45)(화면 충실도 — 이 개정이 T1), 개정 [#46](https://github.com/nohdol97/nohdol-harness/issues/46)(사전 로딩·병렬 세션 — 이 개정이 T1), 개정 [#47](https://github.com/nohdol97/nohdol-harness/issues/47)(기존 이슈 등록 — 이 개정이 T1), 선행 [2026-10-15-paseo-paperclip-panel](2026-10-15-paseo-paperclip-panel.md)·[2026-10-15-paseo-paperclip-actions](2026-10-15-paseo-paperclip-actions.md)(폐기, 보안 자세만 재사용), [ADR 064](../adr/064-session-merge-and-continuous-run.md)(이어 달리기), [ADR 066](../adr/066-retire-paperclip-integration.md)(패널 폐기)
 
 ## 배경
 
@@ -21,10 +21,11 @@ Claude Design 목업(홈·에픽 상세 4상태·승인 대기함·체인 시각
 - G4: 「현재 태스크 뒤 멈춤」 신호가 생기면 그 세션은 다음 태스크를 잡지 않고, `session-handoff.py spawn`은 후속 세션을 띄우지 않는다. 신호를 읽지 못해도 멈춘다.
 - G5: 플러그인은 권위 있는 상태를 따로 두지 않는다. GitHub 이슈와 Paseo가 원본이고, 화면은 그 사본이다.
 - G6: `harness-install`을 돌리면 Paseo가 없을 때 공식 배포 경로로 최신 버전을 설치하고, 플러그인 기능을 켜고, 이 대시보드를 설치·설정·등록 확인까지 한다(사용자 결정 2026-11-29).
+- G7: 사용자가 전체 현황에서 저장소와 기존 이슈 번호를 넣어 그 이슈를 이어달리기에 등록한다. 대시보드는 그 이슈에 `epic` 라벨을 붙이고 첫 세션을 띄운다(에픽 #47 — 사용자 지시 2026-11-29).
 
 ## 비목표
 
-- GitHub 쓰기. 체크박스 수정·코멘트 작성·태스크 건너뛰기·순서 변경은 대시보드가 하지 않는다. 화면에는 「GitHub 이슈 열기」만 둔다. 이유: 이슈 본문을 두 곳에서 고치면 진행 로그와 체크리스트가 어긋나고, 그 어긋남을 고칠 주인이 사라진다.
+- GitHub 쓰기. 체크박스 수정·코멘트 작성·본문 수정·태스크 건너뛰기·순서 변경·라벨 지우기는 대시보드가 하지 않는다. 화면에는 「GitHub 이슈 열기」만 둔다. 이유: 이슈 본문을 두 곳에서 고치면 진행 로그와 체크리스트가 어긋나고, 그 어긋남을 고칠 주인이 사라진다. **예외 1종(#47)**: 「기존 이슈 등록」(R50~R58)의 `gh issue edit <n> --repo <repo> --add-label epic` 하나다(인자 배열, 셸 없음 — R56). 이 쓰기가 안전한 이유: `epic` 라벨은 이슈의 내용이 아니라 work-tracker 에픽 표지이자 대시보드 자신의 선택 키(R6)라 본문·진행 로그·체크리스트와 어긋날 것이 없고, GitHub에서 라벨을 떼면 그대로 되돌아간다(대시보드는 떼지 않는다 — D80).
 - 일괄 승인, 주인이 살아 있는 대기 기록의 화면 삭제, 승인 없이 기록 닫기.
 - 목업의 「게이트 실패」「다른 세션 점유」 분류. 이를 쓰는 기록 형식이 없어 이번 에픽에서는 만들지 않는다(목업과 다른 점, 결정 D12).
 - 앱 밖 알림(`notifications.send`), 체인 시각화 안 B(간트)·안 C(매트릭스), 세션별 최대 컨텍스트 산출.
@@ -96,9 +97,9 @@ Claude Design 목업(홈·에픽 상세 4상태·승인 대기함·체인 시각
 **실행 경계와 데이터 위생**
 
 - R20a (전달 확인): 모든 `send`는 `--no-wait`라 종료 코드 0은 「데몬이 접수함」만 뜻한다. 화면은 0이면 「접수됨」으로만 표시하고, 실제 반영은 이후 조회로 따로 확인한다 — 승인·거절·답변은 그 기록이 사라지면(`resolve`) 「반영됨」, 즉시 중지는 표지에 `honoredAt`이 생기거나 세션이 끝나면 「반영됨」, 일반 메시지와 재확인 요청은 반영 확인 수단이 없어 「접수됨 — 반영은 Paseo 탭에서 확인」으로 둔다.
-- R20: 서버가 실행하는 프로세스는 아래 고정 argv뿐이며 `execCommand`에 `shell: false`를 명시한다. `gh issue list|view`, `gh pr list`, `gh repo view --json owner`(읽기 전용, `-R <검증된 저장소>` 또는 검증된 저장소 인자), `paseo ls|inspect|provider ls|run|send|stop|agent detach`, `python3 <harnessRoot>/.agents/hooks/session-handoff.py context --agent <id> --json`. 모든 id·번호·저장소는 정규식으로 검증한다. 자식 환경에서 `PASEO_AGENT_ID`를 지워 사람 발신으로 보낸다. 명령 시간 제한은 15초(`run`은 30초), 출력 상한은 2 MiB다. 이 실행기는 T5가 만들고(읽기 argv), T7이 제어 argv를 더한다. `process.platform`이 `win32`이면 실행기는 아무것도 실행하지 않고 「미지원 OS」를 돌려준다.
+- R20: 서버가 실행하는 프로세스는 아래 고정 argv뿐이며 `execCommand`에 `shell: false`를 명시한다. `gh issue list|view`, `gh pr list`, `gh repo view --json owner`(읽기 전용, `-R <검증된 저장소>` 또는 검증된 저장소 인자), `gh issue edit <n> --repo <검증된 저장소> --add-label epic`(유일한 GitHub 쓰기 — R56), `paseo ls|inspect|provider ls|run|send|stop|agent detach`, `python3 <harnessRoot>/.agents/hooks/session-handoff.py context --agent <id> --json`. 모든 id·번호·저장소는 정규식으로 검증한다. 자식 환경에서 `PASEO_AGENT_ID`를 지워 사람 발신으로 보낸다. 명령 시간 제한은 15초(`run`은 30초), 출력 상한은 2 MiB다. 이 실행기는 T5가 만들고(읽기 argv), T7이 제어 argv를 더한다. `process.platform`이 `win32`이면 실행기는 아무것도 실행하지 않고 「미지원 OS」를 돌려준다.
 - R21: RPC는 `z.strictObject` 계약으로 양쪽에서 검증한다. 클라이언트로 보내는 값은 화면에 필요한 필드만 골라 담고 환경 변수·설정 원문·원시 타임라인·transcript 본문은 담지 않는다. 변경 동작은 자동 재시도하지 않는다. 같은 대상에 진행 중인 변경이 있으면 서버가 거절하고 클라이언트는 버튼을 닫는다 — 체인 제어뿐 아니라 승인 대기함의 승인·거절·답변·재확인 요청·기록 닫기도 그 기록 주인 에이전트에 변경이 진행 중인 동안 닫는다(두 번 눌러 두 번 보내지 않는다). 재개 보내기 버튼도 같은 에이전트(`lastAgentId`)에 변경이 진행 중이면 닫힌다(`client/resume.tsx` `useBusy` — 이 컴포넌트 연결은 시험이 없고, 서버 쪽 거절(`busy`)이 시험으로 붙잡힌다). 서버는 보낸 승인·거절·답변의 (기록 id, 지문)을 메모리 장부에 두고, 기록이 그대로인 동안 같은 전송을 거절한다. 결과가 불명확하면 다시 읽기를 안내하고 입력을 보존한다.
-- R22: 이슈 본문·코멘트·PR 제목·에이전트 이름·대기 기록은 외부 텍스트다. 실행하지 않는 일반 텍스트로만 그리고, `<private>…</private>` 구간은 「비공개 N줄 숨김」으로 바꿔 클라이언트로 보내지 않는다. 닫는 태그가 없으면 여는 태그부터 끝까지 숨긴다. 외부 텍스트가 다른 에이전트에게 가는 경로는 R14의 재개 프롬프트뿐이며, 신뢰 작성자의 것만, 봉투를 씌워, 사용자가 미리 본 뒤에만 간다. 예외 하나: 승인·답변의 고정 전송 문구는 대기 기록의 `confirmWord`·선택지 `label`을 그 기록의 주인 에이전트에게만 되돌려 보낸다(사용자가 그 1건을 누른 뒤, 가림·길이 상한을 거친 값). 이 값은 그 에이전트가 쓴 기록의 글이고, `pending/<agentId>/`에 쓸 수 있는 다른 로컬 프로세스도 넣을 수 있으므로 에이전트는 `check`로 지문을 대조한 뒤에만 받아들인다(R11). 서버는 대기 기록 파일을 심볼릭 링크를 따라가지 않고 막히지 않게 열며(`O_NOFOLLOW|O_NONBLOCK`) 16 KiB 이하 일반 파일만 읽는다 — 심볼릭 링크·FIFO·16 KiB 초과 파일은 「형식 밖 기록」 1건으로 센다.
+- R22: 이슈 본문·코멘트·PR 제목·에이전트 이름·대기 기록은 외부 텍스트다. 실행하지 않는 일반 텍스트로만 그리고, `<private>…</private>` 구간은 「비공개 N줄 숨김」으로 바꿔 클라이언트로 보내지 않는다. 닫는 태그가 없으면 여는 태그부터 끝까지 숨긴다. 외부 텍스트가 다른 에이전트에게 가는 경로는 R14 재개·R47 병렬·R52 등록 프롬프트뿐이며, 신뢰 작성자의 것만, 봉투를 씌워, 사용자가 미리 본 뒤에만 간다. 예외 하나: 승인·답변의 고정 전송 문구는 대기 기록의 `confirmWord`·선택지 `label`을 그 기록의 주인 에이전트에게만 되돌려 보낸다(사용자가 그 1건을 누른 뒤, 가림·길이 상한을 거친 값). 이 값은 그 에이전트가 쓴 기록의 글이고, `pending/<agentId>/`에 쓸 수 있는 다른 로컬 프로세스도 넣을 수 있으므로 에이전트는 `check`로 지문을 대조한 뒤에만 받아들인다(R11). 서버는 대기 기록 파일을 심볼릭 링크를 따라가지 않고 막히지 않게 열며(`O_NOFOLLOW|O_NONBLOCK`) 16 KiB 이하 일반 파일만 읽는다 — 심볼릭 링크·FIFO·16 KiB 초과 파일은 「형식 밖 기록」 1건으로 센다.
 
 **목업 반영과 운영**
 
@@ -157,6 +158,25 @@ Claude Design 목업(홈·에픽 상세 4상태·승인 대기함·체인 시각
 - R48 (화면 단추): 전체 현황 카드는 후보가 1개 이상이면 `GitFork` 아이콘과 후보 수를, 에픽 상세는 후보 태스크 행마다 「병렬」 단추(`GitFork`)를, 후보가 아닌 미완료 태스크에는 이유 아이콘과 짧은 문구(「병렬 가능 판정」 표)를 둔다. 후보가 없으면 단추가 없다. 단추는 미리 보기 판을 열고, 판의 「열기」가 실행을 1회 부르며, 성공하면 「탭 열기」로 새 세션을 연다. 글자는 R29 예산을 따른다.
 - R49 (예산 실측): 실환경에서 대시보드를 켜 둔 10분 동안의 GraphQL 사용량을 재고, R43 목표(시간당 1,000점, 10분이면 167점) 안인지 기록한다.
 
+**기존 이슈 등록 (#47)**
+
+- R50 (입구): 전체 현황 맨 위 줄에 「이슈 등록」 단추(`ListPlus`)를 두고, 누르면 같은 화면 안에 등록 판을 펼친다(모달 없음 — D81). 저장소는 전체 현황 응답의 `repos`(설정 `repositories`와 같은 목록·순서)에서 고른다. 1개면 고정해 보이고, 여럿이면 저장소를 고를 때까지 미리 보기가 닫힌다(미리 고른 값 없음 — D82). 저장소 목록을 읽지 못했거나 비었으면 단추가 닫히고 접근성 이름에 「설정 필요」가 붙는다. 이슈 번호는 앞뒤 공백을 뺀 글이 `^[1-9][0-9]*$`이고 `Number.MAX_SAFE_INTEGER` 이하일 때만 받는다. 서버 계약도 양의 안전 정수만 받는다. 미리 보기를 받은 뒤 저장소나 번호를 바꾸면 그 미리 보기로는 보낼 수 없다 — 판의 저장소·번호가 미리 보기의 `repo`·`issue`와 다르면 「등록」이 닫히고, 「미리 보기」를 다시 눌러야 열린다(D87).
+- R51 (미리 보기 판정): `relay.register-preview`는 「기존 이슈 등록」 절의 판정 표를 위에서부터 적용해 처음 걸리는 이유 하나를 `blocked`로 내고, 아무것도 안 걸리면 열린다(`open: true`). 화면은 이유를 아이콘과 짧은 문구 하나로 보인다. `## 태스크` 체크리스트가 없거나 비었으면 막지 않고 경고 `no-tasks`만 낸다. 이슈에 이미 `epic` 라벨이 있으면 막지 않고 `labeled: true`를 낸다 — 실행이 라벨 단계를 건너뛴다.
+- R52 (미리 보기 내용): 미리 보기는 요청한 `repo`·`issue`를 그대로 돌려준다. 제목·「다음」·프롬프트·지문은 신뢰 목록과 이슈를 둘 다 읽었고 작성자가 그 목록에 들 때만 채운다 — 처음 걸린 판정 행과 상관없다(닫힌 이슈라도 신뢰 작성자면 제목을 보이고, 신뢰 밖 작성자면 닫혔어도 비운다). 그 밖에는 `title: null`·빈 `prompt`·`fingerprint: null`이다(D86). 프롬프트는 R14 기본 프롬프트와 같은 함수로 만든다 — `이어서 하자 — #<n> <제목>. 첫 행동: <최신 신뢰 진행 로그의 「다음」, 없으면 빈 글>` 뒤에 R14의 외부 텍스트 봉투 한 줄(D89). 사용자가 고칠 수 있다. 제공자 기본값은 없다 — 선택지는 `paseo provider ls` 목록 순서이고, 사용자가 고를 때까지 「등록」이 닫힌다. 모델은 자유 입력(비면 제공자 기본 모델)이고 `--mode`·`--thinking`은 넘기지 않는다(D88). 지문은 (`<repo>#<n>`, R22 가림 뒤 제목, 「다음」, 태스크 절 유무)의 SHA-256 앞 16자(소문자 16진)다(D87).
+- R53 (실행 직전 재판정): `relay.register`는 미리 보기 값을 믿지 않는다. 보내기 직전에 이슈를 캐시 없이 다시 읽고 `paseo ls`·`paseo provider ls`도 다시 읽어 판정 표를 다시 적용한다. 막히면 그 이유로 거절하고(읽기 실패인 2·7행은 `failed` — 다시 읽기 안내), 다시 만든 지문이 `expectedFingerprint`와 다르면 `issue-changed`, 제공자가 목록에 없으면 `provider-invalid`, 프롬프트가 비었거나 공백뿐이거나 `-`로 시작하거나 8 KiB를 넘으면 `invalid-input`으로 거절한다. 이 검사는 모두 라벨 단계보다 먼저다 — 거절과 이 단계의 `failed`는 GitHub·Paseo에 아무것도 쓰지 않는다(D90).
+- R54 (실행 순서와 실패): 라벨 → 세션 순서다(D90).
+  - ① `labeled`가 거짓이면 `gh issue edit <n> --repo <repo> --add-label epic`을 실행한다. 실패(0이 아닌 종료·시간 초과)하면 세션을 띄우지 않고 `failed`(단계 `label` 실패, 안내 `epic 라벨 추가 실패 — 세션을 띄우지 않음, 다시 미리 보기`)로 끝난다. 시간 초과면 라벨이 붙었을 수 있다 — 다음 미리 보기가 `labeled: true`로 보여 준다. 이미 라벨이 있으면 이 단계를 건너뛰고 결과 `notice`에 `epic 라벨 이미 있음 — 건너뜀`을 적는다.
+  - ② R14와 같은 실행 경로로 첫 세션을 띄운다 — `paseo run --no-wait --json --provider <p>[/<model>] --cwd <harnessRoot> --label relay-epic=<값> <프롬프트>`(`handoff-from`·`relay-task` 없음) 뒤 `paseo agent detach <새 id>`. `detach` 실패는 결과 단계에만 적는다(R14와 같음).
+  - `run`이 실패하면 라벨을 되돌리지 않는다. 결과는 `failed`(단계 `label` 성공·`run` 실패)이고 경고 `epic 라벨은 붙음 — 카드가 「세션 없음」으로 보이고 에픽 상세 「시작/재개…」로 이어감`을 단다. 그 카드의 「시작/재개…」는 세션 없는 에픽의 기존 R14 경로다. `run`이 시간 초과로 끝났으면 데몬이 세션을 받았을 수 있으므로 R55 뿌리 보유가 생기고, 그 2분 동안은 「시작/재개…」도 `has-session`으로 거절된다 — 그 사이 `ls`에 세션이 보이면 카드가 그 세션을 보인다.
+- R55 (잠금과 보유): R21 대상 잠금 키는 `register:<repo>#<n>`이고, 같은 실행이 세션 없는 재개의 키 `epic:<repo>#<n>`(R14가 `lastAgentId`가 없을 때 쓰는 키)도 함께 잡는다. 그래서 등록이 진행 중이면 같은 이슈의 등록과 세션 없는 「시작/재개…」가 `busy`로 거절되고, 그 반대도 같다. 미리 보기는 둘 중 하나라도 잡혀 있으면 `busy`다.
+  - 뿌리 보유: 첫 세션(뿌리 — `handoff-from` 없음)을 띄우는 두 경로, 곧 등록의 `run`과 세션 없는 재개(`lastAgentId: null`)의 `run`이 0으로 끝나거나(출력에서 새 id를 읽지 못해도) 시간 초과로 끝나면, 서버는 그 이슈(`<repo>#<n>`)를 2분(`LAUNCH_HOLD_MS`) 동안 메모리에 둔다. 세션 없는 재개가 이 기록을 남기는 것은 이 개정이 R14 경로에 더하는 동작이다(D91). 0이 아닌 종료 코드로 끝난 `run`은 남기지 않는다(데몬이 받지 않았다). 마지막 세션이 있는 재개는 뿌리가 아니므로 남기지 않는다.
+  - 판정 표 8행은 `ls`에 새 세션이 아직 없어도, 그 이슈가 뿌리 보유 중이거나 R47의 띄운 기록(`launchedTasks(exec, <repo>#<n>, now)`)에 그 이슈의 레인이 하나라도 있으면 걸린다 — 등록 미리 보기·실행은 `has-session`이다. 세션 없는 재개는 뿌리 보유 중이면 `has-session`으로 거절한다(U34).
+- R56 (GitHub 쓰기 경계): 플러그인의 GitHub 쓰기는 R54 ①의 argv 하나뿐이다. 라벨 이름 `epic`은 실행기 상수이고 RPC 입력에 없다. 인자 배열·`shell: false`·자식 환경의 `PASEO_AGENT_ID` 제거·15초 제한은 R20 그대로다. 라벨 지우기(`--remove-label`)·코멘트·본문·체크박스·상태를 쓰는 argv는 실행기에 없다(D80). 라벨 단계가 성공하면(그 시각 `labeledAt`) 서버는 그 저장소의 `gh issue list` 재사용 값(R43)을 버리고, `labeledAt` 전에 시작해 아직 진행 중인 그 저장소의 `gh issue list` 읽기(R43의 진행 중 읽기 공유)에는 뒤 요청을 붙이지 않고 새로 읽는다 — 라벨 전에 시작한 읽기는 라벨을 모를 수 있다(D92). 라벨 단계가 시간 초과로 끝났으면 버리지 않는다 — 라벨이 실제로 붙었어도 카드는 재사용 시간(R43)이 지난 뒤 보인다.
+- R57 (반영): 결과가 `accepted`이거나, `failed`라도 `label`이나 `run` 단계가 성공했으면 클라이언트는 #46 T2의 다시 읽기 함수 `rereadNow`(R41·C89, `client/logic/queries.ts`)를 그 이슈(`{ repo, issue }`)로 부른다 — 전체 현황과 그 에픽 상세를 `wait: true`(R42)로 기다리고 나머지 relay 쿼리를 무효화하며, 그동안 「등록」은 진행 중으로 남는다(다른 제어와 같은 다시 읽기 — R41).
+  - 새 카드가 최신인 근거는 #46 T2가 개정하는 R42다: `wait: true` 요청이 그보다 먼저 시작한 새로 만들기가 진행 중일 때 오면, 그것을 함께 기다리지 않고 그것이 끝난 뒤 시작하는 한 번의 새로 만들기를 기다린다. 다시 읽기 요청은 등록 결과를 받은 뒤(곧 `labeledAt` 뒤) 오므로 그 새로 만들기는 라벨 뒤에 시작하고, R56에 따라 목록을 새로 읽는다. 그래서 새 카드(세션이 있으면 그 상태, 없으면 「세션 없음」)가 다음 주기를 기다리지 않고 보인다. **이 요구는 개정된 R42에 기댄다** — 그 개정이 머지되기 전에는 T0·T2를 시작하지 않는다.
+  - 다시 읽기가 실패하면 캐시의 이전 값을 둔다(`rereadNow` 그대로). 결과에 새 id가 있으면 「탭 열기」(R18)를 둔다.
+- R58 (화면 글자·아이콘): 판의 고정 문구는 R29(B1~B7)를, 아이콘·색은 R30을 따른다. 판정 이유·경고·라벨 상태·단추는 「기존 이슈 등록」 절 「아이콘과 짧은 문구」 표의 값이다. 결과의 단계 줄과 R54의 안내·경고 글은 조건 줄(`Lines`·`Warn` — B2 예외)이다.
+
 ## 인터페이스 / 설계 개요
 
 ### 구성 요소와 경계
@@ -166,7 +186,7 @@ Claude Design 목업(홈·에픽 상세 4상태·승인 대기함·체인 시각
 ```mermaid
 flowchart LR
     UI["클라이언트 화면<br/>홈·상세·승인 대기함"] -->|"RPC 조회·제어"| SRV["플러그인 서버<br/>고정 argv만 실행"]
-    SRV -->|"gh 읽기 전용"| GH["GitHub 이슈·코멘트·PR"]
+    SRV -->|"gh 읽기, epic 라벨 추가 1종"| GH["GitHub 이슈·코멘트·PR"]
     SRV -->|"ls·inspect·run·send·stop"| PC["Paseo CLI와 데몬"]
     SRV -->|"context --agent"| SH["session-handoff.py"]
     SH -->|"레코드·transcript 읽기"| TR["Paseo 레코드와 Claude transcript"]
@@ -418,8 +438,11 @@ Paseo `Icon`은 Lucide 이름을 받는다. 설치된 Paseo 0.18.1 앱 번들을
 | 사이드바·명령 센터 | — | `Route` (기존) | — | 이어달리기 관제 |
 | 병렬 세션 (#46) | 후보 수 / 「병렬」 단추 / 살아 있는 레인 수 | `GitFork` | run | 숫자 / 병렬 / 숫자 |
 | 병렬 판정 이유 (#46) | 해석 불가 / 선행 대기 / T0 먼저 / 진행 중·본 체인 / 선언됨 / PR 열림 | `CircleHelp` / `Hourglass` / `FlaskConical` / `Lock` / `Flag` / `GitPullRequest` | idle | 「병렬 가능 판정」 표의 짧은 문구 |
+| 기존 이슈 등록 (#47) | 단추 / 판정 이유 / 경고 / 라벨 | `ListPlus`·`Search`·`Play` / `CircleHelp`·`SearchX`·`GitPullRequest`·`CircleSlash`·`UserX`·`Layers`·`Lock` / `TriangleAlert` / `Tag` | 「기존 이슈 등록」 절 「아이콘과 짧은 문구」 표 | 같은 표 |
 
 #46이 더한 이름 5개(`GitFork`·`Hourglass`·`Lock`·`Flag`·`FlaskConical`)도 같은 번들에서 `Object.defineProperty(f,"<이름>",…)` 내보내기로 있음을 확인했다(2026-11-29, D77).
+
+#47이 더한 이름 6개(`ListPlus`·`Search`·`SearchX`·`CircleSlash`·`UserX`·`Tag`)도 같은 번들에서 같은 방식으로 확인했다(2026-11-29, D93).
 
 #### 상태 색 토큰
 
@@ -625,6 +648,7 @@ stateDiagram-v2
 | E16 태스크 행의 「병렬」 단추·판정 이유 | 기록된 변경(#46 추가) | R45·R48 |
 | E17 병렬 미리 보기 판 | 기록된 변경(#46 추가) | R47 |
 | E18 에픽 상세의 병렬 레인 | 기록된 변경(#46 추가) | R44 |
+| E19 전체 현황 맨 위 「이슈 등록」 단추와 등록 판 | 기록된 변경(#47 추가) | R50·R58 |
 
 
 ### 사전 로딩·병렬 세션 (#46)
@@ -729,6 +753,119 @@ sequenceDiagram
         S-->>C: 접수됨 (새 id) → 「탭 열기」
     end
 ```
+
+### 기존 이슈 등록 (#47)
+
+사용자 지시(2026-11-29, 에픽 #47): 전체 현황에서 새 이슈를 이어달리기에 등록할 수 있게 한다. 사용자가 고른 방식은 이미 있는 이슈 번호로 등록하는 것이다 — 대시보드가 그 이슈에 `epic` 라벨을 붙이고 「이어서 하자 — #N」 프롬프트로 첫 세션을 띄운다. 지금 전체 현황은 `epic` 라벨이 붙은 이슈만 보여 주므로(R6), 라벨이 없는 이슈는 대시보드에 나타날 길이 없다.
+
+비유하면 전체 현황은 이름표(`epic` 라벨)를 단 사람만 부르는 출석부다. 등록은 이름표를 달아 주고 첫 주자를 출발시키는 일이다. 이름표는 그 사람의 공책(이슈 본문·진행 로그·체크리스트)을 건드리지 않고, 떼면 원래대로 돌아간다. 비유가 어긋나는 곳이 하나 있다 — 이 이름표는 work-tracker에서 「여러 세션에 걸친 추적 작업」이라는 뜻도 가지므로, 등록은 그 이슈를 이어 달리는 작업으로 선언하는 일이기도 하다.
+
+#### 실측 (2026-11-29, gh 2.86.0, `main` 52195cf)
+
+| 확인 | 결과 | 설계에 준 영향 |
+|---|---|---|
+| `gh issue view 999999 -R nohdol97/nohdol-harness --json number,state` | 종료 코드 1, stderr `GraphQL: Could not resolve to an issue or pull request with the number of 999999. (repository.issue)` | `gh`는 모든 오류에 1을 쓰므로 「이슈 없음」은 stderr로만 가린다. 지금 실행기는 stderr를 버린다 → 실패 결과에 `stderr`(D84) |
+| `gh issue view 42 …`(PR 번호) | 종료 코드 0, `state` `MERGED`, `url` `…/pull/42` | 이슈 읽기가 PR도 돌려준다. 번호만 믿고 `gh issue edit`을 부르면 PR에 라벨이 붙는다 → 판정 4행(D83) |
+| `gh issue view 47 … --json labels`, `gh label list --search epic` | `labels[].name`에 `epic`, 이 저장소에 `epic` 라벨 있음 | 라벨 유무는 `labels` 필드로 읽는다. 라벨이 없는 저장소의 `--add-label`은 재지 않았다(U31) |
+| `server/executor.ts`의 이슈 읽기 필드(`ISSUE_FIELDS`) | `labels` 없음 | 등록 전용 읽기 명령을 더한다 — 기존 읽기 argv는 그대로 |
+| #46 T2 작업본(`relay46-t2`, 미푸시)의 `server/service.ts`·`snapshot.ts` | `wait: true`는 스냅숏만 새로 만들고 GitHub 재사용(R43)과 진행 중 읽기 공유는 그대로다. 첫 판에서는 진행 중인 새로 만들기에 온 `wait`가 그것을 함께 기다렸다(리뷰 실측 — 라벨 뒤 `wait`가 라벨 전에 시작한 새로 만들기를 받음). #46 T2 재작업이 R42를 「그것이 끝난 뒤 시작하는 새로 만들기를 기다림」으로 고친다 | 라벨 뒤 그 저장소의 목록 재사용·진행 중 공유를 끊고(D92), 스냅숏은 개정된 R42에 기댄다(R57) |
+| 설치된 Paseo 0.18.1 앱 번들 | `ListPlus`·`Search`·`SearchX`·`CircleSlash`·`UserX`·`Tag`가 `Object.defineProperty(f,"<이름>",…)` 내보내기로 있음, 없는 이름 대조군 0건 | 새 아이콘(D93). 화면에 그려지는지는 U14 그대로 |
+
+#### 등록의 흐름 (R50~R57)
+
+등록은 행위자 5(사용자·대시보드·서버·GitHub·Paseo)에 메시지 3개 이상이고, 실행 직전 재판정과 라벨·세션 실패 분기가 있다.
+
+```mermaid
+sequenceDiagram
+    actor U as 사용자
+    participant C as 대시보드(전체 현황)
+    participant S as 플러그인 서버
+    participant G as GitHub
+    participant P as Paseo 데몬
+    U->>C: 「이슈 등록」 → 저장소·이슈 번호
+    C->>S: relay.register-preview (repo, issue)
+    S->>G: 이슈 읽기 (캐시 없이, 라벨·작성자·상태·태스크 절)
+    S->>P: ls (relay-epic 세션) · provider ls
+    S-->>C: 판정 (이유 하나) · 제목 · 프롬프트 · 지문
+    U->>C: 「등록」 (프롬프트 수정 가능, 제공자 선택)
+    C->>S: relay.register (expectedFingerprint)
+    S->>G: 이슈 다시 읽기 (캐시 없이)
+    S->>P: ls · provider ls 다시 읽기
+    alt 읽기 실패
+        S-->>C: failed (다시 읽기)
+    else 판정 막힘 · 지문 다름 · 제공자 없음
+        S-->>C: 거절 (이유)
+    else 라벨 없음이고 라벨 추가 실패
+        S->>G: gh issue edit --add-label epic (실패)
+        S-->>C: failed — 세션 안 띄움
+    else 라벨 있음(건너뜀) 또는 라벨 추가 성공
+        opt 라벨 없음
+            S->>G: gh issue edit --add-label epic
+        end
+        S->>P: paseo run --no-wait (relay-epic 라벨, handoff-from 없음)
+        Note over S: 0 또는 시간 초과면 2분 뿌리 보유 (R55)
+        alt run 실패
+            S-->>C: failed — 라벨 남음
+        else run 성공
+            S->>P: paseo agent detach (새 id)
+            S-->>C: 접수됨 (새 id) → 「탭 열기」
+        end
+        C->>S: 다시 읽기 rereadNow (overview·epic, wait: true)
+        S-->>C: 라벨 뒤 시작한 새로 만들기의 새 카드 (세션 또는 「세션 없음」)
+    end
+```
+
+#### 미리 보기 판정 (R51)
+
+위에서부터 적용해 처음 걸리는 줄이 이유다(`server/issue-register.ts` `registerVerdict`). 아무것도 안 걸리면 열린다. 실행(R53)도 같은 표를 다시 적용한다 — 단 실행에서는 잠금(9행)이 첫 검사이고(R21 — 첫 `await` 전), 읽기 실패인 2·7행은 거절이 아니라 `failed`다.
+
+| 순서 | 조건 | `blocked` | 실행의 결과 |
+|---|---|---|---|
+| 1 | 설정 미비(R3) 또는 저장소가 `repositories` 밖 | `settings` | 거절 `settings` |
+| 2 | 저장소 소유자(`trustedLogins`가 빌 때 — R3)나 이슈를 읽지 못함(3행 제외) | `github-unknown` | `failed` |
+| 3 | 이슈 없음: `gh issue view`가 종료 코드 1이고 stderr에 `Could not resolve to an issue or pull request`가 있음 | `not-found` | 거절 `not-found` |
+| 4 | PR 번호: 읽은 `url`이 `/pull/<n>`으로 끝남 | `not-issue` | 거절 `not-issue` |
+| 5 | 닫힘: `state`가 `OPEN`이 아님 | `closed` | 거절 `closed` |
+| 6 | 작성자 `author.login`이 그 저장소 `trustedLogins`(비면 소유자 1명) 밖 — R6 신뢰 필터와 같음 | `untrusted` | 거절 `untrusted` |
+| 7 | `paseo ls -a -g --json`을 읽지 못함 | `paseo-unknown` | `failed` |
+| 8 | 그 이슈의 `relay-epic` 라벨(R13 값) 세션이 하나라도 있음 — 살아 있든 끝났든, 병렬 레인 포함 — 또는 R55 뿌리 보유 중이거나 R47 띄운 기록(`launchedTasks`)에 그 이슈의 레인이 있음 | `has-session` | 거절 `has-session` |
+| 9 | `register:<repo>#<n>` 또는 `epic:<repo>#<n>` 잠금이 잡혀 있음(R55) | `busy` | 거절 `busy` |
+
+막지 않는 표시는 둘이다. 이슈를 읽었으면 `## 태스크` 체크리스트가 없거나 비었을 때(`parseChecklist(body).total === 0`) `warnings`에 `no-tasks`를 넣고, 이슈 `labels`에 `epic`이 있으면 `labeled: true`, 없으면 `false`다. 이슈를 읽지 못했으면 `labeled: null`·`warnings: []`다. `blocked: "has-session"`인데 `labeled: false`면(라벨이 지워진 채 세션이 남은 이슈 — U32) 판은 경고 줄 `epic 라벨이 없어 카드가 없음 — GitHub에서 라벨을 다시 붙이면 카드가 돌아옴`을 더한다.
+
+#### 실행 결과 (R53~R55)
+
+| 경우 | GitHub | Paseo | 결과 | 화면 |
+|---|---|---|---|---|
+| 잠금·입력 형식·재판정 막힘(1·3·4·5·6·8행)·지문 다름·제공자 없음 | 쓰지 않음 | 띄우지 않음 | `rejected`(이유) | 이유 표시, 「미리 보기」 다시 |
+| 재판정 읽기 실패(2·7행)·`provider ls` 실패 | 쓰지 않음 | 띄우지 않음 | `failed` | 다시 읽기 안내 |
+| 라벨 단계 실패 | 실패(시간 초과면 붙었을 수 있음) | 띄우지 않음 | `failed`, 단계 `label` 실패 | 다시 미리 보기 안내 |
+| 세션 단계 실패 | 라벨 남음 | 없음(시간 초과면 받았을 수 있음 — 2분 뿌리 보유) | `failed`, 단계 `label` 성공·`run` 실패, R54 경고 | 전체 현황 다시 읽기(R57) → 「세션 없음」 카드 → 기존 「시작/재개…」(보유 중에는 `has-session`) |
+| 성공 | 라벨 붙음(또는 이미 있어 건너뜀) | 새 세션, 2분 보유 | `accepted`, 새 id | 전체 현황 다시 읽기, 「탭 열기」 |
+
+`run`은 0으로 끝났는데 출력에서 새 id를 읽지 못하면 결과는 R14처럼 `failed`(단계 `run` 성공)이지만, 뿌리 보유(R55)는 생기고 다시 읽기(R57 — `run` 단계 성공)도 한다. 실행 거절의 글은 `client/logic/view.ts` `REJECTED`가 정한다(「#47 기존 이슈 등록 접점」).
+
+#### 아이콘과 짧은 문구 (R58)
+
+`client/logic/icons.ts` `REGISTER_ICON`의 원본이다(C105가 이 표를 읽어 대조한다). 「탭 열기」·「닫기」는 기존 `ACTION_ICON`(`MessageSquare`·`X`)을 쓴다.
+
+| 키 | 쓰는 곳 | Lucide 이름 | tone | 짧은 문구 |
+|---|---|---|---|---|
+| `open` | 전체 현황 머리 단추 | `ListPlus` | idle | 이슈 등록 |
+| `preview` | 판의 미리 보기 단추 | `Search` | idle | 미리 보기 |
+| `run` | 판의 실행 단추 | `Play` | run | 등록 |
+| `settings` | 판정 1행 | `CircleHelp` | idle | 설정 필요 |
+| `github-unknown` | 판정 2행 | `CircleHelp` | idle | 확인 안 됨 |
+| `not-found` | 판정 3행 | `SearchX` | idle | 이슈 없음 |
+| `not-issue` | 판정 4행 | `GitPullRequest` | idle | PR 번호 |
+| `closed` | 판정 5행 | `CircleSlash` | idle | 닫힌 이슈 |
+| `untrusted` | 판정 6행 | `UserX` | warn | 신뢰 밖 작성자 |
+| `paseo-unknown` | 판정 7행 | `CircleHelp` | idle | 확인 안 됨 |
+| `has-session` | 판정 8행 | `Layers` | idle | 세션 있음 |
+| `busy` | 판정 9행 | `Lock` | idle | 진행 중 |
+| `no-tasks` | 경고(막지 않음) | `TriangleAlert` | warn | 태스크 절 없음 |
+| `labeled` | 라벨 있음 — 실행이 건너뜀 | `Tag` | idle | 라벨 있음 |
+| `unlabeled` | 라벨 없음 — 실행이 붙임 | `Tag` | run | 라벨 추가 |
 
 ### 시험 접점 (T0)
 
@@ -964,6 +1101,29 @@ T0(#46)은 아래 이름만 부른다. 접점이 없는 동안은 같은 서명�
 
 시험 파일: `tests/preload.test.ts`(C70·C71), `tests/snapshot.test.ts`(C73~C76), `tests/parallel.test.ts`(C77~C80), `tests/control.test.ts`(C81~C83·C87), `tests/client-render.test.ts`(C72·C84·C85·C88), `tests/preload.test.ts`·`tests/index.test.ts`(C89). 시험 이름은 C 번호로 시작한다.
 
+#### #47 기존 이슈 등록 접점
+
+T0(#47)은 아래 이름만 부른다. 접점이 없는 동안은 같은 서명의 스텁이 `NotImplementedError("C<n>")`를 던지고 시험은 `expectedFailure`로 둔다(D61 형식). #47 T0도 그 도우미를 쓰므로, 도우미 삭제는 #46·#47 중 마지막 실패 예정 표시를 떼는 태스크가 한다(D61의 삭제 시점을 두 에픽으로 넓힌다).
+
+| 파일 | 접점 |
+|---|---|
+| `shared/control-contracts.ts` | `registerBlocked = ["settings", "github-unknown", "not-found", "not-issue", "closed", "untrusted", "paseo-unknown", "has-session", "busy"] as const`(판정 표 순서). `registerPreviewOutput = z.strictObject({ repo, issue, open: boolean, blocked: z.enum(registerBlocked).nullable(), title: text.nullable(), labeled: boolean.nullable(), warnings: z.array(z.enum(["no-tasks"])), next: text.nullable(), prompt: text, fingerprint: fingerprint.nullable(), providers: { provider, hasModes }[] })`(`repo`·`issue`는 요청 그대로 — R52). `registerInput = z.strictObject({ repo, issue, expectedFingerprint: fingerprint, prompt: z.string().min(1).max(8192), provider: flagValue, model: model.nullable() })`. `registerPreviewRpc`(`relay.register-preview`, 입력 `z.strictObject({ repo, issue })`, 출력 `registerPreviewOutput`), `registerRpc`(`relay.register`, 입력 `registerInput`, 출력 `controlResult`). `rejectReasons`에 `not-found`·`not-issue`·`closed`·`untrusted`·`has-session`·`issue-changed`를, `stepOutcome.step`에 `"label"`을 더한다. `controlRpcs`는 15개. 형식 `RegisterPreviewOutput`·`RegisterInput`·`RegisterBlocked` |
+| `server/executor.ts` | `EPIC_LABEL = "epic"`(`gh-issue-list`의 `--label epic`도 이 상수를 쓴다). 제어 명령 `{ kind: "gh-add-epic-label"; repo: string; issue: number }` → `{ command: "gh", args: ["issue", "edit", <n>, "--repo", <repo>, "--add-label", EPIC_LABEL] }`(시간 제한 `TIMEOUT_MS`). 읽기 명령 `{ kind: "gh-issue-labels"; repo: string; issue: number }` → `["issue", "view", <n>, "-R", <repo>, "--json", "<ISSUE_FIELDS>,labels"]`. `READ_KINDS`·`CONTROL_KINDS`를 `as const` 목록으로 내보낸다(지금 모듈 안의 `CONTROL_KINDS` `Set`은 이 목록에서 만든다 — 형식 검사가 `ReadCommand["kind"]`·`ControlCommand["kind"]`와 같음을 붙잡는다, C90). `ExecOutcome` 실패에 선택 필드 `stderr?: string`(자식 stderr 앞 4 KiB — 실행기가 채우고, 클라이언트로 보내지 않는다) |
+| `server/sources.ts` | `ghIssueLabels = ghIssue.extend({ labels: z.array(z.object({ name: z.string() })) })`, 형식 `GhIssueLabels` |
+| `server/model.ts` | `resumePrompt(repo: string, issue: number, title: string, next: string \| null): string` — R14 기본 프롬프트 두 줄. `resumePreview`와 `registerPreview`가 함께 쓴다(지금 `resumePreview` 안에 있는 글을 옮긴다) |
+| `server/issue-register.ts` (새, 순수) | `NOT_FOUND_STDERR = /Could not resolve to an issue or pull request/`; `registerVerdict(input: { ready: boolean; logins: Read<string[]>; issue: Read<GhIssueLabels> \| "not-found"; ls: Read<LsAgent[]>; label: string; held: boolean; busy: boolean }): RegisterBlocked \| null`(판정 표 1~9행, `label`은 `epicLabel(<repo>#<n>)`, `held`는 제어가 계산한 「뿌리 보유 ∨ 띄운 레인 있음」 — R55); `registerFingerprint(input: { repo: string; issue: number; title: string; next: string \| null; hasTasks: boolean }): string`(SHA-256 앞 16자, `node:crypto`) |
+| `server/control.ts` | `registerPreview(input) → RegisterPreviewOutput`, `register(input) → ControlResult`. 잠금은 `register:<repo>#<n>`·`epic:<repo>#<n>`을 첫 `await` 전에 함께 잡는다(지금 `change()`는 키 하나라 두 키 도우미가 필요하다). `launch`를 「제공자 검사」와 「`run`·`detach`」로 나눠 제공자 검사가 라벨 단계 앞에 오고, `run`의 시간 초과(`ExecOutcome.error === "timeout"`)를 결과와 따로 알린다. 뿌리 보유: `recordRoot(exec, epic, at)`·`rootHeld(exec, epic, now): boolean`(R47 `launches`와 같은 실행기 단위 메모리, `LAUNCH_HOLD_MS`) — 등록과 `lastAgentId: null`인 `resume`이 `run` 0·시간 초과 뒤 `recordRoot`를 부른다. 판정의 `held` = `rootHeld(...) \|\| launchedTasks(exec, epic, now).length > 0`. `resume`은 `lastAgentId: null`이고 `rootHeld`면 `has-session`으로 거절한다. 라벨 성공 기록: `markLabeled(exec, repo, at)`·`labeledAt(exec, repo): number \| null`. 고정 문구 `LABEL_FAILED`(`epic 라벨 추가 실패 — 세션을 띄우지 않음, 다시 미리 보기`)·`LABEL_KEPT`(R54 경고)·`LABEL_SKIPPED`(`epic 라벨 이미 있음 — 건너뜀`) |
+| `server/service.ts` | GitHub 재사용(R43)은 `gh-issue-list`의 재사용 값이 그 저장소의 `labeledAt`보다 먼저 읽은 것이면 쓰지 않고, 진행 중 읽기 공유도 `labeledAt` 전에 시작한 그 저장소의 `gh-issue-list` 읽기에는 붙이지 않는다(R56). 스냅숏의 `wait`는 #46 T2가 개정하는 R42(먼저 시작한 새로 만들기가 진행 중이면 그것이 끝난 뒤 시작하는 새로 만들기를 기다림)를 따른다 — 이 에픽은 그 규칙을 고치지 않는다 |
+| `server/handlers.ts` | 두 RPC를 더 등록한다(제어 15개, 서버 입구 18개) |
+| `client/logic/issue-register.ts` (새, React 없음) | `parseIssueNumber(text: string): number \| null`; `registerRepos(overview: OverviewOutput \| undefined): { choices: string[]; fixed: string \| null }`; `registerRequest(preview: RegisterPreviewOutput, target: { repo: string; issue: number }, form: { provider: string \| null; model: string; prompt: string }): RegisterInput \| null`(열렸고, `target`이 미리 보기의 `repo`·`issue`와 같고, 제공자가 목록에 있고, 프롬프트를 보낼 수 있을 때만 — `expectedFingerprint`는 `preview.fingerprint`); `afterRegister(result: ControlResult): { reread: boolean; agentId: string \| null }`(`reread`는 `accepted`이거나 `label`·`run` 단계 중 하나가 성공일 때); `submitRegister(deps: { rpc: PluginCommandCapabilities["rpc"]; queryClient: QueryClient }, input: RegisterInput): Promise<ControlResult>` — `relay.register` 뒤 `reread`면 `rereadNow(queryClient, { overview: (i) => rpc(overviewRpc, i), epic: (i) => rpc(epicRpc, i) }, { repo: input.repo, issue: input.issue })`(#46 T2 `client/logic/queries.ts`, C89)를 기다린다. 따로 다시 읽지 않는 이유: 다른 제어 뒤 다시 읽기와 뜻(기다릴 키·무효화·진행 중 표시)이 같아야 하고, 그 함수가 이미 그 뜻을 시험으로 붙잡는다 |
+| `client/logic/view.ts` | `ControlAction`에 `"register"`를 더하고, 판은 `controlResultView("register", result)`로 결과를 그린다. `REJECTED`에 `not-found`: `이슈 없음 — 번호를 확인`, `not-issue`: `PR 번호임 — 이슈 번호를 넣기`, `closed`: `닫힌 이슈 — 등록하지 않음`, `untrusted`: `신뢰 밖 작성자의 이슈 — 등록하지 않음`, `has-session`: `이 이슈의 세션이 있거나 방금 띄움 — 잠시 뒤 다시 읽기`(세션 없는 재개도 받는다 — R55), `issue-changed`: `이슈가 미리 보기 뒤 바뀌었음 — 다시 미리 보기`를 더한다. `busy`는 등록 잠금에도 맞게 `같은 대상에 진행 중인 변경이 있음 — 끝난 뒤 다시 시도`로 고친다(「같은 세션」은 이슈 잠금에 틀린 말이다). `STEP`에 `label`: `epic 라벨 추가`를 더한다 |
+| `client/logic/icons.ts` | `REGISTER_ICON: Record<"open" \| "preview" \| "run" \| RegisterBlocked \| "no-tasks" \| "labeled" \| "unlabeled", IconEntry>`(「아이콘과 짧은 문구」 표 그대로). `ENTRIES`에 더해 `ICON_NAMES`가 새 이름 6개를 담는다 |
+| `client/issue-register.tsx` (새) | `RegisterPanel(props: { colors; repos: { choices: string[]; fixed: string \| null }; preview: RegisterPreviewOutput \| null; result: ControlResult \| null; busy: boolean; navigation: PluginScreenProps["navigation"]; initial?: { repo?: string; issue?: string; provider?: string }; onPreview(target: { repo: string; issue: number }): void; onRegister(input: RegisterInput): void; onOpenTab(agentId: string): void; onClose(): void })` — RPC 연결 없는 판이다. `initial`은 `press`가 다시 그리지 않으므로 시험이 단계를 직접 그리려고 둔다. testID: `register-panel`, `register-repo`(저장소 칩마다), `register-issue`(번호 입력), `register-preview`, `register-verdict`, `register-run` |
+| `client/overview.tsx` | 맨 위 줄의 `register-open` 단추와 판을 여는 컨테이너. 컨테이너의 RPC 연결은 시험이 없고(R21 재개 단추·`ParallelPanel`과 같은 방식), 서버 쪽 거절과 `submitRegister`가 시험으로 붙잡힌다 |
+| `tests/render/entry.ts` | `RegisterPanel`을 다시 내보낸다 |
+
+시험 파일: `tests/issue-register.test.ts`(C90~C100), `tests/client-logic.test.ts`(C101의 `parseIssueNumber`·`registerRepos`, C103의 `submitRegister`, C108), `tests/client-render.test.ts`(C101의 화면, C102, C103의 판, C104), `tests/spec-fidelity.test.ts`(C105). 시험 이름은 C 번호로 시작한다.
+
 ## 완료 기준 (테스트 가능한 형태)
 
 모든 기준은 저장소 안 시험으로 붙잡는다. 파이썬은 `.agents/hooks/*_test.py`와 `.agents/integrations/relay-dashboard/setup_test.py`, 플러그인은 `.agents/integrations/relay-dashboard/tests/*.test.ts`다. 번호는 첫 초안과 같게 두고 새 기준은 C31부터 붙였다. #45 화면 충실도 기준은 C44부터 붙였다.
@@ -1113,6 +1273,34 @@ T0(#46)은 아래 이름만 부른다. 접점이 없는 동안은 같은 서명�
 
 - [ ] C86 (§13-3·R49): 독립 리뷰(team-review)가 C70~C85·C87~C89를 판정해 PASS한다. 시험이 닿지 않는 연결(T2 재작업 기록): 훅이 그 설정을 쓰는지(`useControl` → `controlMutation`, `useRefresh` → `rereadNow`)와 호출하는 컴포넌트마다 넘기는 에픽(승인 대기함의 `record.epic`, `useRefresh`의 `selected`)은 코드 읽기로만 확인됐으므로 리뷰가 그 지점을 읽어 판정한다. 실환경 검증 기록에 R49 실측(10분 GraphQL 사용량, 서버 한 주기 시간)과, 실제 Paseo 앱에서의 두 관측 — ① 앱을 연 뒤 대시보드를 열지 않은 채 서버가 `relay.overview`·`relay.epic` 요청을 받는지(서버 쪽 호출 집계 — 사전 로딩 시작점 R40의 실환경 확인), ② 대시보드를 열 때 로딩 표시가 보였는지 — 또는 볼 수 없었다는 사실을 적는다. `python3 .agents/hooks/integrity-check.py` fail 0.
 
+**#47 T2 등록 서버**
+
+- [ ] C90 (R56·R20): `controlArgv({ kind: "gh-add-epic-label", repo: "o/r", issue: 47 })`가 `{ command: "gh", args: ["issue", "edit", "47", "--repo", "o/r", "--add-label", "epic"] }`와 정확히 같다. 저장소가 `REPO` 밖(`-o/r`, `o/r;x`)이거나 번호가 0·음수·소수이면 실행기가 실행하지 않고 `rejected`를 돌려준다. `relay.register` 입력에 `label` 키를 더하면 `invalid-input`이다. 시험은 실행기가 내보낸 `READ_KINDS`·`CONTROL_KINDS`의 모든 `kind`를 하나씩 만들어 argv를 짓고, 만든 `kind` 집합이 두 목록의 합집합과 같음을 먼저 단언한다. 그 argv 중 명령이 `gh`인 것은 모두 앞 두 낱말이 읽기 허용 목록 `issue list`·`issue view`·`pr list`·`repo view` 중 하나이거나, `kind`가 `gh-add-epic-label`이고 argv가 위 쓰기 하나의 모양(`issue edit <n> --repo <repo> --add-label epic`)과 같다. 그 밖의 `gh` argv(예: `api`·`label …`·`issue reopen`)가 하나라도 생기면 실패한다.
+- [ ] C91 (R51): `registerVerdict` fixture에서 판정 표 1~9행마다 그 이유 하나로만 걸리는 사례가 그 이유를 받는다. 3행은 실측 stderr 원문(`GraphQL: Could not resolve to an issue or pull request with the number of 999999. (repository.issue)`, 종료 코드 1)으로, 4행은 열린 PR 응답(`state` `OPEN`, `url` `…/pull/42`)으로, 8행은 끝난 세션 하나뿐·병렬 레인 세션 하나뿐·`held: true`(`ls`는 빔) 세 사례로 만든다. stderr가 다른 종료 코드 1은 2행이다. 두 행에 함께 걸리는 다음 사례(각 1건)는 앞 행의 이유를 받는다: 1·2(설정 미비 + 이슈 읽기 실패), 2·3(소유자 읽기 실패 + 이슈 없음), 2·4(소유자 읽기 실패 + PR 응답), 3·7(이슈 없음 + `ls` 읽기 실패), 4·5(실측과 같은 `MERGED` PR — PR이면서 열리지 않음), 5·6(닫힘 + 신뢰 밖 작성자), 6·7(신뢰 밖 작성자 + `ls` 읽기 실패), 7·8(`ls` 읽기 실패 + `held: true`), 8·9(세션 있음 + `busy: true`). 3행과 4행은 함께 걸릴 수 없으므로(없는 이슈에는 `url`이 없다) 그 쌍은 두지 않는다.
+- [ ] C92 (R51·R52): 신뢰 작성자의 열린 이슈 미리 보기가 `open: true`이고 요청한 `repo`·`issue`를 그대로 돌려주며, 프롬프트가 R14 기본 프롬프트 두 줄과 정확히 같다(신뢰 진행 로그가 있으면 그 「다음」, 없으면 빈 첫 행동 — 사례 각 1). 같은 이슈의 재개 미리 보기와 같은 글이다. `## 태스크` 절이 없는 이슈는 `open: true`·`warnings: ["no-tasks"]`, 있으면 `[]`다. `epic` 라벨이 있으면 `labeled: true`, 없으면 `false`다. 지문은 소문자 16진 16자이고, 같은 이슈를 두 번 읽으면 같다. 제목·「다음」·태스크 절 유무 중 하나만 바꾸면 달라지고, 그 셋이 같아도 번호나 저장소가 다른 이슈이면 달라지며, 본문의 다른 줄이나 라벨만 바꾸면 그대로다. 신뢰 밖 작성자이면 열렸든 닫혔든(사례 각 1) `title: null`·`prompt: ""`·`fingerprint: null`이고, 신뢰 작성자의 닫힌 이슈는 `blocked: "closed"`이면서 `title`이 채워진다. 제공자 선택지는 `provider ls` 순서 그대로이고 출력에 기본값 필드가 없다.
+- [ ] C93 (R53): 미리 보기가 열린 뒤 실행 전에 다음이 바뀌면 실행이 `gh issue edit`과 `paseo run`을 부르지 않는다(사례마다 1건, 실행기 기록으로 확인): 이슈가 닫힘(`closed`), 설정의 `trustedLogins`가 바뀌어 작성자가 밖(`untrusted`), 그 이슈의 `relay-epic` 세션이 생김(`has-session`), 제목 변경·새 신뢰 진행 로그로 「다음」 변경·태스크 절 생김·다른 번호의 미리 보기에서 온 `expectedFingerprint`(각각 `issue-changed`), 제공자가 `provider ls`에서 빠짐(`provider-invalid`), 이슈·`ls`·`provider ls` 다시 읽기 실패(각각 `failed`). 실행의 이슈 다시 읽기는 미리 보기 직후여도 실행기 기록에 `gh issue view`로 다시 나타난다(캐시 없음).
+- [ ] C94 (R54·R20): 통과하면 실행기가 받은 쓰기·실행 명령이 순서대로 정확히 `gh issue edit <n> --repo <repo> --add-label epic` → `paseo run --no-wait --json --provider <p>/<m> --cwd <harnessRoot> --label relay-epic=<16진> <프롬프트>`(`handoff-from`·`relay-task`·`--mode`·`--thinking` 없음) → `paseo agent detach <새 id>`이고, 결과가 `accepted`·단계 `[label 성공, run 성공, detach 성공]`·`newAgentId`다. 이미 `epic` 라벨이 있으면 `gh issue edit` 없이 `run`·`detach`만 있고, 단계에 `label`이 없으며, `notice`가 `epic 라벨 이미 있음 — 건너뜀`이다.
+- [ ] C95 (R54): 라벨 단계가 실패하면(종료 코드 1, 시간 초과 각 1건) `paseo run`을 부르지 않고, 결과가 `failed`·단계 `[label 실패]`이며 안내가 `epic 라벨 추가 실패 — 세션을 띄우지 않음, 다시 미리 보기`다.
+- [ ] C96 (R54): 라벨 단계 성공 뒤 `paseo run`이 실패하면 결과가 `failed`·단계 `[label 성공, run 실패]`이고 경고에 R54 고정 문구가 있으며, 실행기 기록에 라벨을 지우는 명령이 없다. 이어서 같은 실행기로 만든 전체 현황(그 이슈가 `epic` 라벨 목록에 있고 세션 없음)에 그 카드가 체인 상태 「세션 없음」으로 있고, 그 이슈의 재개 미리 보기가 `open: true`·`lastAgentId: null`이다.
+- [ ] C97 (R55): 같은 이슈의 등록 두 번을 동시에 부르면 두 번째가 `busy`이고 `gh issue edit`·`paseo run`이 각 1회다. 등록 진행 중에 같은 이슈의 세션 없는 재개(`lastAgentId: null`)는 `busy`이고, 세션 없는 재개 진행 중의 등록도 `busy`다. 등록 진행 중의 미리 보기는 `blocked: "busy"`다. 다른 이슈의 등록은 막히지 않는다.
+- [ ] C98 (R55): 뿌리 보유 — `ls`에 새 세션이 아직 없을 때, 다음 사례마다 2분 안의 판정이 막고 `paseo run`을 더 부르지 않는다(사례마다 1건): ① 등록 `accepted` 뒤 같은 이슈의 등록 미리 보기는 `blocked: "has-session"`, 등록 실행과 세션 없는 재개는 `has-session` ② 세션 없는 재개 `accepted` 뒤 같은 이슈의 등록 미리 보기·실행이 `has-session` ③ 같은 이슈에 병렬 세션(R47)을 띄운 뒤 등록 미리 보기·실행이 `has-session` ④ 등록 `run`이 시간 초과로 끝난 뒤 세션 없는 재개가 `has-session` ⑤ 세션 없는 재개 `run`이 시간 초과로 끝난 뒤 등록이 `has-session` ⑥ `run`이 0으로 끝났지만 출력에서 id를 읽지 못한 등록 뒤 등록이 `has-session`. `run`이 0이 아닌 종료 코드로 끝나면 보유가 없다. 마지막 세션이 있는 재개(`lastAgentId`가 있음)는 보유를 남기지 않는다. 2분이 지나면(`now` 진행) 보유가 풀린다.
+- [ ] C99 (R56·R57·R43·R42): 가짜 실행기로 읽기 순서를 붙잡아 세 경우를 본다. ① 순차: 전체 현황을 한 번 만든 뒤(그 저장소의 `gh issue list` 재사용 값 있음) 등록의 라벨 단계가 성공하면, 재사용 시간 안이어도 다음 `wait: true` 전체 현황이 그 저장소의 `gh issue list`를 다시 실행하고(실행기 집계) 새 카드를 담는다. 다른 저장소의 목록은 다시 실행하지 않는다. ② 진행 중인 새로 만들기: 라벨 전에 시작한 전체 현황 새로 만들기(그 `gh issue list`가 라벨 전 목록을 돌려주도록 붙잡아 둠)가 진행 중인 채로 등록이 라벨을 붙이고 끝난 뒤 `wait: true` 전체 현황을 부르면, 그 응답은 진행 중이던 새로 만들기가 아니라 그 뒤 시작한 새로 만들기의 결과이고 새 카드를 담는다(새로 만들기 2회 — 개정된 R42에 기댐). ③ 진행 중인 목록 읽기: `labeledAt` 전에 시작해 아직 끝나지 않은 그 저장소의 `gh issue list`가 있을 때, `labeledAt` 뒤의 목록 읽기는 그것에 붙지 않고 `gh issue list`를 한 번 더 실행한다(실행기 집계). 라벨 단계가 실패했거나 건너뛰었으면 재사용 값을 버리지 않는다.
+- [ ] C100 (R50·R52·R21): RPC 이름 `relay.register-preview`·`relay.register`가 `^[a-z][a-z0-9._-]*$`에 맞고, 서버 입구가 두 RPC를 등록한다(제어 RPC 15개). 입력은 `z.strictObject`다 — 번호 `0`·`-1`·`1.5`·`"47"`, 모르는 키, 16진 16자가 아닌 `expectedFingerprint`, `-`로 시작하거나 8 KiB를 넘거나 공백뿐인 프롬프트는 `invalid-input`이고 아무것도 실행하지 않는다. 미리 보기·실행 결과가 계약을 통과한다.
+
+**#47 T3 전체 현황 화면**
+
+- [ ] C101 (R50): 저장소가 1개인 전체 현황을 그리면 맨 위에 `register-open` 단추가 1개(`ListPlus` 아이콘, 「이슈 등록」) 있고, 저장소 목록이 `unknown`이거나 0개이면 그 단추가 닫혀(`aria-disabled`) 접근성 이름에 「설정 필요」가 있다. `registerRepos`는 1개면 `fixed`, 여럿이면 `choices`(순서 그대로)와 `fixed: null`이다. `RegisterPanel`은 `fixed`면 고르기 칩 없이 저장소 글자 하나를, 여럿이면 칩을 저장소 수만큼 그리고, 저장소를 고르기 전에는 「미리 보기」가 닫혀 있다. `parseIssueNumber`는 `"47"`·`" 47 "` → `47`, `""`·`"0"`·`"-1"`·`"1.5"`·`"4e1"`·`"047"`·`"9007199254740992"` → `null`이다.
+- [ ] C102 (R50·R51·R58): 판정 9가지마다 `blocked`가 그 값인 미리 보기로 `RegisterPanel`을 그리면 `register-verdict`에 표의 아이콘 1개와 짧은 문구 1개가 있고 「등록」이 없거나 닫혀 있다. `blocked: "has-session"`·`labeled: false`이면 U32 경고 줄이 더 있다. `no-tasks` 경고가 있는 열린 미리 보기는 `TriangleAlert`와 「태스크 절 없음」을 보이면서, 미리 보기와 같은 저장소·번호와 제공자를 고른 상태(`initial`)에서 「등록」이 열려 있다. `labeled: true`면 `Tag`와 「라벨 있음」, `false`면 「라벨 추가」다. 「등록」을 누르면 `onRegister`가 `registerRequest`의 값(`expectedFingerprint` = 미리 보기 `fingerprint`)으로 1회 불린다. 제공자를 고르지 않았거나, `busy`이거나, 판의 저장소·번호가 미리 보기의 `repo`·`issue`와 다르면(번호만 다름·저장소만 다름 사례 각 1) 「등록」이 닫혀 있고 `registerRequest`가 `null`이다.
+- [ ] C103 (R57·R18): `submitRegister`를 가짜 `rpc`·`QueryClient`로 부르면, 결과가 `accepted`일 때 `relay.register` 1회 뒤 `rereadNow`가 그 이슈로 불린다 — `relay.overview`가 `{ wait: true }`로, `relay.epic`이 `{ repo, issue, wait: true }`로 각 1회 불리고, `submitRegister`는 그 둘이 끝난 뒤에 끝난다. `failed`라도 `label` 또는 `run` 단계가 성공이면 같게 다시 읽고, 둘 다 실패·없음이거나 `rejected`이면 다시 읽지 않는다. 다시 읽기가 실패해도 결과는 그대로 돌아온다. 새 id가 있는 결과로 판을 그리면 「탭 열기」를 눌러 `onOpenTab`이 그 id로 1회 불리고, 호스트 `navigation`이 없으면 그 단추가 닫히고 id가 보인다(R18 `agentLink`).
+- [ ] C104 (R29): 전체 현황 머리 단추와 `RegisterPanel`의 모든 단계(입력, 판정 9가지, 열린 미리 보기, 결과 3가지 — 성공·라벨 실패·세션 실패)에서 B2 대상 고정 문구 덩어리가 12자 이하이고 B5를 지킨다. 결과의 단계 줄과 R54 안내·경고는 `lines`·`warn`이다.
+- [ ] C105 (R30·R58): `REGISTER_ICON`의 값이 「기존 이슈 등록」 절 「아이콘과 짧은 문구」 표의 아이콘·tone·짧은 문구와 정확히 같다(시험이 이 스펙 표를 읽어 대조 — C44 방식). `ICON_NAMES`가 새 이름 6개(`ListPlus`·`Search`·`SearchX`·`CircleSlash`·`UserX`·`Tag`)를 담고, 판이 그리는 모든 `Icon`의 이름이 `ICON_NAMES` 안에 있다(C51 그대로).
+- [ ] C108 (R55·R58): 계약의 `rejectReasons` 모든 값마다 `controlResultView("register", { status: "rejected", reason })`의 줄이 `거절됨 — `과 빈 글이 아닌 이유이고, `not-found`·`not-issue`·`closed`·`untrusted`·`has-session`·`issue-changed`·`busy`는 「#47 기존 이슈 등록 접점」 `client/logic/view.ts` 행의 글과 정확히 같다. 계약의 `stepOutcome` 모든 `step` 값마다 그 단계가 실패한 결과의 단계 줄이 `실패 · <빈 글 아님>`이고 `label`은 `실패 · epic 라벨 추가`다. 재개 결과 `has-session`(R55)도 같은 글로 그려진다. 시험은 값 목록을 계약(`rejectReasons`, `stepOutcome`)에서 읽는다 — 손으로 쓴 목록이 아니다.
+
+**#47 T4 독립 리뷰·실환경**
+
+- [ ] C106 (§13-3): 독립 리뷰(team-review)가 C90~C105·C108을 판정해 PASS한다. `python3 .agents/hooks/integrity-check.py` fail 0.
+- [ ] C107 (수동 — 실환경, R50~R57): 실환경 검증 기록에 실제 Paseo 앱에서의 관측을 적는다 — ① 「이슈 등록」 판이 그려지는지 ② 실제 이슈 1건(신뢰 작성자·열림)·PR 번호 1건·없는 번호 1건의 미리 보기가 표대로 판정하는지 ③ (선택, D94) 시험용 이슈 1건에 실행해 라벨·세션·카드·「탭 열기」가 나타났는지와, 라벨 뒤 카드가 보이기까지 걸린 시간(U33)·새 세션이 `ls`에 보이기까지 걸린 시간(U34). 하지 않았거나 볼 수 없었으면 그 사실과 이유를 적는다.
+
 ## 결정 사항
 
 ### 사용자 결정
@@ -1201,6 +1389,21 @@ T0(#46)은 아래 이름만 부른다. 접점이 없는 동안은 같은 서명�
 | D75 | 최신 「다음」의 맨 앞 태스크는 늘 본 체인 몫, 본 체인이 살아 있으면 첫 미완료 태스크도 보유로 봄 | 재개가 「다음」 태스크로 시작하므로 끝난 체인의 「다음」을 병렬로 주면 재개와 같은 태스크를 다툰다. 첫 미완료는 R33의 「현재 태스크」 정의다. in-flight survey의 「범위를 읽을 수 없는 동료는 그 에픽 전부를 보유」보다 좁다 — 대시보드는 Paseo 밖 세션과 세션의 범위를 볼 수 없고, 그 규칙을 그대로 쓰면 본 체인이 살아 있는 동안 단추가 늘 없다. 넓은 판정은 띄운 세션의 조사가 한다(R45) | 5행 조건 |
 | D76 | 병렬 세션 프롬프트는 태스크 하나만 맡고 끝나면 멈추게 함 | 연속 실행(orchestrate 「Continuous run」)으로 다음 태스크를 잡으면 본 체인과 같은 태스크를 다툰다 | R47 기본 프롬프트 |
 | D77 | 새 아이콘 `GitFork`·`Hourglass`·`Lock`·`Flag`·`FlaskConical` | 설치된 0.18.1 앱 번들의 Lucide 내보내기(`Object.defineProperty(f,"<이름>",…)`)에 모두 있음(2026-11-29 확인). 「아이콘 집합」 표에 더한다 | 표 행 |
+| D80 | GitHub 쓰기 예외는 `gh issue edit <n> --repo <repo> --add-label epic` 하나다. 라벨 이름은 실행기 상수이고, 대시보드는 라벨을 지우지 않는다 | `epic` 라벨은 이슈의 내용이 아니라 work-tracker 에픽 표지이자 대시보드의 선택 키(R6)다 — 본문·진행 로그·체크리스트를 건드리지 않으므로 비목표의 이유(두 곳에서 고치면 어긋남)가 닿지 않는다. GitHub에서 라벨을 떼면 그대로 되돌아간다. 지우는 argv까지 열면 실수 하나로 진행 중 에픽이 화면에서 사라지므로 지우기는 사람이 GitHub에서 한다. 입력에 라벨 이름이 없어 RPC로 다른 라벨을 붙일 수 없다 | 실행기 `gh-add-epic-label` 한 줄과 비목표 문단 |
+| D81 | 입구는 전체 현황 맨 위 줄의 `ListPlus` 단추이고, 판은 같은 화면 안에 펼친다(모달·새 탭 없음) | 등록은 전체 현황에 카드를 더하는 일이라, 결과(새 카드)가 보이는 자리에서 한다. 호스트 대역은 `Modal`을 쓰면 오류를 내고(「#45 화면 렌더」), 병렬 판(R48)도 펼침 판이다. 화면 머리(`client/screen.tsx`)는 탭·신선도 자리라 비워 둔다 | `client/overview.tsx`의 단추 위치 |
+| D82 | 저장소 선택지는 전체 현황 응답의 `repos`(설정 순서)다. 1개면 고정, 여럿이면 미리 고른 값 없이 칩으로 고른다 | 클라이언트에는 설정 원문이 오지 않는다(R21) — `repos`가 이미 같은 목록이다. 여럿일 때 첫 저장소를 미리 고르면, 다른 저장소의 같은 번호에 라벨을 붙이는 실수가 확인 한 번으로 지나간다. RN에는 기본 선택 상자가 없다(F-H7) | `registerRepos` |
+| D83 | 판정은 9행이다(설정 → GitHub 읽기 실패 → 없음 → PR 번호 → 닫힘 → 신뢰 밖 → Paseo 읽기 실패 → 세션 있음 → 잠금). 이슈 #47이 정한 순서(읽기 실패·없음·닫힘·신뢰 밖·세션 있음·잠금)에 설정(1행)·PR 번호(4행)·Paseo 읽기 실패(7행)를 끼웠다 | 설정이 없으면 나머지를 읽을 수 없다. PR 행은 실측에서 나왔다 — `gh issue view`가 PR 번호에 PR을 돌려주므로, 이 행이 없으면 PR에 라벨이 붙는다. Paseo를 못 읽으면 세션 유무를 모르므로 「없음」으로 보지 않는다(R14·R47과 같은 방향). 닫힘이 신뢰 밖보다 앞인 것은 이슈의 순서이고, 닫힘 상태는 공개 정보라 앞에 두어도 새로 드러나는 것이 없다 | 「미리 보기 판정」 표 |
+| D84 | 「이슈 없음」은 `gh` 종료 코드 1과 stderr의 `Could not resolve to an issue or pull request`로 가린다. 실행기의 실패 결과에 선택 필드 `stderr`(앞 4 KiB)를 더한다 | `gh`는 모든 오류에 1을 쓰므로 종료 코드로는 가를 수 없다(실측). 번호를 잘못 친 사용자에게는 「확인 안 됨」보다 「이슈 없음」이 바로 고칠 거리를 준다. 문구가 바뀌면 2행(「확인 안 됨」)으로 떨어진다 — 막는 쪽은 그대로다(U30). stderr는 서버 안에서만 쓰고 클라이언트로 보내지 않는다(R21) | `NOT_FOUND_STDERR` |
+| D85 | 「세션 있음」은 그 이슈의 `relay-epic` 세션이 하나라도 있을 때(살아 있든 끝났든, 병렬 레인 포함)와 R55 보유 중일 때다. 라벨이 없어도 막는다 | 세션이 있는 이슈에는 이미 체인이 있다. 첫 세션을 또 띄우면 `handoff-from` 없는 두 번째 뿌리가 생겨 본 체인의 「마지막 세션」(생성 순)이 바뀐다(D71과 같은 문제). 이어 가기는 에픽 상세의 재개가 맡는다. 라벨이 지워진 채 세션만 남은 이슈는 카드가 없어 재개도 못 하지만, GitHub에서 라벨을 다시 붙이면 카드가 돌아온다(U32) | `registerVerdict` 8행 |
+| D86 | 제목·「다음」·프롬프트·지문은 신뢰 목록과 이슈를 둘 다 읽었고 작성자가 그 목록에 들 때만 채운다 — 처음 걸린 판정 행과 상관없다 | 사용자가 아무 번호나 칠 수 있으므로, 신뢰 밖 이슈의 글이 화면·프롬프트로 오면 R22의 「신뢰 작성자의 것만」이 무너진다. 「6행 통과」로 정하면 앞 행(닫힘 등)에서 막힌 이슈가 애매해진다. 신뢰 판정이 R6 필터와 같아 통과한 이슈만 카드가 된다 — 목록 상한(`gh issue list --limit 100`, 최근 것부터) 안에서는 등록했는데 안 보이는 카드가 생기지 않는다 | `registerPreview`의 채움 조건 |
+| D87 | 지문 = (`<repo>#<n>`, R22 가림 뒤 제목, 「다음」, 태스크 절 유무)의 SHA-256 앞 16자. 라벨 유무는 넣지 않는다. 미리 보기는 `repo`·`issue`를 돌려주고, 판의 저장소·번호가 그와 다르면 「등록」을 닫는다 | 사용자가 확인한 것은 그 이슈의 프롬프트(제목·「다음」)와 경고다. 그것이 바뀌면 다시 보게 한다(R14 `expectedNext`와 같은 목적). 대상을 넣지 않으면, 미리 본 뒤 칩이나 번호를 바꿨을 때 제목·「다음」·태스크 절 유무가 우연히 같은 다른 이슈에 라벨과 세션이 간다 — D82가 막으려는 실수다(리뷰 F7). 라벨 유무는 실행이 그때 다시 정하면 되고(있으면 건너뜀), 넣으면 다른 사람이 막 라벨을 붙였을 때 쓸데없이 거절된다 | `registerFingerprint` 입력 |
+| D88 | 제공자 기본값은 없다 — 사용자가 `provider ls` 목록에서 고를 때까지 「등록」이 닫힌다. `--mode`·`--thinking`은 넘기지 않는다 | 첫 세션이라 R14 기본값의 출처(마지막 세션 `inspect`)가 없다. R14·R47도 세션이 없으면 기본값을 비운다. 「목록의 첫 항목」 같은 규칙은 사용자가 모르는 기준으로 제공자를 고른다. mode는 R14 규칙상 마지막 세션이 그 값을 가졌을 때만 넘긴다 | 출력에 `defaults`를 더해 설정 키나 목록 첫 항목으로 채운다 |
+| D89 | 프롬프트는 R14 기본 프롬프트와 같은 함수(`resumePrompt`)로 만든다. 신뢰 진행 로그가 없으면 첫 행동이 빈 글이다 | 같은 체인의 첫 지시를 재개와 같은 모양으로 두어야 work-tracker 「이어서 하자」 절차가 한 가지 모양만 읽는다. 빈 첫 행동은 R14가 이미 허용하고, 세션은 이슈를 다시 읽어 첫 미완료 태스크부터 잡는다. 사용자가 고칠 수 있다 | 등록 전용 문구를 따로 둔다 |
+| D90 | 모든 검사(제공자 목록 포함)를 라벨보다 먼저 하고, 라벨 → 세션 순서로 실행한다. 라벨이 실패하면 세션을 띄우지 않고, 세션이 실패하면 라벨을 남긴다 | 세션이 먼저 뜨고 라벨이 실패하면 카드 없는 세션이 돈다 — 화면에서 멈출 수 없다. 반대로 라벨만 남으면 카드가 「세션 없음」으로 보이고 기존 「시작/재개…」가 이어 간다(복구 경로가 이미 있다). 라벨을 되돌리면 비목표 예외 밖의 두 번째 쓰기가 생기고, 그 되돌리기도 실패할 수 있다. 제공자 검사를 앞에 두어 「제공자 없음」 때문에 라벨만 남는 일을 없앤다 | `register`의 단계 순서 |
+| D91 | 잠금은 `register:<repo>#<n>`과 `epic:<repo>#<n>` 두 키를 함께 잡는다. 2분 뿌리 보유는 뿌리를 띄우는 두 경로 — 등록과 세션 없는 재개 — 의 `run`이 0이나 시간 초과로 끝날 때 남긴다. **이것은 R14 재개 경로의 기록 변경이다** — 지금 세션 없는 재개는 아무것도 남기지 않는다. 등록 판정 8행은 이 보유와 R47 띄운 레인 기록을, 세션 없는 재개는 뿌리 보유를 본다 | 등록이 띄우는 세션은 세션 없는 재개가 띄우는 세션과 같은 자리(첫 뿌리)다. `epic:` 키는 R14 재개가 `lastAgentId`가 없을 때 이미 쓰는 키라, 재개의 잠금을 고치지 않고 동시 실행을 막는다. 잠금은 실행이 겹칠 때만 막는다 — 앞 실행이 끝난 직후 `ls`에 새 세션이 안 보이는 동안(U27) 들어온 뒤 실행은 보유가 막는다. 보유가 등록 쪽에만 있으면 재개 → 등록, 레인 → 등록, 시간 초과 → 재개 순서로 `handoff-from` 없는 두 번째 뿌리가 생긴다(리뷰 F1). 시간 초과는 데몬이 세션을 받았을 수 있어 보유로 본다(막는 쪽). 그동안 카드의 「시작/재개…」는 열려 보여도 서버가 `has-session`으로 거절한다 | 잠금 키 목록, `LAUNCH_HOLD_MS`, `recordRoot`를 부르는 곳 |
+| D92 | 라벨 단계가 성공하면(`labeledAt`) 그 저장소의 `gh issue list` 재사용 값을 버리고, `labeledAt` 전에 시작한 그 저장소의 진행 중 목록 읽기에 뒤 요청을 붙이지 않는다. 스냅숏 쪽은 #46 T2가 개정하는 R42(먼저 시작한 새로 만들기가 진행 중이면 그것이 끝난 뒤 시작하는 새로 만들기를 기다림)에 기댄다. 다시 읽기는 #46 T2의 `rereadNow`를 쓴다 | 첫 판의 `wait: true`는 진행 중인 새로 만들기를 함께 기다렸고, GitHub 재사용(R43, 15초 이상)과 진행 중 읽기 공유도 라벨 전 목록을 돌려줄 수 있었다(리뷰 실측 — 라벨 뒤 `wait`가 라벨 전에 시작한 새로 만들기를 받음). 스냅숏·재사용·진행 중 공유 세 겹이 모두 라벨 뒤에 시작한 읽기를 써야 새 카드가 곧바로 보인다. 앞 둘은 이 에픽이, 스냅숏은 #46 T2의 R42 개정이 맡는다 — 같은 규칙을 두 에픽에 따로 두지 않는다. 그 저장소의 목록만 버리므로 GitHub 비용은 1점 늘 뿐이다 | 버리는 범위(저장소 → 전체). R42 개정이 빠지면 등록 결과에 `labeledAt`을 실어 다시 읽기가 그 뒤 시작한 새로 만들기를 요구하게 한다 |
+| D93 | 새 아이콘 `ListPlus`·`Search`·`SearchX`·`CircleSlash`·`UserX`·`Tag` | 설치된 0.18.1 앱 번들의 Lucide 내보내기에 모두 있다(2026-11-29, 없는 이름 대조군 0건). 「아이콘과 짧은 문구」 표와 「아이콘 집합」 표에 더한다 | 표 행 |
+| D94 | 실환경 실행(라벨 쓰기·세션 띄우기)은 선택이다. T4의 기본은 실제 앱에서 판 그리기와 미리 보기 판정(읽기만)이고, 실행은 시험용 이슈 1건에서만 하며 띄운 세션은 보관하지 않는다(R25) | 실제 이슈에 실행하면 실제 에이전트가 그 이슈 작업을 시작하고, 공개 저장소에 라벨이 남는다. 쓰기 argv는 시험이 정확히 붙잡고(C90·C94), 남는 실환경 빈틈은 반영 시간(U33·U34)이다 | C107 ③을 필수로 바꾼다 |
 
 알려진 한계: 승인 문구는 Paseo를 거친 사람 발신 메시지다. 데몬에 `paseo send`를 할 수 있는 로컬 프로세스는 같은 문구를 만들 수 있다. 이는 지금 채팅 입력과 같은 신뢰 수준이며, 기록 id·지문 대조는 오래된 승인과 다른 건 승인을 막을 뿐 위조를 막지 않는다.
 
@@ -1245,6 +1448,16 @@ T0(#46)은 아래 이름만 부른다. 접점이 없는 동안은 같은 서명�
 | #46 T5 화면 단추 | C84, C85 | `client/parallel.tsx`·`overview.tsx`·`epic.tsx`, `client/logic/view.ts`·`icons.ts` | T2, T4, #45 T4·T5 | implementer | 대상 시험 통과, 미리 보기 스크린샷 |
 | #46 T6 독립 리뷰·실환경 | C86 | 검증 기록, 변경 이력·MOC | T2, T5 | reviewer(독립) | team-review PASS(C70~C85·C87~C89), R49 실측 원본, integrity-check fail 0 |
 
+**#47 기존 이슈 등록** — T1 리뷰 후 확정. 코드 태스크는 #46과 같은 파일을 고치므로 그 머지 뒤에 시작한다 — T0·T2는 #46 T2 뒤(`server/service.ts`·`snapshot.ts`·`handlers.ts`, C99가 기대는 개정된 R42 `wait`, C103이 쓰는 `client/logic/keys.ts`·`queries.ts` `rereadNow`), T3은 #46 T5 뒤(`client/overview.tsx`). ADR 068 개정은 T1이 이 스펙과 함께 한다 — T2가 쓰기 argv를 싣기 전에 결정 기록이 맞아야 한다.
+
+| 태스크 | 완료 기준 | 산출물 | depends_on | 담당·방식 | 기대 증거 |
+|---|---|---|---|---|---|
+| #47 T1 스펙 개정 | — | 이 스펙의 「기존 이슈 등록」 개정, ADR 068 「개정」 절(GitHub 쓰기 예외 1종) | — | architect 초안 → 오케스트레이터 확정, 독립 리뷰 | 스펙·ADR diff, 실측 기록, `check.py` 통과 |
+| #47 T0 시험 골격 | C90~C105·C108(실패 예정) | 위 시험 파일, 「#47 기존 이슈 등록 접점」 스텁 | T1, #46 T2 머지 | implementer, 루트 `main` 커밋 전 team-review Scaffold check | 표시를 끈 실행에서 C90~C105·C108이 스텁(`NotImplementedError`)이나 단언으로만 실패 |
+| #47 T2 등록 서버 | C90~C100 | `shared/control-contracts.ts`, `server/{issue-register,control,executor,sources,model,service,handlers}.ts` | T0, #46 T2 머지 | implementer | 대상 시험 통과, argv 스냅숏 |
+| #47 T3 전체 현황 화면 | C101~C105·C108 | `client/issue-register.tsx`·`overview.tsx`, `client/logic/{issue-register,icons,view}.ts`, `tests/render/entry.ts` | T2, #46 T5 머지 | implementer | 대상 시험 통과, 미리 보기 스크린샷 |
+| #47 T4 독립 리뷰·실환경 | C106, C107 | 검증 기록, 스펙 상태·변경 이력·MOC, 통합 `README.md` 실행 argv 목록의 GitHub 쓰기 1종 보강 | T3 | reviewer(독립) | team-review PASS(C90~C105·C108), 실환경 기록, integrity-check fail 0 |
+
 ## 미해결 질문
 
 결정을 막지는 않는다. 각 항목은 격리해 두었고 T 단계에서 실측한다.
@@ -1275,6 +1488,11 @@ T0(#46)은 아래 이름만 부른다. 접점이 없는 동안은 같은 서명�
 - U25: 끝난(`closed`) Paseo 세션이 다시 열릴 수 있는지, 열리면 `ls` `status`가 바뀌는지 미확인이다. 재사용 키에 `status`를 넣어 격리했다(D69). 보관 해제는 `ls`에 보관 여부 필드가 없어 이 키로 보이지 않는다(보관은 `inspect`에만 있다) — 보관 해제된 세션이 다시 일하면 `status`가 바뀔 것으로 보지만 미확인이다.
 - U26: T0 면제(work-tracker test-scaffold §7)는 진행 로그의 자유 글이라 기계로 읽지 않는다(D73). 면제된 에픽은 단추가 T0 보류로 막히고, 사용자가 Paseo에서 직접 띄운다.
 - U27: `paseo run --no-wait` 직후 `ls -a -g`에 새 세션이 언제 보이는지 미확인이다. 그 사이 같은 태스크를 다시 띄우지 않게 서버가 2분 동안 띄운 기록을 기억한다(R47). 그 2분 안에 플러그인 서버가 다시 적재되면 기억이 사라지므로, 남은 그물은 띄운 세션의 진행 중 작업 조사다.
+- U30: `gh`의 「이슈 없음」 stderr 문구(gh 2.86.0 실측)가 버전마다 같은지 미확인이다. 바뀌면 「확인 안 됨」으로 떨어진다(D84 — 막는 쪽).
+- U31: `epic` 라벨이 없는 저장소에서 `gh issue edit --add-label epic`이 실패하는지 라벨을 만드는지, 토큰에 이슈 쓰기 권한이 없을 때 어떻게 끝나는지 재지 않았다. 실패로 끝나면 세션을 띄우지 않는다(R54). 라벨을 만든다면 그 저장소에 `epic` 라벨이 새로 생긴다 — 대시보드의 선택 키와 같은 이름이라 뜻은 어긋나지 않는다.
+- U32: `relay-epic` 세션은 있는데 `epic` 라벨이 지워진 이슈는 등록이 막히고(D85) 카드도 없다. 그런 이슈가 실제로 생기는지, 「라벨만 붙이기」를 둘지는 관측 뒤에 정한다.
+- U33: 라벨을 붙인 직후 `gh issue list --label epic`(검색 질의 — U23)에 그 이슈가 언제 나타나는지 미확인이다. 검색 색인이 늦으면 재사용 값을 버려도(D92) 새 카드가 한두 주기 늦게 보인다. C107 ③에서 걸린 시간을 잰다.
+- U34: 등록으로 띄운 세션이 R55의 2분 안에 `ls`에 보이는지(U27과 같은 질문)는 C107 ③에서 관측한다.
 
 ## 변경 이력
 
@@ -1314,3 +1532,5 @@ T0(#46)은 아래 이름만 부른다. 접점이 없는 동안은 같은 서명�
 | 2026-11-29 | #46 T4 병렬 세션 실행(서버) 구현 — `parallelPreview`·`parallel`, RPC 2개 등록(`controlRpcs` 13개, 서버 입구 16개), `paseo-run`의 `task`(형식 밖이면 실행 전 거절), 재개의 `lane-busy`, 미리 보기 `blocked` 값 집합 확정, 판정을 상세와 제어가 함께 쓰는 `epicVerdict`(`server/parallel.ts`)와 태스크 줄 원문 `taskLine`(`server/model.ts`)·「다음」 맨 앞 ID `nextHeadTask` 추출. 잠정 결정 기록: ① 방금 띄운 기록(R47의 2분)은 그 실행기(`exec`)에 묶인 메모리다 — `index.server.ts`가 서비스와 제어에 같은 `deps`를 넘기므로 서비스가 같은 기록을 상세 판정(4행)과 카드 후보 수에 넣고, 서버 입구는 고치지 않았다, ② 2분은 띄운 시각부터 2분 미만이 보유이고 정확히 2분이면 풀린다. 시계가 뒤로 가 나이가 음수면 보유로 둔다(막는 쪽), ③ 재개의 `lane-busy`는 살아 있는 레인 세션과 함께 2분 기록에 있는 태스크도 본다(`ls`에 아직 없는 레인과 재개가 같은 태스크를 다투지 않게 — 스펙은 레인의 살아 있는 세션만 적음), ④ 병렬 실행의 프롬프트 검사는 R14의 검사에 공백뿐인 글 거절을 더한다(C82 — 재개는 D41대로 클라이언트만 막는다), ⑤ 미리 보기 순서: 설정·저장소·신뢰 관문(`settings`, 제공자 목록도 비움) → 소유자·이슈 읽기 실패(`github-unknown`) → 판정 함수의 순서(닫힌 이슈는 빈 판정 → `not-candidate`, Paseo 실패 `paseo-unknown`, PR 목록 실패 `github-unknown`) → 판정 없는 태스크 `not-candidate` → 판정 이유. `expectedTask`는 신뢰 이슈에서 그 ID의 줄을 찾으면 후보가 아니어도 채우고, `defaults`는 Paseo를 못 읽으면 `null`이다, ⑥ 실행 순서: 프롬프트(`invalid-input`) → `settings` → 이슈 읽기 실패 `failed` → Paseo·PR 목록 읽기 실패 `failed` → `not-candidate` → `task-changed` → 제공자 목록 실패 `failed`·`provider-invalid` → `run`. 다른 에픽 선행을 찾는 `issue list` 실패는 상세와 같이 미완료로 본다, ⑦ 잠금 `parallel:<repo>#<n>`은 재개의 잠금(`lastAgentId`·`epic:`)과 따로다 — 같은 에픽의 재개와 병렬 실행은 서로 `busy`로 막지 않는다(겹침은 「다음」 맨 앞 태스크 규칙과 `lane-busy`가 막는다), ⑧ 실행의 `--mode`는 재개와 같이 본 체인 마지막 세션 `inspect`의 모드로 검사하고, 본 체인 세션이 없으면 넘기지 않는다(D41), ⑨ 2분 기록은 새 id를 읽은 `accepted`일 때만 남긴다(`detach` 실패여도 남김, id를 못 읽은 `failed`는 안 남김), ⑩ 태스크 줄은 체크 상자 뒤 글 원문(굵게 표기 포함)이고, 같은 ID 줄이 여럿이면 첫 줄이다. 범위 밖 시험 수정: `tests/index.test.ts`(제어 RPC 이름·대응 표에 2개 추가)·`tests/disk-writes.test.ts`(등록 수 14→16, 두 RPC 입력) — RPC를 등록하면 그대로는 깨지거나 새 등록을 붙잡지 못한다. 시험 추가: 상세 판정·카드 후보 수의 2분 보유와 만료·에픽 한정(C82), 2분 기록의 재개 `lane-busy`(C87), 읽기 실패와 판정 없는 태스크의 미리 보기 값(C81), `paseo-run` `task` 형식(C83) · C81~C83·C87 완료 표시. 독립 리뷰 1차 반영(시험 강도 BLOCK 필수 1·권고 2): 나중 실행이 2분 기록의 앞선 실행을 지우지 않음(T3→T5→T3, C82), 시계가 뒤로 간 음수 나이도 보유(잠정 결정 ②), 끝난 레인 세션은 재개를 `lane-busy`로 막지 않음(C87의 「살아 있는」) 시험 3건 추가 — 시험 시간 초과로만 빨개지는 잠금 키 변이(낮음)는 남김 | `server/control.ts`·`parallel.ts`·`model.ts`·`service.ts`·`executor.ts`·`handlers.ts`, `shared/control-contracts.ts`, `tests/control*.ts`·`index.test.ts`·`disk-writes.test.ts`, 「#46 사전 로딩·병렬 세션 접점」 `shared/control-contracts.ts` 행, C81~C83·C87 | 에픽 #46 T4 — 스펙이 정하지 않은 거절 순서·기록 범위·값 집합을 리뷰 가능하게 남기고, 새 거절마다 빨개지는 시험을 둔다 |
 | 2026-11-29 | #46 T2 사전 로딩·짧은 주기 구현 — `startPreload`·`registerRelayClient` 사전 로딩 시작, 호스트 없는 `keys`(`client/logic/keys.ts`), `REFETCH_MS` 10초·`active`만, 컴포넌트 조회는 `staleTime` 10초(값이 없거나 오래됐을 때만 마운트하며 읽음), 로딩 표시 testID `loading`, `shown`·`freshnessOf`가 `checkedAt`으로 오래됨 재계산(`STALE_AFTER_MS`를 `shared/contracts.ts`로 옮김), 서버 스냅숏 `createSnapshot`(전체 현황·에픽마다), `wait` 입력, 적재 때 `warm()`, `githubTtlMs`·소유자 1시간·끝난 세션 `inspect` 재사용·동시 4개, `GITHUB_CACHE_MS` 삭제, 화면 컴포넌트의 `host` 속성 삭제(키에서 빠져 쓰이지 않음), C16·C37 시험을 새 값으로 고침 · C70~C76·C88 완료 표시. 잠정 결정 기록: ① 입구가 `queryClient`·`AppState`를 넘기고, 둘 중 하나라도 없는 맨 등록(C35)은 사전 로딩을 시작하지 않는다(`client/logic/`은 둘을 값으로 가져올 수 없음), ② 스냅숏 시각은 새로 만들기를 시작한 시각(값의 `checkedAt`과 같은 쪽으로 보수적), ③ `wait: true`는 이미 진행 중인 새로 만들기가 있으면 그것을 함께 기다린다(R42 「하나만」), ④ 「지금 다시 읽기」는 전체 현황과 고른 에픽을 `wait: true`로 기다리고 나머지 조회(승인 대기함·미리 보기)는 전처럼 무효화, ⑤ 사전 로딩 한 묶음은 승인 대기함과 전체 현황을 함께 부르고 전체 현황이 오면 열린 에픽을 한꺼번에 부르며, 전체 현황을 못 읽은 묶음은 에픽을 건너뛴다. 실패는 캐시에 쓰지 않아 화면에 오류로 번지지 않는다(값이 없을 때는 화면 자신의 조회가 오류를 보인다), ⑥ 사전 로딩 타이머는 `active`인 동안만 있고, `active`가 되면 한 묶음을 바로 부르고 그때부터 10초 주기를 다시 센다, ⑦ 에픽 상세 조회는 캐시의 전체 현황에서 열린 카드이면 주기를 돌리지 않는다, ⑧ 한 주기 GitHub 비용은 마지막으로 만든 전체 현황에서 센다(첫 전체 현황 전에는 15초 하한, 목록을 못 읽은 저장소도 `issue list` 1), ⑨ 끝난 세션 `inspect` 재사용은 체인 구성원 읽기에만 쓰고 승인 대기함의 주인 확인은 호출마다 읽는다, ⑩ R42 이전 전제(호출마다 새로 읽음)로 쓰인 C14·C16·C82 시험의 반복 호출에 `wait: true`를 붙였다(단언은 그대로) | 이 스펙 인터페이스(`index.client.tsx` 한 줄, `register.ts` 행)·완료 기준·잠정 결정 | 에픽 #46 T2 — 사용자 지시(2026-11-29): 대시보드에 들어갈 때 로딩 대기 없애기 |
 | 2026-11-29 | #46 T2 재작업(독립 리뷰 반영) — 전체 현황 카드의 흐림도 `checkedAt`으로 다시 계산(`staleAt`, `client/overview.tsx` — R41 미충족 수정), `inspect` 동시 4개를 체인마다가 아니라 서비스 전체 한도로(`limiter`, `mapLimit` 삭제 — 실측 12개 → 4개), 제어 뒤 다시 읽기가 전체 현황과 그 제어의 에픽을 `wait: true`로 기다림(`useControl`에 에픽 인자, `client/logic/queries.ts` `rereadNow` — 「지금 다시 읽기」와 같은 함수), 화면 조회 설정을 `overviewQuery`·`epicQuery`로 빼 렌더러 없이 시험, C70·C71·C73·C75·C76·C88 문구 확장과 C89 신설(다시 읽기의 `wait`·처리기 통과·서비스와 제어의 실행기 공유), C86·T6 판정 범위에 C89 추가, `server/parallel.ts` 접점의 「최대 10초」를 제어 뒤 다시 읽기 기준으로 고침. 잠정 결정 기록: ① 제어의 에픽은 호출하는 컴포넌트가 넘긴다(승인 대기 기록은 `record.epic`, 없으면 전체 현황만), ② 다시 읽기는 기다린 두 키만 무효화에서 빼고 다른 에픽 쿼리는 무효화한다(이전 「지금 다시 읽기」는 에픽 쿼리를 모두 뺐다 — 보이지 않는 쿼리는 표시만 바뀐다), ③ 제어 단추의 진행 중 표시는 기다린 다시 읽기가 끝날 때까지 남는다(T2 전 `invalidateQueries`를 기다리던 것과 같음), ④ `inspect` 한도는 대기 순서대로 자리를 넘기고 승인 대기함의 주인 확인 `inspect`도 같은 한도를 쓴다, ⑤ 스냅숏 실패 처리 코드는 리뷰 실측대로 이미 맞아 고치지 않고 시험만 더했다, ⑥ (2차 리뷰) T2 잠정 결정 ③을 바꾼다 — `wait: true`는 요청 전에 시작한 새로 만들기에 얹히지 않고 그 뒤 한 번 더 만든 값을 받는다(그동안의 `wait` 요청이 공유, 동시에 도는 새로 만들기는 하나 — R41 「요청 뒤에 새로 읽은 값」, R42 문구 수정), ⑦ (2차 리뷰) `useControl`의 mutation 설정을 `controlMutation`으로 빼 시험(`onSettled`가 그 에픽으로 다시 읽기를 기다림), C89 다시 읽기 시험은 쿼리 관찰자를 붙인 채 `wait`를 확인. 시험이 닿지 않는 범위(미검증): 훅이 `controlMutation`·`rereadNow`를 쓰는지, 승인 대기함이 `record.epic` 대신 `null`을 넘기거나 `useRefresh`가 `selected` 대신 `null`을 넘기는 회귀(렌더 접점의 `useRpc`가 던지고 mutation을 돌리지 않아 붙잡지 못함 — C86/T6 리뷰가 읽어 판정) | 이 스펙 R41·R42·R43·완료 기준 C70·C71·C73·C75·C76·C88·C89·C86, `server/parallel.ts` 접점 행, 시험 파일 목록, T2·T6 행 | 에픽 #46 T2 독립 리뷰(정확성 BLOCK F1, 시험 강도 BLOCK MF1)와 2차 델타 리뷰(N1 필수, N2·N3) 반영 |
+| 2026-11-29 | #47 T1 기존 이슈 등록 개정 — 비목표 「GitHub 쓰기」에 `epic` 라벨 추가 1종 예외(`gh issue edit <n> --repo <r> --add-label epic`), G7, R50~R58, 「기존 이슈 등록」 절(실측·흐름 다이어그램·판정 표·실행 결과·아이콘 표), 「#47 기존 이슈 등록 접점」, C90~C107, 태스크 표, U30~U34, R20 허용 목록·R22 경로·구성도 간선 이름 한 구절씩. 잠정 결정 D80~D94: ① 쓰기는 argv 하나, 라벨 이름은 상수, 지우지 않음 ② 입구는 전체 현황 맨 위 `ListPlus`, 펼침 판 ③ 저장소 1개면 고정, 여럿이면 미리 고르지 않음 ④ 판정 9행 — 이슈 순서에 설정·PR 번호·Paseo 읽기 실패 행을 끼움(`gh issue view`가 PR 번호에 PR을 돌려줌을 실측) ⑤ 「이슈 없음」은 stderr 문구로 가림(실행기 실패에 `stderr`) ⑥ 끝난 세션·레인 세션도 「세션 있음」 ⑦ 제목·프롬프트는 신뢰 작성자만 ⑧ 지문 = 제목·「다음」·태스크 절 유무 ⑨ 제공자 기본값 없음 ⑩ 프롬프트는 R14와 같은 함수 ⑪ 검사 전부 → 라벨 → 세션, 세션 실패 시 라벨 유지 ⑫ 잠금 두 키(`register:`·`epic:`)와 2분 보유가 세션 없는 재개도 막음 ⑬ 라벨 성공 시 그 저장소의 `gh issue list` 재사용 값 버림 ⑭ 새 아이콘 6개 ⑮ 실환경 실행은 선택 | 이 스펙 | 에픽 #47 T1(사용자 지시 2026-11-29) |
+| 2026-11-29 | #47 T1 재작업(독립 리뷰 BLOCK 반영) — ① 2분 뿌리 보유를 등록과 세션 없는 재개의 `run` 0·시간 초과 모두에서 남기고, 판정 8행이 그 보유와 R47 띄운 레인 기록을 봄(재개 경로의 기록 변경 — D91, C98 사례 6개) ② 라벨 뒤 그 저장소 목록의 재사용 값과 진행 중 읽기 공유를 끊고, 스냅숏은 #46 T2가 개정하는 R42(먼저 시작한 새로 만들기 뒤의 새로 만들기를 기다림)에 기댐을 명시(R56·R57·D92, C99에 진행 중 경우 둘) ③ 다시 읽기는 #46 T2 `rereadNow`를 씀 ④ 새 거절 사유 6개와 `label` 단계의 화면 글, `busy` 글을 「같은 대상」으로, T3 산출물에 `view.ts`, C108 신설 ⑤ C91을 만들 수 있는 쌍만으로 다시 씀 ⑥ C90을 내보낸 `READ_KINDS`·`CONTROL_KINDS`와 읽기 허용 목록으로 ⑦ 지문에 `<repo>#<n>`, 미리 보기가 `repo`·`issue`를 돌려주고 대상이 바뀌면 「등록」 닫힘(D87, C92·C102) ⑧ ADR 068 「개정」 절을 T1로 옮김. 낮은 지적 반영: 제목 채움은 처음 걸린 행과 무관(D86, 닫힘+신뢰 밖 사례), `run` 단계 성공이면 다시 읽기, 목록 상한 100건 한정, 라벨 시간 초과 뒤 카드 지연, 라벨 없는 「세션 있음」 경고 줄 | 이 스펙 R50·R52·R54~R57, 「기존 이슈 등록」 절, 접점, C90~C93·C98·C99·C102·C103·C106·C108, D86·D87·D91·D92, 태스크 표 | 에픽 #47 T1 독립 리뷰(F1 High, F2~F8 Med) |
