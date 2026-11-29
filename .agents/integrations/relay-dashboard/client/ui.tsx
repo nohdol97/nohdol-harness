@@ -1,8 +1,12 @@
 import type { PluginHostProps } from "@getpaseo/plugin/client";
+import { Icon } from "@getpaseo/plugin/client/ui";
 import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
-import { NotImplementedError } from "../shared/not-implemented";
-import type { ChainState, pendingFor, Shown, Sourced as SourcedValue } from "./logic/view";
+import { type IconEntry, STATE_ICON, toneColor } from "./logic/icons";
+import {
+  type ChainState, contextView, freshnessOf, GAUGE_MAX_TOKENS, type pendingFor, progressView, ROTATE_AT_TOKENS, type Shown,
+  type Sourced as SourcedValue, WARN_AT_TOKENS,
+} from "./logic/view";
 
 // React Native primitives only (spec R1). Colors come from the host theme.
 
@@ -98,28 +102,122 @@ export function Row({ compact, children }: { compact: boolean; children: ReactNo
   return <View style={{ flexDirection: compact ? "column" : "row", flexWrap: "wrap", gap: 8 }}>{children}</View>;
 }
 
-// #45 T0 stubs for the shared display elements (spec 「새 순수 함수」·「화면 렌더」); T3 builds them. The props are
-// provisional: they carry what each criterion (C47–C52) feeds in, and T3 may refine them with the tests.
+// Shared display elements (spec 「화면 충실도」 B1·B5·B6, R29–R33): the components T3 builds; the screens compose them.
 
-export function StateBadge(props: { state: ChainState | "unknown"; colors: Colors }): never {
-  throw new NotImplementedError("C47");
+/** Source text (`data`), a formatted value (`value`) or a conditional line (`warn`) — the B2/B3 text-budget classes. */
+export function Data({ colors, children, testID = "data", lines, color, bold, size = 13 }: {
+  colors: Colors; children: ReactNode; testID?: "data" | "value" | "warn"; lines?: number; color?: string; bold?: boolean; size?: number;
+}) {
+  return (
+    <Text testID={testID} numberOfLines={lines} style={{ color: color ?? colors.foreground, fontSize: size, fontWeight: bold ? "700" : "400" }}>
+      {children}
+    </Text>
+  );
 }
 
-export function Gauge(props: {
+function ToneIcon({ entry, colors }: { entry: IconEntry; colors: Colors }) {
+  return <Icon name={entry.icon} size={14} color={toneColor(colors, entry.tone)} />;
+}
+
+/** State = color + icon + text (B6); the accessibility name is the full state. */
+export function StateBadge({ state, colors }: { state: ChainState | "unknown"; colors: Colors }) {
+  const entry = STATE_ICON[state];
+  return (
+    <View testID="badge" accessibilityLabel={state === "unknown" ? "확인 안 됨" : state} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+      <ToneIcon entry={entry} colors={colors} />
+      <Text style={{ color: toneColor(colors, entry.tone), fontSize: 12, fontWeight: "600" }}>{entry.label}</Text>
+    </View>
+  );
+}
+
+/** The 0–120k context bar with the 80k warning line and the 100k rotation line (R31); the card variant is the small one. */
+export function Gauge({ context, alive, waiting, now, variant, colors }: {
   context: SourcedValue<{ tokens: number | null; reason: string | null }>;
   alive: boolean; waiting: boolean; now: number; variant: "panel" | "card"; colors: Colors;
-}): never {
-  throw new NotImplementedError("C48");
+}) {
+  const v = contextView(context, alive, now, waiting);
+  const panel = variant === "panel";
+  const at = (tokens: number) => pct(tokens / GAUGE_MAX_TOKENS);
+  const tone = toneColor(colors, v.tone);
+  return (
+    <View testID="gauge" accessibilityLabel={v.fill === null ? v.text : `${v.label} ${v.text}${v.status ? ` · ${v.status}` : ""}`} style={{ gap: 4, opacity: v.dim ? 0.5 : 1 }}>
+      {v.fill === null ? (
+        <Data colors={colors} testID="warn" color={colors.foregroundMuted} size={12}>{panel ? v.text : v.text.split(" — ")[0]}</Data>
+      ) : (
+        <>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", gap: 6 }}>
+            <Data colors={colors} testID="value" size={panel ? 28 : 12} bold>{v.text}</Data>
+            {panel ? <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>{v.scale}</Text> : null}
+            {panel && v.status ? <Text style={{ color: tone, fontSize: 12, fontWeight: "600" }}>{v.status}</Text> : null}
+          </View>
+          <View style={{ height: panel ? 10 : 6, borderRadius: 3, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface2, position: "relative" }}>
+            <View testID="gauge-fill" style={{ position: "absolute", top: 0, bottom: 0, left: 0, width: pct(v.fill), borderRadius: 3, backgroundColor: tone }} />
+            {panel ? <View testID="tick-80" style={{ position: "absolute", top: 0, bottom: 0, left: at(WARN_AT_TOKENS), width: 1, backgroundColor: colors.border }} /> : null}
+            <View testID="tick-100" style={{ position: "absolute", top: 0, bottom: 0, left: at(ROTATE_AT_TOKENS), width: 2, backgroundColor: colors.foreground }} />
+          </View>
+          {panel ? (
+            <View style={{ height: 16, position: "relative" }}>
+              <Text style={{ position: "absolute", left: at(WARN_AT_TOKENS), color: colors.foregroundMuted, fontSize: 11 }}>80k</Text>
+              <Text style={{ position: "absolute", left: at(ROTATE_AT_TOKENS), color: colors.foregroundMuted, fontSize: 11 }}>100k</Text>
+            </View>
+          ) : null}
+        </>
+      )}
+    </View>
+  );
 }
 
-export function ProgressBar(props: { done: number; total: number; state: ChainState | null; colors: Colors }): never {
-  throw new NotImplementedError("C49");
+const pct = (ratio: number): `${number}%` => `${+(ratio * 100).toFixed(2)}%`;
+
+/** One segment per task (R32·R33): done, the current one, the rest as the bar's own ground. */
+export function ProgressBar({ done, total, state, colors }: { done: number; total: number; state: ChainState | null; colors: Colors }) {
+  return (
+    <View testID="progress" accessibilityLabel={`태스크 ${done}/${total} 완료`} style={{ flexDirection: "row", gap: 2 }}>
+      {progressView(done, total, state).map((tone, i) => (
+        <View key={i} testID="seg" style={{ flex: 1, height: 6, borderRadius: 2, backgroundColor: tone === "idle" ? colors.border : toneColor(colors, tone) }} />
+      ))}
+    </View>
+  );
 }
 
-export function Freshness(props: { values: SourcedValue<unknown>[]; now: number; colors: Colors }): never {
-  throw new NotImplementedError("C50");
+/** The one freshness mark (B1, D52): a filled dot when fresh, an empty dot + 「<출처> N분 전」 when stale, CircleHelp + text when unknown. */
+export function Freshness({ values, now, colors }: { values: SourcedValue<unknown>[]; now: number; colors: Colors }) {
+  const f = freshnessOf(values, now);
+  const color = f.state === "stale" ? colors.statusWarning : colors.foregroundMuted;
+  return (
+    <View testID="fresh" accessibilityLabel={f.a11y} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+      {f.state === "unknown" ? (
+        <ToneIcon entry={STATE_ICON.unknown} colors={colors} />
+      ) : (
+        <View style={f.state === "fresh"
+          ? { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.statusSuccess }
+          : { width: 8, height: 8, borderRadius: 4, borderWidth: 1, borderColor: colors.statusWarning }} />
+      )}
+      {f.text === null ? null : <Data colors={colors} testID={f.state === "unknown" ? "warn" : "value"} color={color} size={12}>{f.text}</Data>}
+    </View>
+  );
 }
 
-export function PendingCallout(props: { pending: NonNullable<ReturnType<typeof pendingFor>>; colors: Colors; onReview(): void }): never {
-  throw new NotImplementedError("C52");
+/** The blocked notice on a waiting epic (D55): kind · waited, what the record asks, and the way into the inbox. */
+export function PendingCallout({ pending, colors, onReview }: { pending: NonNullable<ReturnType<typeof pendingFor>>; colors: Colors; onReview(): void }) {
+  const cta = pending.kind === "confirm" ? "승인 검토" : "답하기";
+  return (
+    <View testID="callout" style={{ gap: 8, padding: 10, borderRadius: 8, borderWidth: 2, borderColor: colors.statusWarning, backgroundColor: colors.surface2 }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+        <ToneIcon entry={STATE_ICON["응답 대기"]} colors={colors} />
+        <Text style={{ color: colors.statusWarning, fontSize: 13, fontWeight: "700" }}>{pending.kind === "confirm" ? "승인 대기" : "질문"}</Text>
+        <Data colors={colors} testID="value" color={colors.statusWarning}>{pending.waited}</Data>
+      </View>
+      <Data colors={colors} lines={2}>{pending.what}</Data>
+      <Pressable
+        testID="cta"
+        accessibilityRole="button"
+        accessibilityLabel={cta}
+        onPress={onReview}
+        style={({ pressed }) => ({ minHeight: 44, paddingHorizontal: 12, borderRadius: 8, justifyContent: "center", backgroundColor: colors.statusWarning, opacity: pressed ? 0.7 : 1 })}
+      >
+        <Text style={{ color: colors.accentForeground, fontSize: 13, fontWeight: "700" }}>{cta}</Text>
+      </Pressable>
+    </View>
+  );
 }

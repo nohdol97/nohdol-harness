@@ -74,18 +74,30 @@ const CONTEXT_REASON: Record<string, string> = {
   "no-usage": "확인 안 됨 — 사용량 기록 없음",
 };
 
-/** Context gauge (R7 ⑤, D14): live sessions against the 100k rotation line, ended ones as the last measurement. */
+/** Gauge scale (R31, D59): 0–120k, a warning line at 80k and the rotation line at 100k. */
+export const GAUGE_MAX_TOKENS = 120_000;
+export const WARN_AT_TOKENS = 80_000;
+
+/** Context gauge (R7 ⑤, R31, D14): live sessions against the rotation line, ended ones as the last measurement. */
 export function contextView(
   context: Sourced<{ tokens: number | null; reason: string | null }>,
   alive: boolean,
   now: number,
-): { label: string; text: string; ratio: number | null; dim: boolean; caption: string } {
+  waiting = false,
+): { label: string; text: string; fill: number | null; tone: Tone; status: string | null; scale: string; dim: boolean; caption: string } {
   const label = alive ? "컨텍스트 / 100k 교대선" : "마지막 측정값";
+  const scale = alive ? "/ 100k 교대선" : "마지막 측정값";
   const s = shown(context, now);
-  if (!s.known) return { label, text: s.text, ratio: null, dim: false, caption: s.caption };
+  const none = { label, scale, fill: null, tone: "idle" as const, status: null, caption: s.caption };
+  if (!s.known) return { ...none, text: s.text, dim: false };
   const { tokens, reason } = s.value;
-  if (tokens === null) return { label, text: (reason && CONTEXT_REASON[reason]) ?? "확인 안 됨", ratio: null, dim: s.dim, caption: s.caption };
-  return { label, text: `${Math.round(tokens / 1000)}k`, ratio: Math.min(1, tokens / ROTATE_AT_TOKENS), dim: s.dim, caption: s.caption };
+  if (tokens === null) return { ...none, text: (reason && CONTEXT_REASON[reason]) ?? "확인 안 됨", dim: s.dim };
+  const base = { label, scale, text: `${Math.round(tokens / 1000)}k`, fill: Math.min(1, tokens / GAUGE_MAX_TOKENS), dim: s.dim, caption: s.caption };
+  if (!alive) return { ...base, tone: "idle", status: null };
+  if (waiting) return { ...base, tone: "idle", status: "대기" };
+  if (tokens >= ROTATE_AT_TOKENS) return { ...base, tone: "warn", status: "교대 중" };
+  if (tokens >= WARN_AT_TOKENS) return { ...base, tone: "warn", status: "교대 임박" };
+  return { ...base, tone: "run", status: `여유 ${Math.round((ROTATE_AT_TOKENS - tokens) / 1000)}k` };
 }
 
 export interface ChainControls {
@@ -236,25 +248,46 @@ export function requestErrorText(error: unknown): string {
   return `요청 결과 확인 안 됨 — 다시 읽은 뒤 확인${detail ? ` (${detail})` : ""}`;
 }
 
-// #45 T0 stubs for the new pure functions (spec 「새 순수 함수」); the task named in each criterion implements them.
+const WORST: Record<Sourced<unknown>["state"], number> = { fresh: 0, stale: 1, unknown: 2 };
+const sourceLabel = (source: string) => SOURCE_LABEL[source] ?? source;
 
-type Card = OverviewOutput["cards"][number];
-
+/** The one freshness a card or header shows (B1, D52): the worst value, the older read among equals. */
 export function freshnessOf(values: Sourced<unknown>[], now: number): { state: "fresh" | "stale" | "unknown"; text: string | null; a11y: string } {
-  throw new NotImplementedError("C50");
+  const worst = values.reduce<Sourced<unknown> | null>((w, v) => {
+    if (!w || WORST[v.state] > WORST[w.state]) return v;
+    return WORST[v.state] === WORST[w.state] && Date.parse(v.checkedAt) < Date.parse(w.checkedAt) ? v : w;
+  }, null);
+  const a11y = values.map((v) => `${sourceLabel(v.source)} ${v.state === "unknown" ? `확인 안 됨 (${ago(v.checkedAt, now)} 읽음)` : ago(v.checkedAt, now)}`).join(", ");
+  if (!worst || worst.state === "fresh") return { state: "fresh", text: null, a11y };
+  const at = worst.state === "unknown" ? "확인 안 됨" : ago(worst.checkedAt, now);
+  return { state: worst.state, text: `${sourceLabel(worst.source)} ${at}`, a11y };
 }
 
+/** One tone per task segment (R32·R33): done, the current one (run, or warn when waiting for a reply), the rest idle. */
 export function progressView(done: number, total: number, state: ChainState | null): Tone[] {
-  throw new NotImplementedError("C49");
+  const current: Tone | null = state === "진행 중" || state === "멈춤 예약됨" ? "run" : state === "응답 대기" ? "warn" : null;
+  return Array.from({ length: total }, (_, i): Tone => (i < done ? "done" : i === done && current ? current : "idle"));
 }
 
+/** The oldest pending record that points at this epic, as the card's blocked notice (D55); null when the inbox is unread. */
 export function pendingFor(
   approvals: ApprovalsOutput | undefined,
   repo: string,
   issue: number,
+  now: number,
 ): { kind: "confirm" | "question"; what: string; waited: string; task: string | null } | null {
-  throw new NotImplementedError("C54");
+  const inbox = approvals?.inbox;
+  if (!inbox || inbox.state === "unknown") return null;
+  const mine = [...inbox.value.confirm, ...inbox.value.question].filter((r) => r.epic?.repo === repo && r.epic.issue === issue);
+  const oldest = mine.reduce<(typeof mine)[number] | null>((o, r) => (!o || Date.parse(r.createdAt) < Date.parse(o.createdAt) ? r : o), null);
+  if (!oldest) return null;
+  const minutes = Math.floor(Math.max(0, now - Date.parse(oldest.createdAt)) / 60_000);
+  return { kind: oldest.kind, what: oldest.what, waited: Number.isNaN(minutes) ? "시각 확인 안 됨" : `${minutes}분째`, task: oldest.task };
 }
+
+// #45 T0 stubs for the new pure functions (spec 「새 순수 함수」); the task named in each criterion implements them.
+
+type Card = OverviewOutput["cards"][number];
 
 export function overviewGroups(cards: Card[]): { id: "need" | "active" | "done"; title: string; cards: Card[] }[] {
   throw new NotImplementedError("C53");
@@ -264,7 +297,7 @@ export function heroView(epic: EpicOutput): { label: string; tone: Tone } {
   throw new NotImplementedError("C56");
 }
 
-export function taskStatus(epic: EpicOutput, approvals: ApprovalsOutput | undefined): { status: "done" | "current" | "blocked" | "wait"; note: string | null }[] {
+export function taskStatus(epic: EpicOutput, approvals: ApprovalsOutput | undefined, now: number): { status: "done" | "current" | "blocked" | "wait"; note: string | null }[] {
   throw new NotImplementedError("C59");
 }
 

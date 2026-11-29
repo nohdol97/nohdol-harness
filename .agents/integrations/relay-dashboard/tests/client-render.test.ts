@@ -243,7 +243,7 @@ const STATE_EXPECT: [state: string, icon: string, tone: keyof typeof TONE, short
   ["unknown", "CircleHelp", "idle", "확인 안 됨"],
 ];
 
-expectedFailure("C47 (R30·B6): StateBadge holds one Icon and one Text in the table's tone color, named by the full state", async () => {
+test("C47 (R30·B6): StateBadge holds one Icon and one Text in the table's tone color, named by the full state", async () => {
   assert.deepEqual(STATE_EXPECT.map((e) => e[0]).filter((s) => s !== "unknown").sort(), [...chainStates].sort(), "the table covers every chain state");
   for (const [state, icon, tone, short] of STATE_EXPECT) {
     const r = await component("StateBadge", { state });
@@ -259,11 +259,15 @@ expectedFailure("C47 (R30·B6): StateBadge holds one Icon and one Text in the ta
   for (const [tone, color] of Object.entries(TONE)) assert.equal(toneColor(C, tone as keyof typeof TONE), color, `toneColor ${tone}`);
 });
 
-expectedFailure("C48 (R31): Gauge draws the 0–120k bar with 80k and 100k ticks; contextView gives fill, tone and status", async () => {
+test("C48 (R31): Gauge draws the 0–120k bar with 80k and 100k ticks; contextView gives fill, tone and status", async () => {
   const live = await gauge(72_000);
   const [g] = live.byTestID("gauge");
   assert.ok(g, "gauge");
   assertGeometry(g, "60%");
+  const ground = parentOf(g, within(g, "gauge-fill")[0]);
+  assert.ok(ground, "the bar ground holds the fill");
+  assert.equal(ground.style["background-color"], C.surface2, "the bar ground is surface2");
+  assert.notEqual(within(g, "tick-80")[0].style["background-color"], ground.style["background-color"], "the 80k line contrasts with the bar ground");
   assert.ok(g.text.includes("72k"), "「72k」 is shown");
   const [warnBar] = within((await gauge(88_000)).byTestID("gauge")[0], "gauge-fill");
   assert.equal(warnBar.style["background-color"], C.statusWarning, "88k fills statusWarning");
@@ -279,21 +283,25 @@ expectedFailure("C48 (R31): Gauge draws the 0–120k bar with 80k and 100k ticks
   const [small] = card.byTestID("gauge");
   assert.ok(small.text.includes("확인 안 됨") && !small.text.includes("산출하지 않음"), "the card gauge shows only 「확인 안 됨」");
   assert.ok(all(small).some((n) => n.label?.includes(reason)), "the full reason is in the accessibility name");
-  type NextContextView = (c: Sourced<{ tokens: number | null; reason: string | null }>, alive: boolean, now: number, waiting?: boolean) =>
-    { fill: number | null; tone: string; status: string | null; ratio?: unknown };
-  const view = contextView as unknown as NextContextView; // T3 changes the signature; drop the cast then
-  const v72 = view(gaugeContext(72_000), true, nowMs, false);
+  const v72 = contextView(gaugeContext(72_000), true, nowMs, false);
   assert.equal(v72.fill, 0.6);
   assert.equal(v72.tone, "run");
   assert.equal(v72.status, "여유 28k");
   assert.ok(!("ratio" in v72), "ratio is gone");
-  assert.equal(view(gaugeContext(88_000), true, nowMs, false).tone, "warn");
-  const waiting = view(gaugeContext(72_000), true, nowMs, true);
+  assert.equal(contextView(gaugeContext(88_000), true, nowMs, false).tone, "warn");
+  const waiting = contextView(gaugeContext(72_000), true, nowMs, true);
   assert.deepEqual([waiting.tone, waiting.status], ["idle", "대기"]);
-  assert.equal(view(gaugeContext(130_000), true, nowMs, false).fill, 1);
+  assert.equal(contextView(gaugeContext(130_000), true, nowMs, false).fill, 1);
+  for (const [tokens, status, tone] of [[79_999, "여유 20k", "run"], [80_000, "교대 임박", "warn"], [100_000, "교대 중", "warn"]] as const) {
+    const edge = contextView(gaugeContext(tokens), true, nowMs, false);
+    assert.deepEqual([edge.status, edge.tone], [status, tone], `${tokens} tokens`);
+  }
+  const bar = (await gauge(72_000, { variant: "card" })).byTestID("gauge")[0];
+  assert.equal(within(bar, "tick-80").length, 0, "the card bar draws no 80k line");
+  assert.equal(within(bar, "tick-100").length, 1, "the card bar draws the 100k line");
 });
 
-expectedFailure("C49 (R32·R33): ProgressBar colors the segments by progressView and names itself 「태스크 4/7 완료」", async () => {
+test("C49 (R32·R33): ProgressBar colors the segments by progressView and names itself 「태스크 4/7 완료」", async () => {
   const colors = async (state: string | null) => {
     const r = await component("ProgressBar", { done: 4, total: 7, state });
     const [bar] = r.byTestID("progress");
@@ -310,7 +318,7 @@ expectedFailure("C49 (R32·R33): ProgressBar colors the segments by progressView
   assert.deepEqual(progressView(4, 7, "진행 중"), ["done", "done", "done", "done", "run", "idle", "idle"]);
 });
 
-expectedFailure("C50 (R29 B1·R4): freshnessOf picks the worst value, and Freshness draws a dot, 「<출처> N분 전」 or CircleHelp", async () => {
+test("C50 (R29 B1·R4): freshnessOf picks the worst value, and Freshness draws a dot, 「<출처> N분 전」 or CircleHelp", async () => {
   const { freshnessOf } = await import("../client/logic/view");
   const gh = (state: "fresh" | "stale" | "unknown", min: number) => sourced("github", state, min, null);
   const px = (state: "fresh" | "stale" | "unknown", min: number) => sourced("paseo", state, min, null);
@@ -318,6 +326,8 @@ expectedFailure("C50 (R29 B1·R4): freshnessOf picks the worst value, and Freshn
   assert.deepEqual([allFresh.state, allFresh.text], ["fresh", null]);
   const stale = freshnessOf([gh("stale", 26), px("fresh", 0.2)], nowMs);
   assert.deepEqual([stale.state, stale.text], ["stale", "GitHub 26분 전"]);
+  const unk = freshnessOf([gh("fresh", 1), px("unknown", 7)], nowMs).a11y;
+  for (const part of ["GitHub", "1분 전", "Paseo", "7분 전"]) assert.ok(unk.includes(part), `unknown a11y has ${part}`);
   for (const part of ["GitHub", "Paseo", "26분 전"]) assert.ok(stale.a11y.includes(part), `a11y has ${part}`);
   assert.equal(freshnessOf([gh("stale", 15), px("stale", 20)], nowMs).text, "Paseo 20분 전", "equal states: the older read wins");
   assert.deepEqual(freshnessOf([gh("stale", 26), px("unknown", 0)], nowMs).text, "Paseo 확인 안 됨", "unknown beats stale");
@@ -361,12 +371,12 @@ function clientTsx(): string[] {
   return out;
 }
 
-expectedFailure("C51 (R30): no color literals in client tsx, Lucide names only from the icons table, ICON_NAMES inside the 30 checked names", async () => {
+test("C51 (R30): no color literals in client tsx, Lucide names only from the icons table, ICON_NAMES inside the 30 checked names", async () => {
   assert.equal(LUCIDE.size, 30);
   for (const file of clientTsx()) {
     const source = readFileSync(file, "utf8");
     const where = file.slice(PLUGIN_DIR.length + 1);
-    assert.doesNotMatch(source, /(["'`])#[0-9a-fA-F]{3,8}\1|\brgba?\(|\bhsla?\(/, `${where}: color literal`);
+    assert.doesNotMatch(source, /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/, `${where}: color literal`);
     for (const name of LUCIDE) assert.doesNotMatch(source, new RegExp(`["'\`]${name}["'\`]`), `${where}: Lucide name ${name} written directly`);
   }
   const { ICON_NAMES } = await import("../client/logic/icons");
@@ -374,7 +384,7 @@ expectedFailure("C51 (R30): no color literals in client tsx, Lucide names only f
   for (const name of ICON_NAMES) assert.ok(LUCIDE.has(name), `ICON_NAMES: ${name} is not in the checked list`);
 });
 
-expectedFailure("C52 (R30 B5): StateBadge, PendingCallout and an unknown Freshness each hold Icons that keep their meaning unpainted", async () => {
+test("C52 (R30 B5): StateBadge, PendingCallout and an unknown Freshness each hold Icons that keep their meaning unpainted", async () => {
   const pending = { kind: "confirm", what: "prod 클러스터에 적용", waited: "32분째", task: "I4" };
   const shots = [
     await component("PendingCallout", { pending, onReview() {} }),

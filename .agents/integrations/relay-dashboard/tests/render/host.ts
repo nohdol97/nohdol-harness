@@ -26,6 +26,7 @@ const EXPAND: Record<string, string[]> = {
 const ALLOWED = new Set([
   "alignItems", "backgroundColor", "borderColor", "borderRadius", "borderWidth", "color", "flex", "flexDirection", "flexWrap",
   "fontSize", "fontWeight", "gap", "justifyContent", "lineHeight", "minHeight", "minWidth", "opacity", "padding",
+  "bottom", "height", "left", "position", "top", "width",
   ...Object.keys(EXPAND),
 ]);
 const VIEW_DEFAULTS = { display: "flex", flexDirection: "column", position: "relative", boxSizing: "border-box" };

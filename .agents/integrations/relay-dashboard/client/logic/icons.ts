@@ -1,26 +1,94 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import { NotImplementedError } from "../../shared/not-implemented";
 import type { endReasons } from "../../shared/contracts";
 import type { ChainState } from "./view";
 
-// Icon and tone tables (spec 「아이콘 집합」·「상태 색 토큰」, D50·D51). #45 T0 stubs: T3 owns this file.
+// Icon and tone tables (spec 「아이콘 집합」·「상태 색 토큰」, D50·D51): the one place Lucide names and tone colors are decided.
 
 export type Tone = "run" | "warn" | "danger" | "done" | "idle" | "ok";
 export interface IconEntry { icon: string; tone: Tone; label: string }
 
-const unbuilt = (criterion: string): never => {
-  throw new NotImplementedError(criterion);
+const TONE_TOKEN: Record<Tone, keyof PluginTheme["colors"]> = {
+  run: "accent", warn: "statusWarning", danger: "statusDanger", done: "foreground", idle: "foregroundMuted", ok: "statusSuccess",
 };
 
 export function toneColor(colors: PluginTheme["colors"], tone: Tone): string {
-  throw new NotImplementedError("C47");
+  return colors[TONE_TOKEN[tone]];
 }
 
-export const ICON_NAMES: readonly string[] = unbuilt("C51");
-export const STATE_ICON: Record<ChainState | "unknown", IconEntry> = unbuilt("C47");
-export const NODE_ICON: Record<"종료" | "진행 중" | "응답 대기" | "예정", IconEntry> = unbuilt("C58");
-export const REASON_ICON: Record<(typeof endReasons)[number], IconEntry> = unbuilt("C58");
-export const TASK_ICON: Record<"done" | "current" | "blocked" | "wait", IconEntry> = unbuilt("C59");
-export const PR_ICON: (state: string) => IconEntry = unbuilt("C59");
-export const RECORD_ICON: Record<"confirm" | "question" | "irreversible", IconEntry> = unbuilt("C61");
-export const ACTION_ICON: Record<string, IconEntry> = unbuilt("C63");
+const entry = (icon: string, tone: Tone, label: string): IconEntry => ({ icon, tone, label });
+
+export const STATE_ICON: Record<ChainState | "unknown", IconEntry> = {
+  "진행 중": entry("CircleDot", "run", "진행 중"),
+  "멈춤 예약됨": entry("CirclePause", "run", "멈춤 예약됨"),
+  "응답 대기": entry("TriangleAlert", "warn", "응답 대기"),
+  "종료 · 현재 태스크 뒤 멈춤": entry("Square", "idle", "현재 태스크 뒤 멈춤"),
+  "종료 · 사용자 중지": entry("Square", "idle", "사용자 중지"),
+  "종료 · 원인 확인 안 됨": entry("Square", "idle", "원인 확인 안 됨"),
+  "세션 없음": entry("CircleDashed", "idle", "세션 없음"),
+  "완료": entry("Check", "done", "완료"),
+  unknown: entry("CircleHelp", "idle", "확인 안 됨"),
+};
+
+export const NODE_ICON: Record<"종료" | "진행 중" | "응답 대기" | "예정", IconEntry> = {
+  "종료": entry("Square", "idle", "종료"),
+  "진행 중": entry("CircleDot", "run", "진행 중"),
+  "응답 대기": entry("TriangleAlert", "warn", "응답 대기"),
+  "예정": entry("CircleDashed", "idle", "예정"),
+};
+
+export const REASON_ICON: Record<(typeof endReasons)[number], IconEntry> = {
+  "완료": entry("Check", "done", "완료"),
+  "후속 세션으로 교대": entry("Repeat", "idle", "교대"),
+  "현재 태스크 뒤 멈춤": entry("CirclePause", "idle", "태스크 뒤 멈춤"),
+  "사용자 중지": entry("OctagonX", "danger", "사용자 중지"),
+  "원인 확인 안 됨": entry("CircleHelp", "idle", "원인 확인 안 됨"),
+};
+
+export const TASK_ICON: Record<"done" | "current" | "blocked" | "wait", IconEntry> = {
+  done: entry("SquareCheck", "done", "완료"),
+  current: entry("SquareDot", "run", "진행 중"),
+  blocked: entry("TriangleAlert", "warn", "막힘"),
+  wait: entry("Square", "idle", "대기"),
+};
+
+export function PR_ICON(state: string): IconEntry {
+  if (state === "MERGED") return entry("GitMerge", "done", "머지됨");
+  if (state === "OPEN") return entry("GitPullRequest", "run", "열림");
+  if (state === "CLOSED") return entry("GitPullRequestClosed", "idle", "닫힘");
+  return entry("GitPullRequest", "idle", "PR");
+}
+
+export const RECORD_ICON: Record<"confirm" | "question" | "irreversible", IconEntry> = {
+  confirm: entry("ShieldAlert", "warn", "확인"),
+  question: entry("MessageCircleQuestion", "warn", "질문"),
+  irreversible: entry("ShieldX", "danger", "복구 불가"),
+};
+
+export const ACTION_ICON = {
+  refresh: entry("RefreshCw", "idle", "새로고침"),
+  github: entry("ExternalLink", "idle", "GitHub"),
+  agent: entry("MessageSquare", "idle", "Paseo 탭"),
+  start: entry("Play", "idle", "시작"),
+  pause: entry("CirclePause", "idle", "멈춤 예약"),
+  stop: entry("OctagonX", "danger", "즉시 중지"),
+  close: entry("X", "idle", "닫기"),
+  send: entry("Send", "idle", "보내기"),
+  overview: entry("LayoutGrid", "idle", "전체 현황"),
+  epic: entry("FileText", "idle", "에픽 상세"),
+  approvals: entry("Inbox", "idle", "승인 대기함"),
+  arrow: entry("ArrowRight", "idle", "다음 세션"),
+  route: entry("Route", "idle", "이어달리기 관제"),
+  tasks: entry("SquareCheck", "idle", "태스크"),
+  merged: entry("GitMerge", "idle", "머지 PR"),
+  sessions: entry("Layers", "idle", "세션"),
+  span: entry("Clock", "idle", "기간"),
+  activity: entry("Clock", "idle", "마지막 활동"),
+} satisfies Record<string, IconEntry>;
+
+const ENTRIES = [
+  ...Object.values(STATE_ICON), ...Object.values(NODE_ICON), ...Object.values(REASON_ICON), ...Object.values(TASK_ICON),
+  PR_ICON("MERGED"), PR_ICON("OPEN"), PR_ICON("CLOSED"), ...Object.values(RECORD_ICON), ...Object.values(ACTION_ICON),
+];
+
+/** Every Lucide name the tables use: the list C51 checks against the names confirmed in the Paseo bundle. */
+export const ICON_NAMES: readonly string[] = [...new Set(ENTRIES.map((e) => e.icon))];

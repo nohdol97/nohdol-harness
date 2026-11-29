@@ -50,9 +50,9 @@ test("T6 view: a truncated PR list is an unknown, not 연결된 PR 없음", () =
 
 test("T6 view: context gauge — live against 100k, ended as last measurement, missing tokens explained", () => {
   const ctx = (tokens: number | null, reason: string | null) => ({ state: "fresh" as const, source: "context", checkedAt: AT, value: { tokens, reason } });
-  assert.deepEqual(contextView(ctx(72_400, null), true, NOW), { label: "컨텍스트 / 100k 교대선", text: "72k", ratio: 0.724, dim: false, caption: "컨텍스트 · 방금 확인" });
+  assert.deepEqual(contextView(ctx(72_400, null), true, NOW), { label: "컨텍스트 / 100k 교대선", text: "72k", fill: 72_400 / 120_000, tone: "run", status: "여유 28k", scale: "/ 100k 교대선", dim: false, caption: "컨텍스트 · 방금 확인" });
   assert.equal(contextView(ctx(130_000, null), false, NOW).label, "마지막 측정값");
-  assert.equal(contextView(ctx(130_000, null), false, NOW).ratio, 1);
+  assert.equal(contextView(ctx(130_000, null), false, NOW).fill, 1);
   assert.equal(contextView(ctx(null, "unsupported-provider"), true, NOW).text, "확인 안 됨 — 이 제공자는 산출하지 않음");
 });
 
