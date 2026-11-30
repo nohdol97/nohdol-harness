@@ -4,6 +4,7 @@ import { diskCache, type EndedEntry } from "./cache";
 import { validateConfig, type Check, type Config } from "./config";
 import { epicLabel } from "./epic-label";
 import { PR_LIMIT, type ExecOutcome, type Executor, type ReadCommand, type Tools } from "./executor";
+import type { FileOps } from "./file-guard";
 import {
   buildLanes,
   chainMembers,
@@ -68,6 +69,8 @@ export interface ServiceDeps {
   exec: Executor;
   readSettings: () => Promise<unknown>;
   now?: () => number;
+  /** R119: open flags and rename/unlink for the disk reads and writes (default `fileOps`). */
+  files?: FileOps;
 }
 
 type Failure = Extract<Read<never>, { ok: false }>;

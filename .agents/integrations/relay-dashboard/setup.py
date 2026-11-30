@@ -18,7 +18,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 sys.dont_write_bytecode = True  # no __pycache__ beside the plugin
 
@@ -47,7 +47,18 @@ class _StepFailed(Exception):
     pass
 
 
-def run(argv: list[str], env: Mapping[str, str]) -> subprocess.CompletedProcess[str]:
+def _kill_tree(argv: list[str]) -> object:
+    return subprocess.run(argv, shell=False, capture_output=True, timeout=120)
+
+
+def run(argv: list[str], env: Mapping[str, str], *, platform: str = sys.platform,
+        popen: Callable[..., subprocess.Popen[bytes]] = subprocess.Popen,
+        kill_tree: Callable[[list[str]], object] = _kill_tree) -> subprocess.CompletedProcess[str]:
+    # T0 stub (#48): the win32 branch and the injected launcher/tree kill are spec R120 work, not yet implemented.
+    if platform == "win32":
+        raise NotImplementedError("C211")
+    if popen is not subprocess.Popen or kill_tree is not _kill_tree:
+        raise NotImplementedError("C210")
     return subprocess.run(argv, shell=False, capture_output=True, text=True, timeout=120, env=dict(env))
 
 

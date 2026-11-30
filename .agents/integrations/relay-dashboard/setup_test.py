@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Install helper and document contracts of the relay dashboard (spec 2026-11-29-relay-dashboard
-R24-R27, C29, C30, C39-C42).
+R24-R27, R120, R121, C29, C30, C39-C42, C210-C212).
 
 setup.py runs against a fake `paseo` executable in a temporary directory; its state (plugin list,
 call log) lives in FAKE_PASEO_STATE. Each test name carries its C number.
@@ -41,6 +41,8 @@ if args == ["--version"]:
     print("paseo 0.18.1"); sys.exit(0)
 if args == ["reload", "--json"]:
     print("{{}}"); sys.exit(0)
+if args == ["plugin", "ls", "--json"] and (state / "raw_utf8").exists():
+    sys.stdout.buffer.write((json.dumps(plugins, ensure_ascii=False) + "\\n").encode("utf-8")); sys.exit(0)
 if args == ["plugin", "ls", "--json"]:
     print(json.dumps(plugins)); sys.exit(0)
 if args[:2] == ["plugin", "install"] and len(args) == 3:
@@ -76,9 +78,9 @@ def load_setup():
 class FakePaseo:
     """A temporary HOME with a fake `paseo`, its plugin list and a Paseo config.json."""
 
-    def __init__(self, plugins=(), config=None):
+    def __init__(self, plugins=(), config=None, name="paseo"):
         self.tmp = Path(tempfile.mkdtemp(prefix="relay-setup-"))
-        self.paseo = self.tmp / "bin" / "paseo"
+        self.paseo = self.tmp / "bin" / name
         self.paseo.parent.mkdir()
         self.paseo.write_text(FAKE_PASEO.format(python=sys.executable), encoding="utf-8")
         self.paseo.chmod(self.paseo.stat().st_mode | stat.S_IXUSR)
@@ -402,6 +404,225 @@ class SetupTest(unittest.TestCase):
         for phrase in ("python3 .agents/integrations/relay-dashboard/setup.py", "without asking", "2026-11-29",
                        "사내", "installation report", "installed", "skipped", "미확인"):
             self.assertIn(phrase, section, phrase)
+
+    @unittest.expectedFailure
+    def test_C212_windows_install_commands_in_both_docs(self):
+        text = (ROOT / ".agents/skills/harness-install/SKILL.md").read_text(encoding="utf-8")
+        section = heading_section(text, r"#{3,4}", "Relay dashboard")
+        self.assertIsNotNone(section, "a ###/#### section titled Relay dashboard")
+        readme = (HERE / "README.md").read_text(encoding="utf-8")
+        for phrase in ("py .agents/integrations/relay-dashboard/setup.py", "paseo.cmd", "npm ci"):
+            self.assertTrue(phrase in section, f"harness-install Relay dashboard section lacks {phrase!r}")
+            self.assertTrue(phrase in readme, f"README lacks {phrase!r}")
+
+    # ---- #48 Windows (R120, C210·C211): platform="win32" on this machine; processes stay the fake paseo ----
+
+    def windows_homes(self, fake):
+        """A USERPROFILE and a HOME, each with its own .paseo/config.json (pluginsEnabled off), and no PASEO_HOME."""
+        profile = fake.tmp / "profile"
+        (profile / ".paseo").mkdir(parents=True)
+        configs = {"USERPROFILE": profile / ".paseo" / "config.json", "HOME": fake.config}
+        for path in configs.values():
+            path.write_text(json.dumps({"version": 1, "pluginsEnabled": False}), encoding="utf-8")
+        del fake.environ["PASEO_HOME"]
+        fake.environ["USERPROFILE"] = str(profile)
+        return configs
+
+    def decoy_real_env(self):
+        """Point this process's HOME, USERPROFILE and PATH at a decoy (restored in cleanup), so a setup.py that reads the
+        real environment instead of `environ` reaches no real Paseo: the decoy `paseo` logs its argv and exits 1."""
+        decoy = Path(tempfile.mkdtemp(prefix="relay-setup-decoy-"))
+        for name in ("home", "profile", "bin"):
+            (decoy / name).mkdir()
+        log = decoy / "decoy-calls.jsonl"
+        paseo = decoy / "bin" / "paseo"
+        paseo.write_text(f"#!{sys.executable}\nimport json, sys\n"
+                         f"open({str(log)!r}, 'a', encoding='utf-8').write(json.dumps(sys.argv[1:]) + '\\n')\n"
+                         "sys.exit(1)\n", encoding="utf-8")
+        paseo.chmod(paseo.stat().st_mode | stat.S_IXUSR)
+        patcher = mock.patch.dict(os.environ, {"HOME": str(decoy / "home"), "USERPROFILE": str(decoy / "profile"),
+                                               "PATH": str(decoy / "bin")})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return lambda: [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
+
+    @unittest.expectedFailure
+    def test_C210_win32_runs_the_steps(self):
+        fake = FakePaseo(plugins=[entry()])
+        code, lines, argv = fake.main(platform="win32")
+        self.assertNotIn("미확인 — 지원 안 되는 OS", lines)
+        self.assertEqual(code, 0, lines)
+        self.assertIn([str(fake.paseo), "plugin", "ls", "--json"], argv)
+        self.assertIn("등록 확인 — nohdol-relay-dashboard 켜짐, 오류 없음", lines)
+
+    @unittest.expectedFailure
+    def test_C210_bare_paseo_runs_and_prints_the_which_path(self):
+        decoy_calls = self.decoy_real_env()
+        fake = FakePaseo(plugins=[entry()])
+        fake.environ["PATH"] = os.pathsep.join([str(fake.paseo.parent), "/usr/bin", "/bin"])
+        code, lines, argv = fake.main(platform="win32", paseo="paseo")
+        self.assertEqual(code, 0, lines)
+        self.assertTrue(argv, "the steps ran")
+        self.assertEqual({a[0] for a in argv}, {str(fake.paseo)}, "every step runs the full path shutil.which found")
+        self.assertIn(f"설정 입력 필요 — paseoCli: {fake.paseo}", lines)
+        self.assertEqual(decoy_calls(), [], "the server's own PATH was never searched")
+
+    @unittest.expectedFailure
+    def test_C210_windows_paseo_home_is_userprofile_even_with_home(self):
+        fake = FakePaseo(plugins=[entry()])
+        configs = self.windows_homes(fake)
+        home_before = configs["HOME"].read_bytes()
+        code, lines, _ = fake.main(platform="win32")
+        self.assertEqual(code, 0, lines)
+        self.assertIs(json.loads(configs["USERPROFILE"].read_text(encoding="utf-8"))["pluginsEnabled"], True)
+        self.assertEqual(configs["HOME"].read_bytes(), home_before, "HOME's config is not Paseo's on Windows")
+
+    def test_C210_macos_paseo_home_is_home_not_userprofile(self):
+        fake = FakePaseo(plugins=[entry()])
+        configs = self.windows_homes(fake)
+        profile_before = configs["USERPROFILE"].read_bytes()
+        code, lines, _ = fake.main(platform="darwin")
+        self.assertEqual(code, 0, lines)
+        self.assertIs(json.loads(configs["HOME"].read_text(encoding="utf-8"))["pluginsEnabled"], True)
+        self.assertEqual(configs["USERPROFILE"].read_bytes(), profile_before)
+
+    @unittest.expectedFailure
+    def test_C210_no_home_is_unconfirmed_and_touches_no_config(self):
+        decoy_calls = self.decoy_real_env()
+        for platform, drop in (("win32", ("PASEO_HOME", "USERPROFILE")), ("darwin", ("PASEO_HOME", "HOME"))):
+            fake = FakePaseo(plugins=[entry()], config={"version": 1, "pluginsEnabled": False})
+            for key in drop:
+                fake.environ.pop(key, None)
+            cwd = Path(tempfile.mkdtemp(prefix="relay-setup-cwd-"))
+            (cwd / ".paseo").mkdir()
+            stray = cwd / ".paseo" / "config.json"
+            stray.write_text(json.dumps({"version": 1, "pluginsEnabled": False}), encoding="utf-8")
+            before = (fake.config.read_bytes(), stray.read_bytes())
+            old = os.getcwd()
+            os.chdir(cwd)
+            try:
+                code, lines, argv = fake.main(platform=platform)
+            finally:
+                os.chdir(old)
+            self.assertIn("미확인 — 홈 디렉터리 없음", lines, platform)
+            self.assertEqual(code, 3, (platform, lines))
+            self.assertEqual((fake.config.read_bytes(), stray.read_bytes()), before, platform)
+            self.assertNotIn([str(fake.paseo), "reload", "--json"], argv, platform)
+            self.assertEqual(installs(argv), [], platform)
+        self.assertEqual(decoy_calls(), [], "no real-environment paseo was run")
+
+    @unittest.expectedFailure
+    def test_C210_korean_utf8_output_is_read_as_utf8(self):
+        fake = FakePaseo(plugins=[entry()])
+        (fake.state / "raw_utf8").touch()
+        code, lines, _ = fake.main(platform="win32")
+        self.assertEqual(code, 0, lines)
+        self.assertIn("등록 확인 — nohdol-relay-dashboard 켜짐, 오류 없음", lines)
+        mod = load_setup()
+        launcher = FakePopen(out="이어달리기 관제".encode("utf-8") + b" \xff")
+        done = mod.run(["paseo", "plugin", "ls", "--json"], {}, platform="win32", popen=launcher, kill_tree=lambda argv: None)
+        self.assertEqual(done.stdout, "이어달리기 관제 \ufffd")
+        self.assertEqual(done.returncode, 0)
+
+    @unittest.expectedFailure
+    def test_C210_win32_source_compare_ignores_case_and_separators(self):
+        variant = str(HERE).upper().replace("/", "\\")
+        fake = FakePaseo(plugins=[entry(installation={"identity": {"kind": "directory", "path": variant}})])
+        code, lines, argv = fake.main(platform="win32")
+        self.assertEqual(code, 0, lines)
+        self.assertIn("플러그인 같은 출처 — 건너뜀", lines)
+        self.assertEqual(installs(argv), [])
+
+    def test_C210_macos_source_compare_stays_exact(self):
+        variant = str(HERE).upper()
+        fake = FakePaseo(plugins=[entry(installation={"identity": {"kind": "directory", "path": variant}})])
+        code, lines, _ = fake.main(platform="darwin")
+        self.assertEqual(code, 1, lines)
+        self.assertIn(f"등록 확인 실패 — 다른 출처에 설치됨: directory:{variant}", lines)
+
+    @unittest.expectedFailure
+    def test_C210_cmd_target_with_a_metacharacter_argument_is_not_run(self):
+        fake = FakePaseo(name="paseo.cmd")
+        mod = load_setup()
+        out, err = io.StringIO(), io.StringIO()
+        odd = fake.tmp / "a&b" / "relay-dashboard"
+        with mock.patch.object(mod, "PLUGIN_DIR", odd), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = mod.main(["--paseo", str(fake.paseo)], platform="win32", environ=fake.environ)
+        self.assertIn(["--version"], fake.calls(), "the earlier steps ran — this is not the OS gate")
+        self.assertEqual([c for c in fake.calls() if c[:2] == ["plugin", "install"]], [], "the .cmd never got the & argument")
+        self.assertEqual(code, 1, out.getvalue())
+        self.assertIn("단계 실패 — ", err.getvalue())
+
+    @unittest.expectedFailure
+    def test_C211_win32_timeout_kills_the_tree_then_raises(self):
+        mod = load_setup()
+        launcher = FakePopen(hang=True, pid=4242)
+        kills = []
+        with self.assertRaises(subprocess.TimeoutExpired):
+            mod.run(["paseo", "plugin", "ls", "--json"], {}, platform="win32", popen=launcher, kill_tree=kills.append)
+        self.assertEqual(kills, [["taskkill", "/T", "/F", "/PID", "4242"]])
+        self.assertEqual(launcher.timeouts[:1], [120], "the 120 s limit stays")
+
+    @unittest.expectedFailure
+    def test_C211_win32_step_timeout_is_reported_as_a_failed_step(self):
+        fake = FakePaseo(plugins=[entry()])
+        mod = load_setup()
+        real_run = mod.run
+        launcher = FakePopen(hang=True, pid=5150)
+        kills = []
+
+        def run(argv, env, **kw):
+            if argv[1:] == ["plugin", "ls", "--json"]:
+                kw = {**kw, "popen": launcher, "kill_tree": kills.append}
+            return real_run(argv, env, **kw)
+
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(mod, "run", run), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = mod.main(["--paseo", str(fake.paseo)], platform="win32", environ=fake.environ)
+        self.assertEqual(kills, [["taskkill", "/T", "/F", "/PID", "5150"]])
+        self.assertEqual(code, 1, out.getvalue())
+        self.assertIn("단계 실패 — ", err.getvalue())
+
+
+class FakePopen:
+    """A stand-in for subprocess.Popen[bytes] (spec R120 `run(..., popen=...)`): fixed output, or a child that never
+    finishes — its first communicate(timeout=...) raises TimeoutExpired, later ones (after a tree kill) return."""
+
+    def __init__(self, out=b"", err=b"", code=0, hang=False, pid=4242):
+        self.out, self.err, self.code, self.hang, self.pid = out, err, code, hang, pid
+        self.returncode = None
+        self.timeouts = []
+        self.launches = []
+
+    def __call__(self, argv, **kwargs):
+        self.launches.append((list(argv), kwargs))
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def communicate(self, input=None, timeout=None):
+        self.timeouts.append(timeout)
+        if self.hang and len(self.timeouts) == 1:
+            raise subprocess.TimeoutExpired(self.launches[-1][0] if self.launches else [], timeout)
+        self.returncode = self.code if not self.hang else -9
+        return self.out, self.err
+
+    def poll(self):
+        return self.returncode
+
+    def wait(self, timeout=None):
+        self.returncode = self.code if not self.hang else -9
+        return self.returncode
+
+    def kill(self):
+        self.returncode = -9
+
+    def terminate(self):
+        self.returncode = -15
 
 
 def heading_section(text, level_pattern, title):

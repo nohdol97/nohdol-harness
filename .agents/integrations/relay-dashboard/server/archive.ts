@@ -61,7 +61,7 @@ export interface Archive {
   set(input: unknown): Promise<ArchiveSetOutput>;
 }
 
-export function createArchive({ readSettings, now = Date.now }: Pick<ServiceDeps, "readSettings" | "now">): Archive {
+export function createArchive({ readSettings, now = Date.now }: Pick<ServiceDeps, "readSettings" | "now" | "files">): Archive {
   /** archive-set's read-modify-write, one at a time (R87). */
   let queue: Promise<unknown> = Promise.resolve();
 

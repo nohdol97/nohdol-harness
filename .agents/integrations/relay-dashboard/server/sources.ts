@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { AGENT_ID, REPO, TASK } from "../shared/patterns";
 import { EPIC_LABEL, type ExecOutcome } from "./executor";
+import type { FileOps } from "./file-guard";
 import { redactPrivate, type GhIssue, type GhPr, type InspectInfo, type LsAgent, type Marker, type Read, type Source } from "./model";
 
 // Adapters: CLI output and harness record files in, validated and redacted values out (spec R4, R11, R22).
@@ -114,7 +115,7 @@ const unreadable = (checkedAt: number, detail: string): Read<never> => ({ ok: fa
 const code = (e: unknown) => (e as { code?: unknown }).code;
 
 /** Pause marker `_workspace/relay/pause/<agentId>.json` (R10), judged like session-handoff.py `paused`. */
-export async function readPause(root: string, agentId: string, checkedAt: number): Promise<Read<Marker | null>> {
+export async function readPause(root: string, agentId: string, checkedAt: number, files?: FileOps): Promise<Read<Marker | null>> {
   const dir = join(root, "_workspace/relay/pause");
   let bytes: Buffer;
   try {
@@ -184,7 +185,7 @@ const pendingSchema = z.union([
 export type PendingRecord = z.infer<typeof pendingSchema> & { fingerprint: string };
 
 /** Every pending record under `_workspace/relay/pending/<agentId>/`; dot-prefixed temp files are skipped, bad ones counted. */
-export async function readPending(root: string, checkedAt: number): Promise<Read<{ records: PendingRecord[]; malformed: number }>> {
+export async function readPending(root: string, checkedAt: number, files?: FileOps): Promise<Read<{ records: PendingRecord[]; malformed: number }>> {
   const base = join(root, "_workspace/relay/pending");
   const records: PendingRecord[] = [];
   let malformed = 0;

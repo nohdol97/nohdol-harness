@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
+import { createControl } from "../server/control";
+import { createExecutor, type WindowsProcess } from "../server/executor";
 import { epicLabel } from "../server/epic-label";
 import { workspaceTitle } from "../server/model";
 import { approvalsRpc, epicRpc, type ApprovalsOutput, type EpicOutput } from "../shared/contracts";
@@ -12,8 +15,8 @@ import {
   ControlWorld, ENVELOPE, EPIC, ISSUE, LAST, NEW, NEXT, NOW, OWNER, REPO, SUCC, STOP_TEXT, TITLE,
   markerPath, setupControl, writeMarker, writeRecord,
 } from "./control-world";
-import { test } from "node:test";
-import { MIN, ago, harnessRoot } from "./helpers";
+import { mock, test } from "node:test";
+import { MIN, ago, expectedFailure, fakeRunner, fakeWindows, harnessRoot, onWindows, until, viaRegistry, withPlatform } from "./helpers";
 import { parallelPreviewOutput } from "../shared/control-contracts";
 
 // T7 control service (spec R14–R17, R19–R21, R20a; C24–C27, C43).
@@ -1051,3 +1054,141 @@ test("C167 (R97): workspaceTitle forms, project fallback, control characters, wh
   assert.equal(cut, `PKI #47 ${"가".repeat(80 - "PKI #47 ".length - 1)}…`);
   assert.equal([...workspaceTitle("o/r", PKI, 47, "😀".repeat(100))].length, 80);
 });
+
+// ---- #48 Windows support through the control service (spec R110·R112·R115·R122; C200 change, C202 control path,
+// C205 busy, C216; 「#48 Windows 지원 접점」). win32 launches go through the fake spawnProcess·terminateProcess. ----
+
+/** The world's tool name for a win32 full path: `<bin>/gh.exe` → gh, `py.exe`·`python3.exe`·`python.exe` → python3, else paseo. */
+const toolOf = (command: string) => {
+  const name = basename(command).replace(/\.(exe|cmd)$/i, "");
+  return name === "gh" ? "gh" : /^py(thon3?)?$/.test(name) ? "python3" : "paseo";
+};
+
+/** createControl over ControlWorld: the POSIX runner and (on win32) the fake launcher both answer from the world. */
+function windowsSetup(world = new ControlWorld(), root = harnessRoot()) {
+  const runner = fakeRunner(world.route);
+  const win = fakeWindows((command, args) => world.route(toolOf(command), args));
+  const settings = viaRegistry({ harnessRoot: root, repositories: [REPO], paseoCli: "paseo" });
+  const deps = { exec: createExecutor(runner.run, win.windows as WindowsProcess), readSettings: async () => settings, now: () => world.clock };
+  const launched = () => [...runner.calls.map((c) => c.args), ...win.calls.map((c) => c.args)];
+  return { control: createControl(deps), runner, win, launched, world, root };
+}
+
+expectedFailure("C200 (R110): on win32 a control change is not refused as unsupported-os and its body runs", () =>
+  onWindows(async () => {
+    const s = windowsSetup();
+    const out = await s.control.message({ agentId: OWNER, behavior: "steer", text: "확인" });
+    assert.notEqual(out.status === "rejected" && out.reason, "unsupported-os");
+    accept(out);
+    assert.equal(s.win.calls.filter((c) => c.args[0] === "send").length, 1);
+    assert.equal(s.runner.calls.length, 0, "win32 launches through the win32 launcher only");
+  }));
+
+expectedFailure("C202 (R112): message, stop-now and approve each send through --prompt-file — the file holds the fixed or typed text at launch and no positional text remains", () =>
+  withPlatform("darwin", async () => {
+    const world = new ControlWorld();
+    const seen: string[] = [];
+    const route = world.route;
+    world.route = (command, args) => {
+      const i = args.indexOf("--prompt-file");
+      if (args[0] === "send" && i >= 0 && existsSync(args[i + 1])) seen.push(readFileSync(args[i + 1], "utf8"));
+      return route(command, args);
+    };
+    const s = windowsSetup(world);
+    const typed = "첫 줄\n둘째 줄 — 한국어";
+    accept(await s.control.message({ agentId: OWNER, behavior: "steer", text: typed }));
+    accept(await s.control.stopNow({ agentId: OWNER }));
+    const { rid, fingerprint } = writeRecord(s.root, OWNER, "confirm");
+    accept(await s.control.approve({ agentId: OWNER, recordId: rid, fingerprint, confirmWord: "cluster-a", impactChecked: true }));
+    const sends = s.runner.calls.filter((c) => c.args[0] === "send").map((c) => c.args);
+    assert.equal(sends.length, 3);
+    for (const args of sends) {
+      assert.deepEqual(args.slice(0, 2), ["send", "--no-wait"]);
+      assert.equal(args.at(-1), OWNER, "the id is last");
+      assert.equal(args.indexOf("--prompt-file"), args.length - 3, "--prompt-file <file> right before the id");
+    }
+    assert.equal(seen.length, 3, "each file existed when its send ran");
+    assert.equal(seen[0], typed);
+    assert.equal(seen[1], STOP_TEXT);
+    assert.match(seen[2], new RegExp(`^\\[관제 대시보드\\] 확인 기록 ${rid} \\(지문 ${fingerprint}\\) — 승인\\.`));
+    for (const [args, text] of sends.map((a, n) => [a, seen[n]] as const)) assert.equal(args.includes(text), false);
+  }));
+
+expectedFailure("C205 (R115·R21): a win32 control that ends in timeout — even when the tree kill throws — releases its target, so the next change to it is not busy", async () => {
+  for (const terminateThrows of [false, true]) {
+    await onWindows(async () => {
+      mock.timers.enable({ apis: ["setTimeout"] });
+      try {
+        const world = new ControlWorld();
+        world.sendReply = { fail: "timeout" };
+        const win = fakeWindows((command, args) => world.route(toolOf(command), args), { terminateThrows });
+        const settings = viaRegistry({ harnessRoot: harnessRoot(), repositories: [REPO], paseoCli: "paseo" });
+        const control = createControl({ exec: createExecutor(fakeRunner(world.route).run, win.windows), readSettings: async () => settings, now: () => world.clock });
+        const first = control.message({ agentId: OWNER, behavior: "steer", text: "확인" });
+        await until(() => win.calls.some((c) => c.args[0] === "send"), "the send launch");
+        mock.timers.tick(30_000);
+        const out = await first;
+        assert.equal(out.status, "failed", JSON.stringify(out));
+        assert.equal(win.terminated.length, 1, `terminate throws: ${terminateThrows}`);
+        world.sendReply = "";
+        const next = await control.message({ agentId: OWNER, behavior: "steer", text: "다시" });
+        assert.notEqual(next.status === "rejected" && next.reason, "busy");
+        accept(next);
+      } finally {
+        mock.timers.reset();
+      }
+    });
+  }
+});
+
+/**
+ * A harness root named as on Windows. `C:\Users\u\harness` is relative on this machine, so it is created under a fresh
+ * current directory: the settings check and the server's own file paths (node:path, R110) then find it there.
+ */
+const WIN_ROOT = "C:\\Users\\u\\harness";
+function windowsRootCwd(): string {
+  const cwd = mkdtempSync(join(tmpdir(), "relay-win-cwd-"));
+  mkdirSync(join(cwd, WIN_ROOT, ".agents/hooks"), { recursive: true });
+  writeFileSync(join(cwd, WIN_ROOT, "AGENTS.md"), "# root\n");
+  writeFileSync(join(cwd, WIN_ROOT, ".agents/hooks/session-handoff.py"), "# stub\n");
+  return cwd;
+}
+
+expectedFailure("C216 (R122): on win32 a new workspace whose cwd differs from harnessRoot only in drive-letter case, / versus \\ or a trailing \\ is renamed without warning; another directory warns", () =>
+  onWindows(async () => {
+    const before = process.cwd();
+    process.chdir(windowsRootCwd());
+    try {
+      const cases: [string, boolean][] = [
+        ["c:\\Users\\u\\harness", true],
+        ["C:/Users/u/harness", true],
+        ["C:\\Users\\u\\harness\\", true],
+        ["c:/Users/u/harness/", true],
+        ["C:\\Users\\u\\other", false],
+      ];
+      for (const [cwd, same] of cases) {
+        const world = new ControlWorld();
+        world.created = [{ workspaceId: WKS_NEW, cwd }];
+        const s = windowsSetup(world, WIN_ROOT);
+        const out = accept(await s.control.resume(resumeInput()));
+        const renamed = s.launched().filter((a) => a[0] === "workspace" && a[1] === "rename").map((a) => a[2]);
+        assert.deepEqual(renamed, same ? [WKS_NEW] : [], cwd);
+        assert.deepEqual(out.warnings, same ? [] : [WS_WARNING], cwd);
+      }
+    } finally {
+      process.chdir(before);
+    }
+  }));
+
+test("C216 (R122): macOS compares the workspace cwd as is — a trailing / or another case warns and renames nothing", () =>
+  withPlatform("darwin", async () => {
+    for (const variant of [(root: string) => `${root}/`, (root: string) => root.toUpperCase()]) {
+      const world = new ControlWorld();
+      const root = harnessRoot();
+      world.created = [{ workspaceId: WKS_NEW, cwd: variant(root) }];
+      const s = windowsSetup(world, root);
+      const out = accept(await s.control.resume(resumeInput()));
+      assert.deepEqual(s.launched().filter((a) => a[0] === "workspace" && a[1] === "rename"), [], variant(root));
+      assert.deepEqual(out.warnings, [WS_WARNING], variant(root));
+    }
+  }));

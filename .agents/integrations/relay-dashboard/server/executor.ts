@@ -1,5 +1,7 @@
-import { execCommand } from "@getpaseo/plugin/server";
+import { execCommand, spawnProcess, terminateProcess } from "@getpaseo/plugin/server";
+import type { ChildProcess, ChildProcessWithoutNullStreams } from "node:child_process";
 import { basename, isAbsolute, join } from "node:path";
+import { NotImplementedError } from "../shared/not-implemented";
 import { AGENT_ID, REPO } from "../shared/patterns";
 import { epicLabel } from "./epic-label";
 
@@ -9,6 +11,12 @@ export type Runner = (
   args: string[],
   options: { shell: false; env: NodeJS.ProcessEnv; timeout: number; maxBuffer: number; encoding: "utf8" },
 ) => Promise<{ stdout: string; stderr: string }>;
+
+/** The win32 launch and tree kill (spec R115): SDK `spawnProcess` and `terminateProcess` in the plugin, fakes in tests. */
+export interface WindowsProcess {
+  spawn(command: string, args: string[], options: { shell: false; env: NodeJS.ProcessEnv; stdio: "pipe" }): ChildProcessWithoutNullStreams;
+  terminate(child: ChildProcess): Promise<void>;
+}
 
 export const TIMEOUT_MS = 15_000;
 /** `paseo run` only (spec R20). */
@@ -122,6 +130,11 @@ export function validPaseoCli(value: string): boolean {
   return value === "paseo" || (isAbsolute(value) && basename(value) === "paseo");
 }
 
+/** R111: the full path of a bare name on the child's PATH, or an existing win32 absolute path; null otherwise. */
+export function resolveCommand(command: string, env: NodeJS.ProcessEnv): string | null {
+  throw new NotImplementedError("C201");
+}
+
 const paseoArgv = (tools: Tools, args: string[]) => {
   if (!validPaseoCli(tools.paseoCli)) throw new Refused("paseoCli");
   return { command: tools.paseoCli, args };
@@ -201,7 +214,10 @@ function failure(error: ExecError, exitCode: number | null = null, stdout = "", 
   return stderr ? { ok: false, error, exitCode, stdout, stderr: Buffer.from(stderr).subarray(0, STDERR_BYTES).toString() } : { ok: false, error, exitCode, stdout };
 }
 
-export function createExecutor(run: Runner = execCommand as Runner): Executor {
+export function createExecutor(
+  run: Runner = execCommand as Runner,
+  windows: WindowsProcess = { spawn: spawnProcess, terminate: terminateProcess },
+): Executor {
   return async (cmd, tools) => {
     // D18: on Windows execCommand may route through cmd.exe, so nothing runs there.
     if (process.platform === "win32") return failure("unsupported-os");
