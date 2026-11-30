@@ -131,6 +131,7 @@
 | [2026-10-07-long-command-logs](specs/2026-10-07-long-command-logs.md) | 구현됨 | 장기 명령 원본 로그·전체 스위트 공유 한도 | — |
 | [2026-11-28-inflight-stopped-test-cli-class](specs/2026-11-28-inflight-stopped-test-cli-class.md) | 초안(미구현) | in-flight survey 정지 판정을 작성자 CLI 종류에 맞추기 — 노트에 작성자 CLI 기록 | — |
 | [2026-11-29-relay-dashboard](specs/2026-11-29-relay-dashboard.md) | 구현됨(화면 충실도 개정 #45·사전 로딩·병렬 세션 개정 #46·기존 이슈 등록 개정 #47·프로젝트 저장소·초기 로딩 개정 2026-11-30·읽기 캐시 개정 2026-11-30·관제 저장소·GHE 개정 2026-11-30·전체 현황 묶음·보관 개정 2026-11-30·에픽 상세 핵심 보기 개정 2026-11-30·새 워크스페이스 이름 개정 2026-11-30 포함) — Windows 지원 개정 중(#48) | `.agents/integrations/relay-dashboard/`(`setup.py` 포함), `.agents/hooks/{session-handoff.py,relay-pending.py}`, orchestrate 이어 달리기, `.agents/skills/harness-install/SKILL.md` — 이어달리기 관제 대시보드(에픽 #43) | 068 |
+| [2026-11-30-relay-last-view](specs/2026-11-30-relay-last-view.md) | 구현됨 | `.agents/integrations/relay-dashboard/client/{screen.tsx,logic/last-view.ts}` — 플러그인을 다시 고르면 마지막 내부 탭·에픽으로 열기(본 스펙 R2 개정, 앱 세션 메모리만) | 068 |
 | [2026-11-30-windows-site-fixes](specs/2026-11-30-windows-site-fixes.md) | 구현됨 | 사내 Windows 큐 6건 — `session-handoff_test` hang(트리 종료), `push-gate`(사내 루트 push 차단), `suite-slot` `.cmd` 해석, tdd-gate `*.e2e.*`, spawn 긴 프롬프트 파일 인계·cp949 오류 문구, `setup.py` cp949 출력 | — |
 | [2026-11-29-pending-gate-hook](specs/2026-11-29-pending-gate-hook.md) | 구현됨 | `.agents/hooks/pending-gate.py`, `.claude/settings.json`, R21 — Paseo 주 세션이 대기 기록 없이 AskUserQuestion을 부르면 차단(서브에이전트·Paseo 밖·판정 불가는 통과, 30분 mtime 창) | — |
 

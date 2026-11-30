@@ -6,6 +6,7 @@ import type { OverviewOutput } from "../shared/contracts";
 import { Approvals } from "./approvals";
 import { EpicDetail } from "./epic";
 import { ACTION_ICON, type IconEntry } from "./logic/icons";
+import { readLastView, writeLastView, type LastView } from "./logic/last-view";
 import { pendingBadge, TITLE } from "./logic/register";
 import { OVERVIEW_UI, type OverviewUi, type Sourced } from "./logic/view";
 import { Overview } from "./overview";
@@ -14,8 +15,6 @@ import { queryClient, useApprovals, useOverview, useRefresh } from "./query";
 import { CountPill, Freshness, ToneIcon, type Colors } from "./ui";
 
 // The one screen (spec R2): inner tabs 전체 현황 · 에픽 상세 · 승인 대기함, manual refresh (R4).
-
-type Tab = "overview" | "epic" | "approvals";
 
 export function Screen(props: PluginScreenProps) {
   return (
@@ -27,8 +26,11 @@ export function Screen(props: PluginScreenProps) {
 
 function RelayScreen({ theme, layout, navigation }: PluginScreenProps) {
   const colors = theme.colors;
-  const [tab, setTab] = useState<Tab>("overview");
-  const [selected, setSelected] = useState<{ repo: string; issue: number } | null>(null);
+  // LV-R2: the inner tab and epic open from the last view and write it back on every change.
+  const [{ tab, selected }, setView] = useState(readLastView);
+  const show = (view: LastView) => { writeLastView(view); setView(view); };
+  const setTab = (next: LastView["tab"]) => show({ tab: next, selected });
+  const open = (repo: string, issue: number) => show({ tab: "epic", selected: { repo, issue } });
   // The parallel panel (R48) belongs to the epic it was opened on; another epic's detail does not show it.
   const [parallel, setParallel] = useState<{ repo: string; issue: number; task: string } | null>(null);
   // D116: the overview's grouping, presses, query and archive toggle last while the screen is up, across inner tabs.
@@ -64,7 +66,7 @@ function RelayScreen({ theme, layout, navigation }: PluginScreenProps) {
           <ToneIcon entry={ACTION_ICON.refresh} colors={colors} />
         </Pressable>
       </View>
-      {tab === "overview" ? <Overview {...common} ui={overviewUi} onUi={setOverviewUi} onOpen={(repo, issue) => { setSelected({ repo, issue }); setTab("epic"); }} onOpenApprovals={() => setTab("approvals")} /> : null}
+      {tab === "overview" ? <Overview {...common} ui={overviewUi} onUi={setOverviewUi} onOpen={open} onOpenApprovals={() => setTab("approvals")} /> : null}
       {tab === "epic" && selected ? (
         <EpicDetail {...common} repo={selected.repo} issue={selected.issue} onOpenApprovals={() => setTab("approvals")} onParallel={(task) => setParallel({ ...selected, task })} remainingOnly={remainingOnly} onRemainingOnly={setRemainingOnly}>
           {parallel && parallel.repo === selected.repo && parallel.issue === selected.issue ? (
@@ -72,7 +74,7 @@ function RelayScreen({ theme, layout, navigation }: PluginScreenProps) {
           ) : null}
         </EpicDetail>
       ) : null}
-      {tab === "approvals" ? <Approvals {...common} onOpenEpic={(repo, issue) => { setSelected({ repo, issue }); setTab("epic"); }} /> : null}
+      {tab === "approvals" ? <Approvals {...common} onOpenEpic={open} /> : null}
     </ScrollView>
   );
 }

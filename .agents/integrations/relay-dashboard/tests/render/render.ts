@@ -33,6 +33,11 @@ export interface RenderInput {
   overviewUi?: Partial<OverviewUi>;
   /** The epic detail's 「남은 것만」 value (R92); the screen's own first value, `true`, when absent. */
   remainingOnly?: boolean;
+  /**
+   * The screen drawn again after an unmount: the client module's last view (2026-11-30-relay-last-view LV-R1) stays as
+   * the earlier renders' presses left it. Absent, every render starts from the first view, like a fresh app load (LV-R5).
+   */
+  keepLastView?: boolean;
 }
 export interface RNode {
   type: string;
@@ -70,7 +75,7 @@ const { createElement } = require("react");
 const { renderToStaticMarkup } = require("react-dom/server");
 const { QueryClientProvider } = require("@tanstack/react-query");
 
-interface Bundle { queryClient: any; keys: any; hostState: typeof hostState; [component: string]: any }
+interface Bundle { queryClient: any; keys: any; hostState: typeof hostState; writeLastView(view: unknown): void; FIRST_VIEW: unknown; [component: string]: any }
 let bundled: Promise<Bundle> | undefined;
 
 function load(): Promise<Bundle> {
@@ -102,6 +107,7 @@ export async function renderScreen(input: RenderInput): Promise<Rendered> {
   const calls: Rendered["calls"] = { openApprovals: 0, openEpic: [], openAgent: [], openExternalUrl: [], parallel: [], remainingOnly: [], rpc: [] };
   const epicKey = data.epic ? { repo: data.epic.repo, issue: data.epic.number } : input.epicKey;
   b.hostState.reset();
+  if (!input.keepLastView) b.writeLastView(b.FIRST_VIEW);
   calls.openExternalUrl = b.hostState.externalUrls;
   calls.rpc = b.hostState.rpc;
   b.queryClient.clear();

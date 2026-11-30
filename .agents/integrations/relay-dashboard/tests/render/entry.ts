@@ -6,6 +6,7 @@ export { Overview, OverviewBoard } from "../../client/overview";
 export { RegisterPanel } from "../../client/issue-register";
 export { ParallelPanel } from "../../client/parallel";
 export { keys } from "../../client/logic/keys";
+export { FIRST_VIEW, writeLastView } from "../../client/logic/last-view";
 export { OVERVIEW_UI } from "../../client/logic/view";
 export { queryClient } from "../../client/query";
 export { Screen } from "../../client/screen";
