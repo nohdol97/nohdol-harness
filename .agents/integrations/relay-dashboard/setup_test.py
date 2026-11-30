@@ -144,7 +144,7 @@ class SetupTest(unittest.TestCase):
                 [p, "plugin", "install", str(HERE)]]
 
     def test_C39_unsupported_os_runs_nothing(self):
-        for platform in ("win32", "freebsd14"):
+        for platform in ("aix", "freebsd14"):  # win32 runs since #48 (C210)
             fake = FakePaseo()
             code, lines, argv = fake.main(platform=platform)
             self.assertEqual(code, 3, platform)
@@ -446,7 +446,6 @@ class SetupTest(unittest.TestCase):
         self.addCleanup(patcher.stop)
         return lambda: [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
 
-    @unittest.expectedFailure
     def test_C210_win32_runs_the_steps(self):
         fake = FakePaseo(plugins=[entry()])
         code, lines, argv = fake.main(platform="win32")
@@ -455,7 +454,6 @@ class SetupTest(unittest.TestCase):
         self.assertIn([str(fake.paseo), "plugin", "ls", "--json"], argv)
         self.assertIn("등록 확인 — nohdol-relay-dashboard 켜짐, 오류 없음", lines)
 
-    @unittest.expectedFailure
     def test_C210_bare_paseo_runs_and_prints_the_which_path(self):
         decoy_calls = self.decoy_real_env()
         fake = FakePaseo(plugins=[entry()])
@@ -467,7 +465,6 @@ class SetupTest(unittest.TestCase):
         self.assertIn(f"설정 입력 필요 — paseoCli: {fake.paseo}", lines)
         self.assertEqual(decoy_calls(), [], "the server's own PATH was never searched")
 
-    @unittest.expectedFailure
     def test_C210_windows_paseo_home_is_userprofile_even_with_home(self):
         fake = FakePaseo(plugins=[entry()])
         configs = self.windows_homes(fake)
@@ -486,7 +483,6 @@ class SetupTest(unittest.TestCase):
         self.assertIs(json.loads(configs["HOME"].read_text(encoding="utf-8"))["pluginsEnabled"], True)
         self.assertEqual(configs["USERPROFILE"].read_bytes(), profile_before)
 
-    @unittest.expectedFailure
     def test_C210_no_home_is_unconfirmed_and_touches_no_config(self):
         decoy_calls = self.decoy_real_env()
         for platform, drop in (("win32", ("PASEO_HOME", "USERPROFILE")), ("darwin", ("PASEO_HOME", "HOME"))):
@@ -511,7 +507,6 @@ class SetupTest(unittest.TestCase):
             self.assertEqual(installs(argv), [], platform)
         self.assertEqual(decoy_calls(), [], "no real-environment paseo was run")
 
-    @unittest.expectedFailure
     def test_C210_korean_utf8_output_is_read_as_utf8(self):
         fake = FakePaseo(plugins=[entry()])
         (fake.state / "raw_utf8").touch()
@@ -519,12 +514,16 @@ class SetupTest(unittest.TestCase):
         self.assertEqual(code, 0, lines)
         self.assertIn("등록 확인 — nohdol-relay-dashboard 켜짐, 오류 없음", lines)
         mod = load_setup()
-        launcher = FakePopen(out="이어달리기 관제".encode("utf-8") + b" \xff")
-        done = mod.run(["paseo", "plugin", "ls", "--json"], {}, platform="win32", popen=launcher, kill_tree=lambda argv: None)
-        self.assertEqual(done.stdout, "이어달리기 관제 \ufffd")
+        raw = "이어달리기 관제".encode("utf-8") + b" \xff"
+        launcher = FakePopen(out=raw, err=raw)
+        # A Korean Windows locale is cp949: a decode that follows the locale reads these bytes differently (F7).
+        with mock.patch("locale.getpreferredencoding", return_value="cp949"), \
+                mock.patch("locale.getencoding", return_value="cp949"):
+            done = mod.run(["paseo", "plugin", "ls", "--json"], {}, platform="win32", popen=launcher,
+                           kill_tree=lambda argv: None)
+        self.assertEqual((done.stdout, done.stderr), ("이어달리기 관제 \ufffd",) * 2)
         self.assertEqual(done.returncode, 0)
 
-    @unittest.expectedFailure
     def test_C210_win32_source_compare_ignores_case_and_separators(self):
         variant = str(HERE).upper().replace("/", "\\")
         fake = FakePaseo(plugins=[entry(installation={"identity": {"kind": "directory", "path": variant}})])
@@ -540,20 +539,21 @@ class SetupTest(unittest.TestCase):
         self.assertEqual(code, 1, lines)
         self.assertIn(f"등록 확인 실패 — 다른 출처에 설치됨: directory:{variant}", lines)
 
-    @unittest.expectedFailure
     def test_C210_cmd_target_with_a_metacharacter_argument_is_not_run(self):
-        fake = FakePaseo(name="paseo.cmd")
-        mod = load_setup()
-        out, err = io.StringIO(), io.StringIO()
-        odd = fake.tmp / "a&b" / "relay-dashboard"
-        with mock.patch.object(mod, "PLUGIN_DIR", odd), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = mod.main(["--paseo", str(fake.paseo)], platform="win32", environ=fake.environ)
-        self.assertIn(["--version"], fake.calls(), "the earlier steps ran — this is not the OS gate")
-        self.assertEqual([c for c in fake.calls() if c[:2] == ["plugin", "install"]], [], "the .cmd never got the & argument")
-        self.assertEqual(code, 1, out.getvalue())
-        self.assertIn("단계 실패 — ", err.getvalue())
+        for name in ("paseo.cmd", "paseo.CMD"):  # Windows shutil.which appends PATHEXT's upper-case .CMD
+            fake = FakePaseo(name=name)
+            mod = load_setup()
+            out, err = io.StringIO(), io.StringIO()
+            odd = fake.tmp / "a&b" / "relay-dashboard"
+            with mock.patch.object(mod, "PLUGIN_DIR", odd), contextlib.redirect_stdout(out), \
+                    contextlib.redirect_stderr(err):
+                code = mod.main(["--paseo", str(fake.paseo)], platform="win32", environ=fake.environ)
+            self.assertIn(["--version"], fake.calls(), f"{name}: the earlier steps ran — this is not the OS gate")
+            self.assertEqual([c for c in fake.calls() if c[:2] == ["plugin", "install"]], [],
+                             f"{name}: the .cmd never got the & argument")
+            self.assertEqual(code, 1, (name, out.getvalue()))
+            self.assertIn("단계 실패 — ", err.getvalue(), name)
 
-    @unittest.expectedFailure
     def test_C211_win32_timeout_kills_the_tree_then_raises(self):
         mod = load_setup()
         launcher = FakePopen(hang=True, pid=4242)
@@ -563,7 +563,19 @@ class SetupTest(unittest.TestCase):
         self.assertEqual(kills, [["taskkill", "/T", "/F", "/PID", "4242"]])
         self.assertEqual(launcher.timeouts[:1], [120], "the 120 s limit stays")
 
-    @unittest.expectedFailure
+    def test_C211_posix_timeout_kills_and_waits_without_reading_the_pipes_again(self):
+        mod = load_setup()
+        launcher = FakePopen(hang=True)
+
+        def no_tree_kill(argv):
+            raise AssertionError(f"tree kill on POSIX: {argv}")
+
+        with self.assertRaises(subprocess.TimeoutExpired):
+            mod.run(["paseo", "plugin", "ls", "--json"], {}, platform="darwin", popen=launcher, kill_tree=no_tree_kill)
+        self.assertEqual(launcher.kills, 1)
+        self.assertEqual(launcher.timeouts, [120], "no 2nd communicate(): a pipe-holding grandchild would hang it")
+        self.assertEqual(launcher.waits, 1)
+
     def test_C211_win32_step_timeout_is_reported_as_a_failed_step(self):
         fake = FakePaseo(plugins=[entry()])
         mod = load_setup()
@@ -593,6 +605,7 @@ class FakePopen:
         self.returncode = None
         self.timeouts = []
         self.launches = []
+        self.kills = self.waits = 0
 
     def __call__(self, argv, **kwargs):
         self.launches.append((list(argv), kwargs))
@@ -615,10 +628,12 @@ class FakePopen:
         return self.returncode
 
     def wait(self, timeout=None):
+        self.waits += 1
         self.returncode = self.code if not self.hang else -9
         return self.returncode
 
     def kill(self):
+        self.kills += 1
         self.returncode = -9
 
     def terminate(self):
