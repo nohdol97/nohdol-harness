@@ -370,8 +370,6 @@ export function matchCards(cards: Card[], query: string, project: (repo: string)
   });
 }
 
-const waiting = (c: Card) => c.state.state !== "unknown" && c.state.value === "응답 대기";
-
 /** An archive item's or a card's key: repository without case after `github.com/`, and the number (R86). */
 export function archiveKeys(items: { repo: string; number: number }[]): Set<string> {
   return new Set(items.map((i) => `${repoKey(i.repo)}#${i.number}`));
@@ -380,7 +378,7 @@ export function archiveKeys(items: { repo: string; number: number }[]): Set<stri
 /**
  * The overview's sections as drawn (R82~R85, R88): archived cards are hidden — or alone with the toggle on — unless
  * the archive is unread (`archived` null, D119); a query shows matching cards and opens every section with one;
- * otherwise a section is open by its last press, else when it holds a waiting card (R84 ②, recomputed every draw).
+ * otherwise a section is open by its last press, else open (R84 ②).
  */
 export function overviewSections(cards: Card[], repos: Repos, ui: OverviewUi, archived: Set<string> | null) {
   const isArchived = (c: Card) => archived?.has(`${repoKey(c.repo)}#${c.number}`) ?? false;
@@ -393,7 +391,7 @@ export function overviewSections(cards: Card[], repos: Repos, ui: OverviewUi, ar
   const sections = groups
     .map((g) => ({ ...g, cards: matchCards(g.cards, ui.query, project) }))
     .filter((g) => g.cards.length > 0)
-    .map((g) => ({ ...g, expanded: searching || (ui.open[`${ui.mode}:${g.key}`] ?? g.cards.some(waiting)) }));
+    .map((g) => ({ ...g, expanded: searching || (ui.open[`${ui.mode}:${g.key}`] ?? true) }));
   return { sections, searching, archivedCount: cards.filter(isArchived).length };
 }
 

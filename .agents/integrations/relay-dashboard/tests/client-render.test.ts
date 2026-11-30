@@ -1442,20 +1442,20 @@ test("C149 (R82): the overview opens in the 프로젝트 grouping; 「상태」 
   assert.deepEqual(sections(wrapped).map((x) => x.testID), ["section:need", "section:active", "section:done"]);
 });
 
-test("C150 (R83·R84): sections without a waiting card are heads only, waiting ones open; heads are 44px expand buttons with the counts; presses and new answers", async () => {
+test("C150 (R83·R84): every section opens by default; heads are 44px expand buttons with the counts; presses and new answers", async () => {
   const r = await board();
   const open = (x: Rendered) => Object.fromEntries(sections(x).map((s) => [s.testID, within(s, "card").length]));
-  assert.deepEqual(open(r), { "section:example/web": 2, "section:example/infra": 1, "section:example/tools": 0, "section:example/docs": 0 });
-  const NAMES = { "example/web": "example/web · 2 · 응답 대기 1 · 진행 중 1 접기", "example/tools": "example/tools · 1 펼치기" };
-  for (const [key, title, expanded] of [["example/web", "example/web", true], ["example/tools", "example/tools", false]] as const) {
+  assert.deepEqual(open(r), { "section:example/web": 2, "section:example/infra": 1, "section:example/tools": 1, "section:example/docs": 1 });
+  const NAMES = { "example/web": "example/web · 2 · 응답 대기 1 · 진행 중 1 접기", "example/tools": "example/tools · 1 접기" };
+  for (const key of ["example/web", "example/tools"] as const) {
     const head = headOf(sectionOf(r, key));
     assert.equal(head.role, "button");
     assert.equal(head.label, NAMES[key], `${key}: the name carries the card count and the drawn counts (R83)`);
     assert.equal(parentOf(r.root, head)?.role, "header", `${key}: a heading holds the head button`);
-    assert.equal(head.attrs["aria-expanded"], String(expanded));
+    assert.equal(head.attrs["aria-expanded"], "true");
     assert.ok(parseFloat(head.style["min-height"] ?? "0") >= 44, `${key}: 44px head`);
-    assert.equal(iconNames(head)[0], expanded ? "ChevronDown" : "ChevronRight");
-    assert.ok(head.text.includes(title), `${key}: the name is in the head`);
+    assert.equal(iconNames(head)[0], "ChevronDown");
+    assert.ok(head.text.includes(key), `${key}: the name is in the head`);
   }
   const counts = (key: string) => all(headOf(sectionOf(r, key))).map((n) => n.label).filter((l): l is string => /^(응답 대기|진행 중) \d+$/.test(l ?? ""));
   assert.deepEqual(counts("example/web"), ["응답 대기 1", "진행 중 1"]);
@@ -1463,34 +1463,39 @@ test("C150 (R83·R84): sections without a waiting card are heads only, waiting o
   assert.deepEqual(counts("example/tools"), []);
   assert.equal(within(headOf(sectionOf(r, "example/web")), "count")[0]?.text, "2", "the card-count pill");
 
-  // Press tools open, then shut: the user's last press holds.
+  // Press tools shut, then open: the user's last press holds.
   const seen: Ui[] = [];
   const r1 = await board({ onUi: (ui: Ui) => seen.push(ui) });
   r1.press(headOf(sectionOf(r1, "example/tools")));
-  assert.deepEqual([...seen], [{ ...OVERVIEW_UI, open: { "project:example/tools": true } }]);
+  assert.deepEqual([...seen], [{ ...OVERVIEW_UI, open: { "project:example/tools": false } }]);
   const r2 = await board({ onUi: (ui: Ui) => seen.push(ui), ui: seen[0] });
-  assert.equal(within(sectionOf(r2, "example/tools"), "card").length, 1, "pressed open");
-  r2.press(headOf(sectionOf(r2, "example/tools")));
-  assert.deepEqual(seen[1], { ...OVERVIEW_UI, open: { "project:example/tools": false } });
-  // The same screen, a new answer: tools' #30 and docs' #7 now wait. Untouched docs opens; pressed-shut tools stays shut.
+  const shutHead = headOf(sectionOf(r2, "example/tools"));
+  assert.equal(within(sectionOf(r2, "example/tools"), "card").length, 0, "pressed shut");
+  assert.equal(shutHead.label, "example/tools · 1 펼치기");
+  assert.equal(shutHead.attrs["aria-expanded"], "false");
+  assert.equal(iconNames(shutHead)[0], "ChevronRight");
+  r2.press(shutHead);
+  assert.deepEqual(seen[1], { ...OVERVIEW_UI, open: { "project:example/tools": true } });
+  // The same screen, a new answer: tools' #30 and docs' #7 now wait. Untouched docs stays open; pressed-shut tools stays shut.
   const next = clone(UI.data.overview);
   for (const c of next.cards) if (c.number === 30 || c.number === 7) c.state = { ...c.state, state: "fresh", value: "응답 대기" } as never;
-  const r3 = await board({ overview: next, ui: seen[1] });
-  assert.equal(within(sectionOf(r3, "example/docs"), "card").length, 1, "an untouched section opens when a waiting card arrives");
+  const r3 = await board({ overview: next, ui: seen[0] });
+  assert.equal(within(sectionOf(r3, "example/docs"), "card").length, 1, "an untouched section is open");
   assert.equal(within(sectionOf(r3, "example/tools"), "card").length, 0, "a section the user shut stays shut");
   assert.equal(headOf(sectionOf(r3, "example/tools")).label, "example/tools · 1 · 응답 대기 1 펼치기");
 
   const st = await board({ ui: { ...OVERVIEW_UI, mode: "status" } });
   assert.equal(headOf(sectionOf(st, "need")).label, "내 응답 필요 · 2 · 확인 1 · 질문 1 접기");
-  assert.equal(headOf(sectionOf(st, "active")).label, "진행 · 멈춤 · 2 펼치기");
-  assert.deepEqual(open(st), { "section:need": 2, "section:active": 0, "section:done": 0 });
-  // A 상태 head press opens that section when drawn again (its press is kept under the 상태 grouping).
+  assert.equal(headOf(sectionOf(st, "active")).label, "진행 · 멈춤 · 2 접기");
+  const stOpen = open(st);
+  assert.ok(Object.values(stOpen).every((n) => (n as number) > 0), "every 상태 section is open by default");
+  // A 상태 head press shuts that section when drawn again (its press is kept under the 상태 grouping).
   const pressedSt: Ui[] = [];
   const st1 = await board({ ui: { ...OVERVIEW_UI, mode: "status" }, onUi: (ui: Ui) => pressedSt.push(ui) });
   st1.press(headOf(sectionOf(st1, "active")));
   assert.equal(pressedSt.length, 1);
   const st2 = await board({ ui: pressedSt[0] });
-  assert.deepEqual(open(st2), { "section:need": 2, "section:active": 2, "section:done": 0 });
+  assert.deepEqual(open(st2), { ...stOpen, "section:active": 0 });
   assert.ok(iconNames(headOf(sectionOf(st, "need"))).includes("ShieldAlert"), "F-H9 subtitle kept in the 내 응답 필요 head");
 });
 

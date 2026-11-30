@@ -12,7 +12,7 @@ import {
 import { overviewRpc, type ArchiveListOutput, type OverviewOutput } from "../shared/contracts";
 import { HERE } from "./helpers";
 
-// 2026-11-30 묶음·보관 revision, the client's pure half: project grouping (R82), default expansion (R84), search (R85)
+// 2026-11-30 묶음·보관 revision, the client's pure half: project grouping (R82), default expansion (R84 — every section open), search (R85)
 // and the archive's display decisions (R88).
 
 type Card = OverviewOutput["cards"][number];
@@ -69,21 +69,21 @@ test("C151 (R85·D121): matchCards — every word, any case, over title · repo 
 const waiting = (repo: string, n: number) => card(repo, n, { state: state("응답 대기") });
 const running = (repo: string, n: number) => card(repo, n, { state: state("진행 중") });
 
-test("C150 (R84): a section opens by default only when it holds a waiting card; a pressed head wins, per grouping and key", () => {
+test("C150 (R84): every section opens by default; a pressed head wins, per grouping and key", () => {
   const cards = [running("o/pki", 1), waiting("o/web", 2), running("o/web", 3), card("o/app", 4, { state: state("완료") })];
   const open = (ui: OverviewUi) => Object.fromEntries(overviewSections(cards, REPOS, ui, new Set()).sections.map((s) => [s.key, s.expanded]));
-  assert.deepEqual(open(OVERVIEW_UI), { "o/pki": false, "o/web": true, "o/app": false });
-  assert.deepEqual(open({ ...OVERVIEW_UI, mode: "status" }), { need: true, active: false, done: false });
+  assert.deepEqual(open(OVERVIEW_UI), { "o/pki": true, "o/web": true, "o/app": true });
+  assert.deepEqual(open({ ...OVERVIEW_UI, mode: "status" }), { need: true, active: true, done: true });
   const pressed = toggleSection(OVERVIEW_UI, "o/web", true);
   assert.deepEqual(pressed.open, { "project:o/web": false });
-  assert.deepEqual(open(pressed), { "o/pki": false, "o/web": false, "o/app": false });
-  assert.deepEqual(open({ ...pressed, mode: "status" }), { need: true, active: false, done: false }, "the other grouping keeps its own state");
-  assert.deepEqual(open(toggleSection(pressed, "o/pki", false)), { "o/pki": true, "o/web": false, "o/app": false });
+  assert.deepEqual(open(pressed), { "o/pki": true, "o/web": false, "o/app": true });
+  assert.deepEqual(open({ ...pressed, mode: "status" }), { need: true, active: true, done: true }, "the other grouping keeps its own state");
+  assert.deepEqual(open(toggleSection(pressed, "o/web", false)), { "o/pki": true, "o/web": true, "o/app": true });
   assert.deepEqual(open(toggleSection(OVERVIEW_UI, "O/WEB", true)), open(pressed), "a project key is the lower-cased repository");
   // A 상태 head press is kept under its own grouping and read back there (R84 ①, C150).
-  const statusPress = toggleSection({ ...OVERVIEW_UI, mode: "status" }, "active", false);
-  assert.deepEqual(statusPress.open, { "status:active": true });
-  assert.deepEqual(open(statusPress), { need: true, active: true, done: false });
+  const statusPress = toggleSection({ ...OVERVIEW_UI, mode: "status" }, "active", true);
+  assert.deepEqual(statusPress.open, { "status:active": false });
+  assert.deepEqual(open(statusPress), { need: true, active: false, done: true });
   assert.deepEqual(open({ ...statusPress, mode: "project" }), open(OVERVIEW_UI), "the project view is untouched");
 });
 
@@ -112,7 +112,7 @@ test("C151 (R85): while searching every matching section is open — a pressed-s
   const narrow = overviewSections(cards, REPOS, { ...shut, query: "app" }, new Set());
   assert.deepEqual(narrow.sections.map((s) => s.key), ["o/app"], "only sections with a match");
   const cleared = overviewSections(cards, REPOS, { ...shut, query: "" }, new Set());
-  assert.deepEqual(cleared.sections.map((s) => [s.key, s.expanded]), [["o/pki", false], ["o/web", false], ["o/app", false]]);
+  assert.deepEqual(cleared.sections.map((s) => [s.key, s.expanded]), [["o/pki", true], ["o/web", false], ["o/app", true]]);
   assert.equal(overviewSections(cards, REPOS, { ...shut, query: "없는말" }, new Set()).sections.length, 0);
 });
 

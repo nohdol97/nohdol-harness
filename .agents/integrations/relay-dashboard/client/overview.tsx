@@ -15,8 +15,8 @@ import {
 } from "./logic/view";
 import { Button, CountPill, Data, Freshness, Gauge, Muted, PendingCallout, ProgressBar, StateBadge, ToneIcon, Warn, type Colors } from "./ui";
 
-// 전체 현황 (spec R6, R32, R82~R88): cards in project or status sections, each in the server's order, folded until
-// opened; a search over the answer already received; an archive that hides cards. The top row's 「이슈 등록」 opens the
+// 전체 현황 (spec R6, R32, R82~R88): cards in project or status sections, each in the server's order, open until
+// folded; a search over the answer already received; an archive that hides cards. The top row's 「이슈 등록」 opens the
 // register panel in place (R50). The grouping, presses, query and archive toggle (`ui`) belong to the screen (D116).
 
 type Card = OverviewOutput["cards"][number];
