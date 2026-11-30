@@ -1,4 +1,4 @@
-import { findWindowsCommand, isWindowsCommandScript, windowsCommandLine, windowsCommandShell } from "@getpaseo/plugin/internal/windows-command";
+import { findWindowsCommand, isWindowsCommandScript, windowsCommandLine, windowsCommandShell } from "./windows-command";
 import { execCommand, spawnProcess, terminateProcess } from "@getpaseo/plugin/server";
 import type { ChildProcess, ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomBytes } from "node:crypto";

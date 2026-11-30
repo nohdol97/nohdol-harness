@@ -405,7 +405,6 @@ class SetupTest(unittest.TestCase):
                        "사내", "installation report", "installed", "skipped", "미확인"):
             self.assertIn(phrase, section, phrase)
 
-    @unittest.expectedFailure
     def test_C212_windows_install_commands_in_both_docs(self):
         text = (ROOT / ".agents/skills/harness-install/SKILL.md").read_text(encoding="utf-8")
         section = heading_section(text, r"#{3,4}", "Relay dashboard")

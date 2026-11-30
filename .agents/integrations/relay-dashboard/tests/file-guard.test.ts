@@ -154,6 +154,27 @@ test("C209 (R119): on win32 writeAtomic's rename retries — EPERM twice then su
     assert.deepEqual(readdirSync(dir), [], "no temp file, no target");
   }));
 
+test("C209 (R119): on win32 the rename retries wait between tries — four EPERM·EBUSY failures take at least 250 ms (3 waits of 100 ms)", () =>
+  onWindows(async () => {
+    const dir = mkdtempSync(join(tmpdir(), "relay-guard-atomic-"));
+    const { files, log } = injected({ rename: ["EPERM", "EBUSY", "EPERM", "EBUSY"] });
+    const start = Date.now();
+    assert.equal(await writeAtomic(dir, "a.json", "{}\n", files), false);
+    const elapsed = Date.now() - start;
+    assert.equal(log.renames, 4);
+    assert.ok(elapsed >= 250, `retries waited ${elapsed} ms`);
+  }));
+
+test("C209 (R119): on win32 only EPERM·EBUSY·EACCES are retried — one EXDEV or one ENOENT from rename is tried once and writeAtomic is false", () =>
+  onWindows(async () => {
+    for (const code of ["EXDEV", "ENOENT"]) {
+      const dir = mkdtempSync(join(tmpdir(), "relay-guard-atomic-"));
+      const { files, log } = injected({ rename: [code] });
+      assert.equal(await writeAtomic(dir, "a.json", "{}\n", files), false, code);
+      assert.equal(log.renames, 1, `${code} is tried once`);
+    }
+  }));
+
 test("C209 (R119): on win32 the unlink of cancel-pause and close-record retries — EPERM twice then success removes the file; four failures are today's failure and the file stays", () =>
   onWindows(async () => {
     for (const [fails, removed] of [[["EPERM", "EPERM"], true], [["EPERM", "EPERM", "EPERM", "EPERM"], false]] as const) {
@@ -276,6 +297,18 @@ test("C209 (R119): createService's pending-record and pause-marker reads and cre
     assert.ok(flags.length >= 3, `markers and record opened (${flags.length})`);
     const constantBits = (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
     assert.deepEqual(flags.filter((f) => f < 0 || (f & constantBits) !== 0), [], "the service's reads use the injected flags");
+  }));
+
+test("C209 (R119): on macOS one missing flag is enough for the lstat check — injected O_NONBLOCK only, and O_NOFOLLOW only, each refuse a symlinked pause marker", () =>
+  withPlatform("darwin", async () => {
+    const root = harnessRoot();
+    const elsewhere = harnessRoot();
+    writeMarker(elsewhere, OWNER, "stop");
+    mkdirSync(dirname(markerPath(root, OWNER)), { recursive: true });
+    symlinkSync(markerPath(elsewhere, OWNER), markerPath(root, OWNER));
+    for (const flags of [{ O_NONBLOCK: constants.O_NONBLOCK }, { O_NOFOLLOW: constants.O_NOFOLLOW }]) {
+      assert.deepEqual(await promptly(readPause(root, OWNER, NOW, { ...fileOps, flags }), "readPause"), UNREADABLE_MARKER, Object.keys(flags).join());
+    }
   }));
 
 test("C209 (R119): with the default fileOps a symlinked or FIFO record, marker and archive list are refused on macOS (today's guard, kept)", () =>

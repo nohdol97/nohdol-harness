@@ -6,7 +6,7 @@ import { mock, test } from "node:test";
 import { windowsCommandLine, windowsCommandShell } from "@getpaseo/plugin/internal/windows-command";
 import { validateConfig } from "../server/config";
 import {
-  controlArgv, createExecutor, MAX_OUTPUT_BYTES, readArgv, resolveCommand, TIMEOUT_MS, validPaseoCli, type Command, type ExecOutcome, type ReadCommand, type WindowsProcess,
+  controlArgv, createExecutor, MAX_OUTPUT_BYTES, readArgv, resolveCommand, TIMEOUT_MS, validPaseoCli, WIN_TIMEOUT_MS, type Command, type ExecOutcome, type ReadCommand, type WindowsProcess,
 } from "../server/executor";
 import { fakeRunner, fakeWindows, harnessRoot, onWindows, PLUGIN_DIR, until, withEnv, withPlatform, type WinReply } from "./helpers";
 
@@ -276,6 +276,18 @@ test("C201 (R111): the win32 executor launches the full path; a missing name or 
   }, ["paseo.cmd"]);
 });
 
+test("C201 (R111): a directory named paseo.cmd is not a command — resolveCommand gives null and the win32 executor is not-found without any launch", () =>
+  onWindows(async () => {
+    const dir = join(mkdtempSync(join(tmpdir(), "relay-win-dir-")), "paseo.cmd");
+    mkdirSync(dir);
+    assert.equal(validPaseoCli(dir), true, "the name passes, so only the file check can refuse it");
+    assert.equal(resolveCommand(dir, {}), null);
+    const run = fakeRunner(() => "[]");
+    const win = fakeWindows(() => "[]");
+    assert.deepEqual(await createExecutor(run.run, win.windows)({ kind: "paseo-ls" }, { ...TOOLS, paseoCli: dir }), NOT_RUN);
+    assert.equal(win.calls.length + run.calls.length, 0);
+  }, ["gh.exe"]));
+
 test("C201 (R111·R3): win32 validPaseoCli and the settings check take paseo.cmd·PASEO.CMD·paseo.exe absolute paths and bare paseo, and refuse other names and relative paths", () =>
   withPlatform("win32", async () => {
     for (const value of ["C:\\Users\\u\\.local\\bin\\paseo.cmd", "C:\\Users\\u\\.local\\bin\\PASEO.CMD", "C:\\Program Files\\Paseo\\paseo.exe", "C:\\tools\\paseo", "paseo"]) {
@@ -370,6 +382,26 @@ test("C202 (R112): when no temp directory can be made (TMPDIR is a regular file)
       const out = await createExecutor(run.run, win.windows)(SEND, TOOLS);
       assert.equal(errorOf(out), "failed", platform);
       assert.equal(run.calls.length + win.calls.length, 0, platform);
+    })));
+  }
+});
+
+test("C202 (R112): when the message file cannot be written after its temp directory was made, the send is failed without running and the directory is removed", async () => {
+  const tmp = mkdtempSync(join(tmpdir(), "relay-tmpdir-"));
+  for (const platform of ["darwin", "win32"]) {
+    await onWindows(() => withPlatform(platform, () => withEnv({ TMPDIR: tmp, TMP: tmp, TEMP: tmp }, async () => {
+      const run = fakeRunner(() => "");
+      const win = fakeWindows(() => "");
+      const umask = process.umask(0o200); // mkdtemp's 0700 becomes 0500: the directory is made, the file write is refused
+      let out: ExecOutcome;
+      try {
+        out = await createExecutor(run.run, win.windows)(SEND, TOOLS);
+      } finally {
+        process.umask(umask);
+      }
+      assert.equal(errorOf(out), "failed", platform);
+      assert.equal(run.calls.length + win.calls.length, 0, platform);
+      assert.deepEqual(readdirSync(tmp), [], `${platform}: the temp directory is removed`);
     })));
   }
 });
@@ -502,6 +534,22 @@ test("C205·C206 (R115·R116): a win32 read times out at 30 s — the child is t
     });
   }
 });
+
+test("C205 (R115): a win32 child that closes clears its own launch timer, so no 30 s handle outlives the result", () =>
+  onWindows(async () => {
+    const set = mock.method(globalThis, "setTimeout");
+    const clear = mock.method(globalThis, "clearTimeout");
+    try {
+      const exec = createExecutor(fakeRunner(() => "").run, fakeWindows(() => "[]").windows);
+      assert.deepEqual(await exec({ kind: "paseo-ls" }, TOOLS), { ok: true, stdout: "[]" });
+      const timers = set.mock.calls.filter((c) => c.arguments[1] === WIN_TIMEOUT_MS).map((c) => c.result);
+      assert.equal(timers.length, 1, "one launch timer");
+      assert.ok(clear.mock.calls.some((c) => c.arguments[0] === timers[0]), "the launch timer is cleared when the child closes");
+    } finally {
+      set.mock.restore();
+      clear.mock.restore();
+    }
+  }));
 
 test("C206 (R116): a win32 run times out at 60 s", () =>
   onWindows(async () => {
