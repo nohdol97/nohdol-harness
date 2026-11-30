@@ -1094,6 +1094,8 @@ stateDiagram-v2
 | `relay.archive-list` | 없음 | `sourced(array({repo, number, archivedAt}))`, 출처 `harness` — 「확인 안 됨」이면 `reason` `설정 필요`(R86 ②) 또는 `확인 안 됨` + `detail` `보관 목록 형식 밖`(R86 ③). `unknownReasons`에 값을 더하지 않는다 |
 | `relay.archive-set` | `{repo, issue, archived}` | `{ok: true, items}` 또는 `{ok: false, reason}` — `items`는 쓴 뒤(또는 쓸 필요가 없었던) 목록, `reason`은 화면에 그대로 보일 짧은 한국어 사유(`설정 필요`·`보관 목록 형식 밖`·`쓰기 실패`) |
 
+실제 앱 관측(2026-11-30, `d2e8939`): `paseo plugin reload nohdol-relay-dashboard` 뒤 `daemon.log`의 적재 줄에 `relay.archive-list`·`relay.archive-set`이 있었다. 공식 웹 앱(직접 연결)에서 전체 현황은 「프로젝트」 묶음으로 `nohdol97/nohdol-harness` 5·`PKI` 10 두 구역이 모두 접힌 채 열렸다(응답 대기 카드 없음). 머리를 누르자 접근성 이름이 「PKI · 10 펼치기」 → 「PKI · 10 접기」로 바뀌며 카드 10장이 그려졌고, 검색 `nohdol-harness`는 하네스 구역만, `zzzznotfound`는 「검색 결과 없음」을 보였으며 지우기 단추로 이전 펼침이 돌아왔다. `#46`을 보관하자 그 구역이 「· 4」가 되고 「보관함 1」 토글이 나타났으며 `_workspace/relay/archive.json`(모드 0600, 111 B, 항목 1)이 생겼다. 토글을 켜면 「보관된 에픽만」 줄과 `#46` 카드만 보였고, 「보관 해제」 뒤 토글은 「보관함 · 0」으로 남아 끌 수 있었으며 끄자 사라졌다. 파일은 항목 0개로 돌아갔고 임시 파일은 남지 않았다. 「상태」 묶음은 「진행 · 멈춤 · 9」·「최근 완료 · 6」 두 구역이었다. 관측된 차이 하나: 이 호스트의 웹 렌더는 `accessibilityState`의 `expanded`·`selected`를 `aria-*` 속성으로 내보내지 않는다(U40).
+
 ### 시험 접점 (T0)
 
 T0(ADR 067)이 T6~T9·T8b의 완료 기준마다 시험을 먼저 넣었다. 시험은 아래에 적은 공개 접점만 부르고, 접점이 없던 동안은 같은 서명의 빈 함수(스텁)가 `NotImplementedError`를 던졌다. 각 태스크는 첫 수정에서 자기 C 번호의 표시를 떼고 스텁을 구현으로 바꿨다. 모든 스텁이 사라진 마지막 태스크 T8b에서 `shared/not-implemented.ts`·`tests/expected-failure.test.ts`와 `tests/helpers.ts`의 `expectedFailure`·`runExpectedFailure` 도우미를 지웠다(죽은 코드 금지). 아래 「공통 — 실패 예정 표시」는 T0~T8b 동안의 기록이며 지금 저장소에는 없다.
@@ -1586,7 +1588,7 @@ T0(#47)은 아래 이름만 부른다. 접점이 없는 동안은 같은 서명�
 - [x] C154 (R88): 렌더 시험 — 카드마다 「<repo> #<n> 보관」 단추가 있고 최소 높이 44이며, 그 단추의 조상에 다른 `button`이 없다(상세를 여는 누름 영역과 형제). 보관 목록에 든 카드는 두 묶음 어디에도 없고 구역 개수·「내 응답 필요」 개수에서 빠진다. 「보관함」 토글은 보관된 카드가 0이면 없고, 켜면 보관된 카드만 「보관 해제」 단추와 함께 보인다. 단추를 누르면 `relay.archive-set`이 정확한 입력으로 1번 가고 응답 전까지 모든 보관 단추가 비활성이며, 성공 응답의 목록으로 화면이 바뀌고, 실패 응답이면 「보관 실패 — <사유>」 줄이 위험 tone으로 보이고 카드는 그대로다(요청 중·실패 상태를 화면 값으로 바꾸는 연결은 순수 함수로 시험하고, 그 연결을 끊는 변이에서 빨강). 「보관함」을 켜면 「보관된 에픽만」 줄이 있다. 보관 목록이 `설정 필요`·형식 밖·요청 실패면(요청 실패는 이전에 받은 목록이 있을 때와 없을 때 둘 다) 모든 카드가 보이고 보관 단추가 비활성이며 해당 경고 줄이 있다 — 요청 실패를 무시하는 변이에서 빨강.
 - [x] C155 (R89): 보관된 에픽에 응답 대기 기록이 있는 fixture에서 사이드바 대기 건수와 승인 대기함 카드 수가 보관 전과 같다. 전체 현황 응답(`relay.overview`)에 보관 목록 값이 없고, 캐시 `overview.json`의 내용이 보관 전후로 같다.
 - [x] C156 (R90·R28): 화면 충실도 시험(C44)과 글자 예산 시험(B1~B7)이 새 화면 fixture(두 묶음·접힘·검색·보관함)에서도 통과하고, 클라이언트 아이콘 표의 새 이름 6개가 「아이콘 집합」 절의 확인 목록에 있다.
-- [ ] C157 (수동 — 실환경): `paseo plugin reload nohdol-relay-dashboard` 뒤 실제 앱(웹 앱 직접 연결)에서 전체 현황이 프로젝트 구역으로 접혀 보이고, 구역을 펼치고, 검색으로 카드를 거르고, 카드 하나를 보관했다가 「보관함」에서 해제하며, 그동안 `<harnessRoot>/_workspace/relay/archive.json`이 생기고 항목이 0개로 돌아간다.
+- [x] C157 (수동 — 실환경): `paseo plugin reload nohdol-relay-dashboard` 뒤 실제 앱(웹 앱 직접 연결)에서 전체 현황이 프로젝트 구역으로 접혀 보이고, 구역을 펼치고, 검색으로 카드를 거르고, 카드 하나를 보관했다가 「보관함」에서 해제하며, 그동안 `<harnessRoot>/_workspace/relay/archive.json`이 생기고 항목이 0개로 돌아간다.
 - [x] C158 (§13-3): 독립 리뷰가 C148~C156을 판정해 PASS한다. `npm test`·`npm run typecheck` 통과, `python3 .agents/hooks/integrity-check.py` 통과.
 
 ## 결정 사항
@@ -1814,6 +1816,7 @@ T0(#47)은 아래 이름만 부른다. 접점이 없는 동안은 같은 서명�
 - U37: 라벨 정의가 없는 저장소에서 `gh issue edit --add-label epic`이 어떻게 실패하는지 재지 않았다. R62가 붙이기 전에 만들므로 설계는 이 값에 기대지 않는다.
 - U38: GHE 저장소에 대한 `gh issue view -R`·`gh pr list -R`·`gh label list|create --repo`·`gh issue edit --repo`의 3단계 저장소 인자는 이 개인 기기에서 재지 않았다(GHE 인증 없음). 사내 설치처 실측은 `gh repo view <host>/…`·`gh issue list -R <host>/…` 성공뿐이다. gh는 같은 `-R` 해석을 쓰지만 확인 전까지 C138은 argv 모양만 붙잡는다 — 사내 설치처의 첫 실사용이 확인한다.
 - U39: 한글 IME 조합 중 `TextInput`의 `onChangeText`가 조합 글자마다 불리는지(검색 결과가 조합 도중에 바뀌는지)는 실제 앱의 웹·데스크톱에서 C157로만 볼 수 있다. 시험은 완성된 문자열만 넣는다.
+- U40: Paseo 웹 앱에서 구역 머리의 `accessibilityState.expanded`와 묶음·「보관함」 토글의 `selected`가 `aria-expanded`·`aria-selected`로 나오지 않는다(C157 관측 — 단추 속성은 `aria-label`·`role`·`tabindex`뿐). 펼침은 접근성 이름의 「펼치기」/「접기」로 전해지지만 토글의 선택 여부는 테두리 색으로만 보인다. 내부 탭 단추도 같은 방식이라 이 개정 밖의 공통 문제이며, `aria-*` 속성을 함께 주는 고침은 후속으로 남긴다.
 
 ## 변경 이력
 
@@ -1878,3 +1881,4 @@ T0(#47)은 아래 이름만 부른다. 접점이 없는 동안은 같은 서명�
 | 2026-11-30 | 전체 현황 묶음·보관 개정(스펙) — R5를 「디스크 쓰기 네 가지」로 고침(보관 목록 `archive.json`), R82~R90(묶음 방식·구역 머리·기본 펼침·검색·보관 목록 파일·보관 RPC·화면의 보관·보관의 범위·아이콘), 「전체 현황 묶음·보관」 절(카드 보임 판정 흐름도·보관 목록 상태도·계약 표), F-H7(삭제 → 기록된 변경)·F-H9·F-C11 개정 주석, E20~E24, 아이콘 6개 번들 확인, C148~C158, D114~D121, U39 | 이 스펙 | 사용자 지시 2026-11-30 — 프로젝트별 구분·보관·펼침 목록·검색 |
 | 2026-11-30 | 전체 현황 묶음·보관 개정 독립 리뷰 1차 반영(스펙) — 시험 관점 BLOCK(필수 3: 요청 실패·검색 중 머리·묶음별 펼침 기록의 가드가 변이에도 초록)과 정확성·보안·UX 관점 PASS의 권고를 받아 R83(머리 접근성 이름에 개수·`header` 감쌈·검색 중 비활성·「진행 중」만 셈)·R86(`archivedAt` 40자·그 밖 읽기 오류)·R87(1 MiB 넘는 쓰기 거절·계약 밖 입력)·R88(요청 중 모든 단추 비활성·실패 줄 위험 tone·「보관된 에픽만」 줄·화면 상태 유지 범위)·아이콘 tone 문구와 C150·C151·C152·C154를 고침 | 이 스펙 | `_workspace/relay-ui-grouping/phase1_reviewer-{tests,correctness-security,ux-a11y}_report.md` |
 | 2026-11-30 | 전체 현황 묶음·보관 개정 구현 — C148~C156·C158 충족. `server/archive.ts`(새 — 요청마다 다시 읽기·쓰기 차례 큐·형식 밖 파일 덮어쓰지 않음·1 MiB 넘는 쓰기 거절), `server/atomic.ts`(새 — 임시 파일 + `rename`, 캐시와 공유), 보관 RPC 2개(`relay.archive-list`·`relay.archive-set`), `canonicalRepo`를 `shared/patterns.ts`로 옮기고 `repoKey` 추가, `client/overview.tsx`(묶음 전환·접는 구역 머리·검색·보관 단추·「보관함」 토글, 바닥 줄을 상세 누름 영역 밖으로), `client/logic/view.ts`(`projectGroups`·`matchCards`·펼침 판정·`archiveState`), 사전 로딩이 보관 목록도 읽음. 시험 `tests/archive.test.ts`·`overview-grouping.test.ts`(새)와 렌더·디스크 쓰기 시험 갱신. 독립 리뷰 3관점(정확성·보안 PASS / 시험 BLOCK 필수 3 / UX·접근성 PASS) → 재작업 → 시험 관점 델타 PASS. 최종 `npm test` 433/433·`npm run typecheck`·`integrity-check` 53 통과 | 이 스펙, 플러그인 | `_workspace/relay-ui-grouping/phase1_*`·`phase2_orchestrator_verdict.md`·`phase3_reviewer-tests_delta_report.md`·`suite-final-r2.log` |
+| 2026-11-30 | 전체 현황 묶음·보관 개정 실제 앱 관측 — C157 충족(플러그인만 다시 적재, 웹 앱에서 묶음·펼침·검색·보관 왕복과 `archive.json` 항목 1 → 0 확인), U40(웹 렌더가 `accessibilityState`를 `aria-*`로 내보내지 않음) | 이 스펙 | 사용자 지시 2026-11-30, `_workspace/relay-ui-grouping/c157-*.png` |
