@@ -7,6 +7,7 @@ import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 SCRIPT = str(Path(__file__).resolve().parent / "suite-slot.py")
@@ -140,6 +141,21 @@ class SuiteSlot(unittest.TestCase):
         b.wait()
         self.assertEqual(r.returncode, 75, r.stderr)
         self.assertGreaterEqual(Path(log).read_text().count("lock"), 3)
+
+    def test_windows_resolves_command_name_to_full_path(self):
+        # Spec 2026-11-30-windows-site-fixes R3/C4: CreateProcess tries only .exe on PATH, so
+        # `pnpm` (pnpm.cmd) is not found unless the wrapper passes shutil.which's full path.
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("suite_slot", SCRIPT)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        tool = Path(self.dir) / "tool"
+        tool.write_text("#!/bin/sh\n")
+        tool.chmod(0o755)
+        with unittest.mock.patch.dict(os.environ, {"PATH": self.dir}):
+            self.assertEqual(mod.resolve(["tool", "lint"], windows=True), [str(tool), "lint"])
+            self.assertEqual(mod.resolve(["missing", "x"], windows=True), ["missing", "x"])
+            self.assertEqual(mod.resolve(["tool", "lint"], windows=False), ["tool", "lint"])
 
     def test_nested_call_does_not_deadlock(self):
         inner = [sys.executable, SCRIPT, "--slots", "1", "--wait-limit", "2", "--", "true"]

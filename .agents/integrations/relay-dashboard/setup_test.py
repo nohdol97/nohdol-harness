@@ -160,6 +160,16 @@ class SetupTest(unittest.TestCase):
         self.assertIn("미확인 — 설치 방법 미확인", lines)
         self.assertEqual(argv, [[str(missing), "--version"]])
 
+    def test_cp949_console_still_exits_with_the_contract_code(self):
+        # Spec 2026-11-30-windows-site-fixes R7/C8: a Korean Windows console encodes stdout as cp949,
+        # which has no U+2014, so the first 「미확인 — …」 line crashed with exit 1 instead of 3.
+        with tempfile.TemporaryDirectory() as d:
+            env = {**os.environ, "PYTHONIOENCODING": "cp949"}
+            r = subprocess.run([sys.executable, str(SETUP), "--paseo", os.path.join(d, "missing", "paseo")],
+                               env=env, capture_output=True, timeout=60)
+        self.assertEqual(r.returncode, 3, r.stderr.decode("utf-8", "replace"))
+        self.assertIn("미확인 — 설치 방법 미확인".encode("utf-8"), r.stdout)
+
     def test_C39_version_nonzero_exit_counts_as_absent(self):
         fake = FakePaseo()
         (fake.state / "version_fails").touch()

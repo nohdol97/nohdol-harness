@@ -7,6 +7,7 @@ characters, with cwd set to a different directory, so the pause marker is read f
 <temp root>/_workspace/relay/ only.
 """
 import importlib.util
+import io
 import json
 import os
 import re
@@ -16,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -59,6 +61,13 @@ def parse(args, valued, flags, positional):
 cmd, rest = argv[0], argv[1:]
 if os.environ.get("FAKE_FAIL") == cmd:
     sys.exit("boom")
+if os.environ.get("FAKE_BAD_UTF8") == cmd:
+    sys.stdout.buffer.write(b'{"Provider": "\xff", "Model": "m-1", "Mode": "auto"}\n')
+    sys.exit(0)
+if os.environ.get("FAKE_CP949_ERR") == cmd:
+    # cmd.exe reports an over-long command line in the console code page, not UTF-8.
+    sys.stderr.buffer.write("명령줄이 너무 깁니다.\r\n".encode("cp949"))
+    sys.exit(1)
 if cmd == "ls":
     opts, _ = parse(rest, {"--label"}, {"-a", "-g", "--json"}, 0)
     if os.environ.get("FAKE_BAD_LS"):
@@ -104,6 +113,41 @@ else:
 '''.replace("__NEW__", NEW)
 
 
+def kill_tree(pid):
+    subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True)
+
+
+def run_tree(cmd, timeout, windows=os.name == "nt", **kw):
+    """subprocess.run with capture, except that a Windows timeout ends the whole process tree.
+
+    On Windows run() kills only the direct child and then waits on pipes that a grandchild (the
+    .cmd shim's python) still holds, so a slow machine hung the suite instead of failing it
+    (spec 2026-11-30-windows-site-fixes R1: antivirus added ~4.4 s per fake-CLI call).
+    """
+    if not windows:
+        return subprocess.run(cmd, timeout=timeout, capture_output=True, **kw)
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kw) as p:
+        try:
+            out, err = p.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            kill_tree(p.pid)
+            p.kill()
+            p.communicate()
+            raise
+    return subprocess.CompletedProcess(cmd, p.returncode, out, err)
+
+
+class RunTree(unittest.TestCase):  # C1
+    def test_windows_timeout_kills_the_tree_and_still_raises(self):
+        killed = []
+        with unittest.mock.patch(f"{__name__}.kill_tree", killed.append):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                run_tree([sys.executable, "-c", "import time; time.sleep(30)"], 0.5, windows=True)
+        self.assertEqual(len(killed), 1)
+        r = run_tree([sys.executable, "-c", "print('가')"], 30, windows=True, text=True, encoding="utf-8")
+        self.assertEqual((r.returncode, r.stdout), (0, "가\n"))
+
+
 class Handoff(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
@@ -141,8 +185,8 @@ class Handoff(unittest.TestCase):
         e.update({"FAKE_STATE": self.dir, "PASEO_CLI": self.cli, "PASEO_AGENT_ID": ME,
                   "PASEO_AGENT_CWD": "/work", **env})
         e = {k: v for k, v in e.items() if v is not None}
-        return subprocess.run([sys.executable, self.script, *args], env=e, cwd=self.cwd, capture_output=True,
-                              text=True, encoding="utf-8", timeout=30)
+        return run_tree([sys.executable, self.script, *args], 120, env=e, cwd=self.cwd,
+                        text=True, encoding="utf-8")
 
     def calls(self, cmd=None):
         p = Path(self.dir) / "calls.jsonl"
@@ -181,6 +225,64 @@ class Handoff(unittest.TestCase):
         r = self.spawn()
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(run()[run().index("--mode") + 1], "auto")
+
+    def test_cli_error_text_in_the_console_code_page_is_reported(self):  # C6
+        for utf8_mode in ("0", "1"):  # UTF-8 mode makes getpreferredencoding answer utf-8 (review S1)
+            with self.subTest(PYTHONUTF8=utf8_mode):
+                r = self.spawn(FAKE_CP949_ERR="inspect", LC_ALL="ko_KR.CP949", PYTHONUTF8=utf8_mode,
+                               PYTHONCOERCECLOCALE="0", PYTHONIOENCODING=None)
+                self.assertEqual(r.returncode, 71, r.stderr)
+                self.assertIn("명령줄이 너무 깁니다", r.stderr)
+                self.assertNotIn("NoneType", r.stderr)
+        self.assertEqual(self.calls("run"), [])
+
+    def test_invalid_utf8_reply_fails_instead_of_passing_replaced(self):  # R5: stdout stays strict
+        r = self.spawn(FAKE_BAD_UTF8="inspect")
+        self.assertEqual(r.returncode, 71, r.stderr)
+        self.assertEqual(self.calls("run"), [])
+
+    def load_handoff(self, windows):
+        spec = importlib.util.spec_from_file_location("handoff_under_test", self.script)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        mod.WINDOWS = windows
+        return mod
+
+    def spawn_in_process(self, mod, prompt):
+        Path(self.prompt).write_text(prompt, encoding="utf-8")
+        env = {"FAKE_STATE": self.dir, "PASEO_CLI": self.cli, "PASEO_AGENT_ID": ME, "PASEO_AGENT_CWD": "/work"}
+        with unittest.mock.patch.dict(os.environ, env), \
+                unittest.mock.patch("sys.stdout", new_callable=io.StringIO), \
+                unittest.mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            return mod.spawn(["--prompt-file", self.prompt]), err.getvalue()
+
+    def test_long_prompt_on_windows_is_handed_over_by_file(self):  # C7
+        long = "이어서 진행해 " + "x" * 6100
+        handoff = self.root / "_workspace/relay/handoff" / f"{ME}.md"
+        code, err = self.spawn_in_process(self.load_handoff(True), long)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(handoff.read_text(encoding="utf-8"), long)
+        sent = self.calls("run")[-1][-1]
+        self.assertIn(str(handoff.resolve()), sent)
+        self.assertLess(len(sent), 600)
+        self.assertEqual(list(handoff.parent.iterdir()), [handoff])  # no temporary file left behind
+
+    def test_short_prompt_or_posix_passes_the_prompt_itself(self):  # C7
+        for windows, prompt in ((True, "이어서 진행해"), (False, "이어서 진행해 " + "x" * 6100)):
+            with self.subTest(windows=windows):
+                code, err = self.spawn_in_process(self.load_handoff(windows), prompt)
+                self.assertEqual(code, 0, err)
+                self.assertEqual(self.calls("run")[-1][-1], prompt)
+                (Path(self.dir) / "calls.jsonl").unlink()
+        self.assertFalse((self.root / "_workspace/relay/handoff").exists())
+
+    def test_unwritable_handoff_file_opens_nothing(self):  # C7
+        (self.root / "_workspace/relay").mkdir(parents=True)
+        (self.root / "_workspace/relay/handoff").write_text("not a directory")
+        code, err = self.spawn_in_process(self.load_handoff(True), "x" * 6100)
+        self.assertEqual(code, 71, err)
+        self.assertIn("no successor opened", err)
+        self.assertEqual(self.calls("run"), [])
 
     def test_provider_list_failure_opens_nothing(self):
         r = self.spawn(FAKE_FAIL="provider")

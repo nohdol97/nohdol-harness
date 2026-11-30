@@ -39,11 +39,15 @@ spawn    opens a successor agent with this agent's provider, model, thinking and
          The successor also carries relay-epic=<hex>: from --epic (lowercase hex of
          the UTF-8 bytes of [HOST/]OWNER/REPO#N, a github.com/ prefix dropped), else inherited from this agent's entry in
          `paseo ls -a -g --json`; an unreadable list opens it unlabelled with a warning.
+         On Windows, when the `paseo run` command line would exceed 6,000 characters, the
+         prompt is written to <harness root>/_workspace/relay/handoff/<this agent>.md and
+         the successor gets a short prompt pointing at that file.
 
 Exit codes for spawn: 0 opened. Refusals, checked in this order: 64 usage or
 empty/option-like prompt; 69 not a Paseo agent session (PASEO_CLI / PASEO_AGENT_ID
 unset); 77 `paused` is not `none` (the Paseo CLI is never called); 73 this agent
-already opened a successor; 71 the Paseo CLI failed before the open was attempted. Those
+already opened a successor; 71 the Paseo CLI failed, or the handoff file could not be
+written, before the open was attempted. Those
 mean no successor was opened. 70 means the open was attempted and its result could not
 be read: stderr names the successor found by label, or says none is listed.
 A failed detach is warned on stderr with exit 0.
@@ -53,6 +57,7 @@ or child process that inherited its variables; the caller must be the former.
 import datetime
 import glob
 import json
+import locale
 import os
 import re
 import subprocess
@@ -65,6 +70,11 @@ UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 EX_USAGE, EX_UNAVAILABLE, EX_SOFTWARE, EX_OSERR, EX_CANTCREAT, EX_IOERR, EX_NOPERM = 64, 69, 70, 71, 73, 74, 77
 PAUSE_DIR = Path(__file__).resolve().parents[2] / "_workspace" / "relay" / "pause"
 PAUSE_REASONS = ("after-task", "stop")
+HANDOFF_DIR = PAUSE_DIR.parent / "handoff"
+WINDOWS = os.name == "nt"
+# cmd.exe caps a command line at 8,191 characters and the Paseo .cmd shim adds its own expansion; on
+# the corporate Windows site ~8,407 failed and ~7,974 passed (2026-11-28). 6,000 leaves the margin.
+WINDOWS_CMDLINE_LIMIT = 6000
 # relay-pending.py REPO (owner/name or host/owner/name, spec R75·R78) plus the issue number; a leading "-" would
 # read as an option. Held to the dashboard's tests/fixtures/repo-forms.json.
 _HOST_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?"
@@ -248,10 +258,47 @@ def inherited_epic(cli, me):
 
 
 def paseo(cli, *args):
-    r = subprocess.run([cli, *args], capture_output=True, text=True, timeout=120, encoding="utf-8")
+    r = subprocess.run([cli, *args], capture_output=True, timeout=120)
     if r.returncode != 0:
-        raise RuntimeError(f"paseo {args[0]} exited {r.returncode}: {r.stderr.strip()[:300]}")
-    return r.stdout
+        raise RuntimeError(f"paseo {args[0]} exited {r.returncode}: {error_text(r.stderr).strip()[:300]}")
+    # Paseo writes UTF-8 whatever the locale (a cp949 default broke Windows, 2026-11-26). Strict on
+    # purpose: a corrupt JSON reply must fail rather than pass with replacement characters.
+    return r.stdout.decode("utf-8")
+
+
+def error_text(raw):
+    """CLI error text for a diagnostic: Paseo's own errors are UTF-8, but cmd.exe reports an over-long
+    command line in the console code page (cp949), which strict UTF-8 turned into a masking decode
+    error (spec 2026-11-30-windows-site-fixes R5)."""
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        # The locale's own code page even in UTF-8 mode (PYTHONUTF8=1, default from 3.15), where
+        # getpreferredencoding answers utf-8; getencoding is 3.11+.
+        encoding = getattr(locale, "getencoding", None)
+        return raw.decode(encoding() if encoding else locale.getpreferredencoding(False), errors="replace")
+
+
+def hand_over_by_file(me, prompt):
+    """Writes the prompt to _workspace/relay/handoff/<me>.md (atomic) and returns a short pointer
+    prompt for it — a Windows command line cannot carry a long prompt (spec 2026-11-30-windows-site-fixes R6).
+    `me` was already held to UUID form by pause_marker, so it cannot leave the directory."""
+    HANDOFF_DIR.mkdir(parents=True, exist_ok=True)
+    path = HANDOFF_DIR / f"{me}.md"
+    fd, tmp = tempfile.mkstemp(dir=HANDOFF_DIR, prefix=f".{me}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(prompt)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    return (f"Your task prompt from the previous session is in the UTF-8 file {path}. It was handed over "
+            "by file because it exceeds the Windows command-line limit. Read the whole file before doing "
+            "anything else and follow it as this message.")
 
 
 def spawn(argv):
@@ -303,6 +350,8 @@ def spawn(argv):
         epic = epic_label(canonical_epic(opts["--epic"])) if opts["--epic"] else inherited_epic(cli, me)
         if epic:
             args += ["--label", f"relay-epic={epic}"]
+        if WINDOWS and len(subprocess.list2cmdline([cli, *args, prompt])) > WINDOWS_CMDLINE_LIMIT:
+            prompt = hand_over_by_file(me, prompt)
     except FAILURES as e:
         print(f"session-handoff: {e}; no successor opened", file=sys.stderr)
         return EX_OSERR

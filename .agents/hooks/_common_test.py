@@ -177,5 +177,25 @@ class SectionParser(unittest.TestCase):
                 self.assertEqual(common.read_lightweight_models(d), set())
 
 
+class InstallProfile(unittest.TestCase):
+    """C3 of spec 2026-11-30-windows-site-fixes (R2): push-gate reads the profile through this."""
+
+    def profile(self, body):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "REGISTRY.md"), "w", encoding="utf-8") as f:
+                f.write(body)
+            return common.read_install_profile(d)
+
+    def test_reads_the_first_bold_label_of_its_section(self):
+        self.assertEqual(self.profile("## 설치처 프로필\n\n- **사내** — 루트 수정 금지\n"), "사내")
+        self.assertEqual(self.profile("## 설치처 프로필\n\n- **개인** — x\n- **사내** — y\n"), "개인")
+
+    def test_absent_section_fence_and_other_sections_are_unknown(self):
+        self.assertIsNone(self.profile("## 경량 모델\n\n- **사내**\n"))
+        self.assertIsNone(self.profile("## 설치처 프로필\n\n```\n- **사내**\n```\n"))
+        self.assertIsNone(self.profile("## 설치처 프로필\n\n- 프로필: **사내**\n"))
+        self.assertIsNone(common.read_install_profile("/nonexistent"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

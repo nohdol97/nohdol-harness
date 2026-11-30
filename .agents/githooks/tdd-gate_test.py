@@ -190,6 +190,17 @@ def main():
         check("C9e", "contest.py 단독 → 차단(allowlist 정확 일치만)",
               run_git_hook(g9e, "feat: c")[0], 65)
 
+        # C9f·C9g (스펙 2026-11-30-windows-site-fixes R4): e2e 디렉토리 밖의 `*.e2e.*`
+        # 파일명 규약은 테스트다(사내 PKI apps/desktop/artifact/*.e2e.ts 오탐). 구분자
+        # 없는 포함 문자열은 여전히 코드다.
+        g9f = make_repo(os.path.join(tmp, "g9f"))
+        put(g9f, "app.py"); put(g9f, "artifact/export.e2e.ts", "test('x', () => {})\n")
+        sh(g9f, "add", "-A")
+        check("C9f", "app.py + artifact/export.e2e.ts → 통과", run_git_hook(g9f, "feat: e2e")[0], 0)
+        g9g = make_repo(os.path.join(tmp, "g9g"))
+        put(g9g, "e2etool.ts", "export const x = 1\n"); sh(g9g, "add", "-A")
+        check("C9g", "e2etool.ts 단독 → 차단", run_git_hook(g9g, "feat: tool")[0], 65)
+
         # C10: cp949 stdio(한글 Windows 콘솔) → 차단 메시지의 em dash가 인코딩
         # 예외를 던지면 fail-open이 차단을 삼켜 게이트가 무력화된다(2026-07-14 장애)
         g10 = make_repo(os.path.join(tmp, "g10"))

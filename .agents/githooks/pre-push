@@ -1,6 +1,18 @@
 #!/bin/sh
-# 체인 전용 — 전역 core.hooksPath(ADR 014)가 저장소 로컬 훅(.git/hooks)을 가리지
-# 않도록, 같은 이름의 로컬 훅이 있으면 실행을 넘긴다. 게이트 로직은 없다.
+# push 게이트(push-gate — 사내 루트 하네스 push 차단, 스펙 2026-11-30-windows-site-fixes R2)를
+# 실행한 뒤, 전역 core.hooksPath(ADR 014)가 저장소 로컬 훅(.git/hooks)을 가리지 않도록
+# 같은 이름의 로컬 훅이 있으면 실행을 넘긴다.
+# 인터프리터 탐색·fail-open은 commit-msg와 같다 — 게이트의 의도적 차단(exit 65)만 push를 막는다.
+HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+for p in python3 python py; do
+    if "$p" -c "" >/dev/null 2>&1; then
+        if [ -f "$HERE/push-gate.py" ]; then
+            "$p" "$HERE/push-gate.py" </dev/null  # stdin(ref 목록)은 로컬 훅 몫이다
+            [ $? -eq 65 ] && exit 1
+        fi
+        break
+    fi
+done
 # 로컬 훅은 공통 디렉토리에 있다 — linked worktree의 --git-dir(.git/worktrees/<n>)엔 없다.
 gd=$(git rev-parse --git-common-dir 2>/dev/null) || exit 0
 [ -x "$gd/hooks/pre-push" ] && exec "$gd/hooks/pre-push" "$@"

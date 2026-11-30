@@ -18,6 +18,7 @@ directory or the command cannot be used. Those three are never a suite result.
 A nested call (SUITE_SLOT_HELD set by an outer wrapper) runs directly.
 """
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -76,8 +77,17 @@ def try_acquire(slot_dir, slots):
     return None
 
 
+def resolve(cmd, windows=os.name == "nt"):
+    """Windows CreateProcess searches PATH for .exe only, so `pnpm` (pnpm.cmd) is "not found";
+    shutil.which honours PATHEXT and yields a full path it can run (spec 2026-11-30-windows-site-fixes R3).
+    POSIX argv is left as is; an unresolved name is too, and fails in launch as before."""
+    found = shutil.which(cmd[0]) if windows else None
+    return [found, *cmd[1:]] if found else cmd
+
+
 def launch(cmd, fd):
     env = dict(os.environ, SUITE_SLOT_HELD="1")
+    cmd = resolve(cmd)
     try:
         rc = subprocess.call(cmd, env=env, pass_fds=(fd,) if fd is not None and fcntl else ())
     except OSError as e:

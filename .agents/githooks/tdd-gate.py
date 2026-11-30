@@ -101,7 +101,8 @@ TEST_BASENAMES = {"tests.py", "conftest.py"}
 
 
 def is_test_file(path):
-    """테스트 판정(R3): 테스트 디렉토리 세그먼트, 구분자 있는 파일명 규약,
+    """테스트 판정(R3): 테스트 디렉토리 세그먼트, 구분자 있는 파일명 규약(`*.e2e.*` 포함 —
+    e2e 디렉토리 밖의 Playwright식 이름, 스펙 2026-11-30-windows-site-fixes R4),
     또는 정확 파일명 allowlist(Django tests.py·pytest conftest.py)만.
     구분자 없는 포함 문자열(latest, backtest)은 테스트로 취급하지 않는다."""
     parts = [p.lower() for p in path.split("/")[:-1]]
@@ -114,7 +115,7 @@ def is_test_file(path):
     return bool(
         re.match(r"^(test|spec)_", stem)
         or re.search(r"_(test|tests|spec)$", stem)
-        or re.search(r"\.(test|spec)\.", base)
+        or re.search(r"\.(test|spec|e2e)\.", base)
     )
 
 

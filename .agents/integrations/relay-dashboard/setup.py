@@ -271,4 +271,12 @@ def main(argv: list[str] | None = None, *, platform: str = sys.platform,
 
 
 if __name__ == "__main__":
+    # A Korean Windows console encodes stdout as cp949, which cannot hold U+2014: the first
+    # 「미확인 — …」 line would crash with exit 1 and hide the contract code (spec
+    # 2026-11-30-windows-site-fixes R7).
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
     sys.exit(main())

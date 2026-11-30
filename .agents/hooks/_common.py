@@ -31,6 +31,8 @@ _HEADING = re.compile(r"^#{1,6}\s")
 # 붙인 순간 조용히 미상이 되므로 제목 접두만 보되, 낱말 경계를 요구해 다른
 # 절을 삼키지 않게 한다.
 _LIGHTWEIGHT_HEADING = re.compile(r"^#{1,6}\s+경량 모델(\s|$)")
+# harness-install이 고정한 형식이다 — 제목은 정확히 `## 설치처 프로필`, 값은 첫 굵은 라벨.
+_PROFILE_HEADING = re.compile(r"^#{1,6}\s+설치처 프로필\s*$")
 
 
 def _section_items(base, matches_heading):
@@ -89,6 +91,16 @@ def read_lightweight_models(base):
         if name:
             names.add(name)
     return names
+
+
+def read_install_profile(base):
+    """REGISTRY.md 「설치처 프로필」 절의 첫 굵은 라벨(`개인`·`사내`), 없거나 못 읽으면 None.
+
+    push-gate가 사내 루트의 push를 막을 때 쓴다(스펙 2026-11-30-windows-site-fixes R2).
+    판독 규칙(코드 펜스·제목 레벨·라벨 위치)은 경량 판독기와 같은 `_section_items`다.
+    """
+    items = _section_items(base, _PROFILE_HEADING.match)
+    return items[0].strip() if items else None
 
 
 def utf8_stdio():
