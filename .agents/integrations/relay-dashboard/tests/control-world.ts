@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
+import { createArchive } from "../server/archive";
 import { createControl } from "../server/control";
 import { epicLabel } from "../server/epic-label";
 import { createExecutor, type Runner } from "../server/executor";
@@ -132,7 +133,7 @@ export function setupControl(world = new ControlWorld(), root = harnessRoot()) {
   const control = createControl(deps);
   const argv = () => fake.calls.map((c) => c.args);
   const ran = (verb: string) => fake.calls.filter((c) => c.args[0] === verb);
-  return { control, service: createService(deps), calls: fake.calls, argv, ran, root, world, deps };
+  return { control, service: createService(deps), archive: createArchive(deps), calls: fake.calls, argv, ran, root, world, deps };
 }
 
 export const markerPath = (root: string, agentId: string) => join(root, "_workspace/relay/pause", `${agentId}.json`);

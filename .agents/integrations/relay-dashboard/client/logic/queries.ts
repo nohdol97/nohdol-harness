@@ -1,5 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
-import type { OverviewOutput } from "../../shared/contracts";
+import type { ArchiveSetInput, ArchiveSetOutput, OverviewOutput } from "../../shared/contracts";
 import { keys } from "./keys";
 import { openEpics } from "./preload";
 import { REFETCH_MS, refetchInterval } from "./refetch";
@@ -46,6 +46,20 @@ export function rereadNow(
   const rest = client.invalidateQueries({ queryKey: keys.all(), predicate: ({ queryKey }) => !skip.has(JSON.stringify(queryKey)) });
   const fetched = waited.map((w) => client.fetchQuery({ ...w, staleTime: 0 }).catch(() => {}));
   return Promise.all([rest, ...fetched]).then(() => {});
+}
+
+/**
+ * 「보관」·「보관 해제」 (R88): one archive-set; an ok answer's list becomes the archive query's value — the screen changes
+ * only then, never ahead of the answer. A refusal leaves the list as it was.
+ */
+export function archiveMutation(client: QueryClient, send: (input: ArchiveSetInput) => Promise<ArchiveSetOutput>, now = Date.now) {
+  return {
+    mutationKey: keys.archive(),
+    mutationFn: send,
+    onSuccess: (out: ArchiveSetOutput) => {
+      if (out.ok) client.setQueryData(keys.archive(), { state: "fresh", source: "harness", checkedAt: new Date(now()).toISOString(), value: out.items });
+    },
+  };
 }
 
 /**

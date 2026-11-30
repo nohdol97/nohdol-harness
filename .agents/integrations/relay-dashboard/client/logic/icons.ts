@@ -119,10 +119,24 @@ export const REGISTER_ICON = {
   "label-missing": entry("Tag", "run", "라벨 만듦"),
 } satisfies Record<"open" | "preview" | "run" | RegisterBlocked | "no-tasks" | "labeled" | "unlabeled" | "label-missing", IconEntry>;
 
+/** 2026-11-30 묶음·보관 revision (R82~R90, 「아이콘 집합」 note): grouping, section heads, search and the archive. */
+export const OVERVIEW_ICON = {
+  project: entry("Folder", "idle", "프로젝트"),
+  status: entry("LayoutList", "idle", "상태"),
+  collapsed: entry("ChevronRight", "idle", "펼치기"),
+  expanded: entry("ChevronDown", "idle", "접기"),
+  search: entry("Search", "idle", "검색"),
+  clear: entry("X", "idle", "검색어 지우기"),
+  noMatch: entry("SearchX", "idle", "검색 결과 없음"),
+  archive: entry("Archive", "idle", "보관"),
+  unarchive: entry("ArchiveRestore", "idle", "보관 해제"),
+  box: entry("Archive", "idle", "보관함"),
+} satisfies Record<string, IconEntry>;
+
 const ENTRIES = [
   ...Object.values(STATE_ICON), ...Object.values(NODE_ICON), ...Object.values(REASON_ICON), ...Object.values(TASK_ICON),
   PR_ICON("MERGED"), PR_ICON("OPEN"), PR_ICON("CLOSED"), ...Object.values(RECORD_ICON), ...Object.values(ACTION_ICON),
-  ...Object.values(PARALLEL_ICON), ...Object.values(REGISTER_ICON),
+  ...Object.values(PARALLEL_ICON), ...Object.values(REGISTER_ICON), ...Object.values(OVERVIEW_ICON),
 ];
 
 /** Every Lucide name the tables use: the list C51 checks against the names confirmed in the Paseo bundle. */

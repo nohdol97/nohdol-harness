@@ -1,11 +1,11 @@
 import type { PluginCommandCapabilities } from "@getpaseo/plugin/client";
 import type { QueryClient } from "@tanstack/react-query";
-import { approvalsRpc, epicRpc, overviewRpc, type OverviewOutput } from "../../shared/contracts";
+import { approvalsRpc, archiveListRpc, epicRpc, overviewRpc, type OverviewOutput } from "../../shared/contracts";
 import { keys } from "./keys";
 import { refetchInterval } from "./refetch";
 
-// Preload from the client registration function (spec R40, D65): overview, approvals and every open epic's
-// detail into the screens' queryClient, at once and then every 10 s while the app is active (R41). One batch at a
+// Preload from the client registration function (spec R40, D65): overview, approvals, the archive list (R88) and every
+// open epic's detail into the screens' queryClient, at once and then every 10 s while the app is active (R41). One batch at a
 // time; a failed read leaves that key's previous value in the cache.
 
 /** The epics the preload reads: the overview's open cards. */
@@ -41,11 +41,13 @@ export function startPreload(deps: {
     running = true;
     try {
       const approvals = put(keys.approvals(), () => rpc(approvalsRpc, {}));
+      const archive = put(keys.archive(), () => rpc(archiveListRpc, {}));
       let overview = await put(keys.overview(), () => rpc(overviewRpc, {}));
       // R68: a cached answer is on screen now; the plain re-read waits for the server's rebuild and replaces it.
       if (overview?.cached && !stopped) overview = (await put(keys.overview(), () => rpc(overviewRpc, {}))) ?? overview;
       await Promise.all([
         approvals,
+        archive,
         ...(stopped ? [] : openEpics(overview)).map(({ repo, issue }) => put(keys.epic(repo, issue), () => rpc(epicRpc, { repo, issue }))),
       ]);
     } finally {

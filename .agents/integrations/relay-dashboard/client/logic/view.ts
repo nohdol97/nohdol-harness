@@ -1,7 +1,11 @@
-import { STALE_AFTER_MS, type ApprovalsOutput, type chainStates, type EpicOutput, type OverviewOutput, type ParallelReason, type unknownReasons } from "../../shared/contracts";
+import {
+  STALE_AFTER_MS, type ApprovalsOutput, type ArchiveListOutput, type ArchiveSetOutput, type chainStates, type EpicOutput, type OverviewOutput, type ParallelReason,
+  type unknownReasons,
+} from "../../shared/contracts";
 import { parallelInput, type ControlResult, type ParallelInput, type ParallelPreviewOutput, type RejectReason, type StepOutcome } from "../../shared/control-contracts";
 import { delivery } from "../../shared/delivery";
 import { FUTURE_SKEW_MS } from "../../shared/impact";
+import { repoKey } from "../../shared/patterns";
 import { PARALLEL_ICON, type IconEntry, type Tone } from "./icons";
 import { sendableText } from "./message";
 
@@ -319,6 +323,117 @@ const GROUPS = [["need", "내 응답 필요"], ["active", "진행 · 멈춤"], [
 export function overviewGroups(cards: Card[]): { id: "need" | "active" | "done"; title: string; cards: Card[] }[] {
   const groupOf = (c: Card) => (c.state.state === "unknown" ? "active" : c.state.value === "응답 대기" ? "need" : c.state.value === "완료" ? "done" : "active");
   return GROUPS.map(([id, title]) => ({ id, title, cards: cards.filter((c) => groupOf(c) === id) })).filter((g) => g.cards.length > 0);
+}
+
+// 2026-11-30 묶음·보관 revision (R82~R88, D114~D121): grouping, expansion, search and the archive on the overview.
+
+/** The overview's own memory while the screen is up (D116): never saved, so a new screen starts from `OVERVIEW_UI`. */
+export interface OverviewUi {
+  mode: "project" | "status";
+  /** The last press of each section head, by `<mode>:<section key>` (R84 ①). */
+  open: Record<string, boolean>;
+  query: string;
+  /** The 「보관함」 toggle: show the archived cards instead of the rest (R88). */
+  archived: boolean;
+}
+
+export const OVERVIEW_UI: OverviewUi = { mode: "project", open: {}, query: "", archived: false };
+
+type Repos = OverviewOutput["repos"];
+type Group = { key: string; title: string; cards: Card[] };
+
+const listed = (repos: Repos) => (repos.state === "unknown" ? [] : repos.value);
+
+/** A card repository's section name (R82): its `repos` entry's directory, else the entry's repository, else itself. */
+function projectName(repos: Repos): (repo: string) => string {
+  const names = new Map(listed(repos).map((r) => [repoKey(r.repo), r.project ?? r.repo]));
+  return (repo) => names.get(repoKey(repo)) ?? repo;
+}
+
+/** One section per repository (R82): the `repos` order, then repositories outside it by name; card order kept. */
+export function projectGroups(cards: Card[], repos: Repos): Group[] {
+  const name = projectName(repos);
+  const groups = new Map<string, Group>();
+  for (const card of cards) {
+    const key = repoKey(card.repo);
+    if (!groups.has(key)) groups.set(key, { key, title: name(card.repo), cards: [] });
+    groups.get(key)!.cards.push(card);
+  }
+  const order = [...new Set(listed(repos).map((r) => repoKey(r.repo)))];
+  const outside = [...groups.keys()].filter((k) => !order.includes(k)).sort();
+  return [...order, ...outside].flatMap((k) => groups.get(k) ?? []);
+}
+
+const words = (query: string) => query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+
+/** R85·D121: cards holding every query word, any case, in the title, repository, `#n`, project name or 「다음」. */
+export function matchCards(cards: Card[], query: string, project: (repo: string) => string): Card[] {
+  const wanted = words(query);
+  if (wanted.length === 0) return cards;
+  return cards.filter((c) => {
+    const text = [c.title, c.repo, `#${c.number}`, project(c.repo), c.latestNext ?? ""].join("\n").toLowerCase();
+    return wanted.every((w) => text.includes(w));
+  });
+}
+
+const waiting = (c: Card) => c.state.state !== "unknown" && c.state.value === "응답 대기";
+
+/** An archive item's or a card's key: repository without case after `github.com/`, and the number (R86). */
+export function archiveKeys(items: { repo: string; number: number }[]): Set<string> {
+  return new Set(items.map((i) => `${repoKey(i.repo)}#${i.number}`));
+}
+
+/**
+ * The overview's sections as drawn (R82~R85, R88): archived cards are hidden — or alone with the toggle on — unless
+ * the archive is unread (`archived` null, D119); a query shows matching cards and opens every section with one;
+ * otherwise a section is open by its last press, else when it holds a waiting card (R84 ②, recomputed every draw).
+ */
+export function overviewSections(cards: Card[], repos: Repos, ui: OverviewUi, archived: Set<string> | null) {
+  const isArchived = (c: Card) => archived?.has(`${repoKey(c.repo)}#${c.number}`) ?? false;
+  const shown = archived === null ? cards : cards.filter((c) => isArchived(c) === ui.archived);
+  const groups = ui.mode === "project"
+    ? projectGroups(shown, repos)
+    : overviewGroups(shown).map((g) => ({ key: g.id, title: g.title, cards: g.cards }));
+  const searching = words(ui.query).length > 0;
+  const project = projectName(repos);
+  const sections = groups
+    .map((g) => ({ ...g, cards: matchCards(g.cards, ui.query, project) }))
+    .filter((g) => g.cards.length > 0)
+    .map((g) => ({ ...g, expanded: searching || (ui.open[`${ui.mode}:${g.key}`] ?? g.cards.some(waiting)) }));
+  return { sections, searching, archivedCount: cards.filter(isArchived).length };
+}
+
+/** A head press (R84 ①): the section's new state under this grouping. A project key is the lower-cased repository. */
+export function toggleSection(ui: OverviewUi, key: string, expanded: boolean): OverviewUi {
+  return { ...ui, open: { ...ui.open, [`${ui.mode}:${ui.mode === "project" ? repoKey(key) : key}`]: !expanded } };
+}
+
+export interface ArchiveView {
+  /** Hidden cards' keys; null when the list is not read, so nothing is hidden and the buttons stay closed (D119). */
+  keys: Set<string> | null;
+  warn: string | null;
+}
+
+/** The archive list query as the overview uses it (R88): a failed request — a failed re-read too — hides nothing. */
+export function archiveView(query: { data: ArchiveListOutput | undefined; isError: boolean }): ArchiveView {
+  const { data } = query;
+  if (query.isError) return { keys: null, warn: "보관 목록 확인 안 됨" };
+  if (!data) return { keys: null, warn: null };
+  if (data.state === "unknown") {
+    return { keys: null, warn: data.reason === "설정 필요" ? "보관 목록 확인 안 됨 — 설정 필요" : "보관 목록 확인 안 됨 — 형식 밖 (_workspace/relay/archive.json)" };
+  }
+  return { keys: archiveKeys(data.value), warn: null };
+}
+
+/**
+ * The archive-set mutation as the board draws it (R88): `busy` closes every archive button until the answer; `failure`
+ * is the 「보관 실패 — <사유>」 line for a refusal or a failed request.
+ */
+export function archiveState(mutation: { isPending: boolean; data: ArchiveSetOutput | undefined; error: unknown }): { busy: boolean; failure: string | null } {
+  const failure = mutation.error
+    ? `보관 실패 — ${requestErrorText(mutation.error)}`
+    : mutation.data && !mutation.data.ok ? `보관 실패 — ${mutation.data.reason}` : null;
+  return { busy: mutation.isPending, failure };
 }
 
 // #45 T5 — epic detail and session chain (R31·R33·R34, D14·D53·D54·D60).

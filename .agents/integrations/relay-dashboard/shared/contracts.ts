@@ -177,6 +177,29 @@ export const approvalsRpc = defineRpc({
   }),
 });
 
+// The archive list (2026-11-30 묶음·보관 revision, R86·R87): a view setting — which cards the overview hides — kept in
+// `<harnessRoot>/_workspace/relay/archive.json`, not part of the overview response (R89).
+const archiveItem = z.strictObject({ repo, number: issueNumber, archivedAt: time });
+
+export const archiveListRpc = defineRpc({
+  name: "relay.archive-list",
+  input: z.strictObject({}),
+  output: sourced(z.array(archiveItem)),
+});
+
+export const archiveSetRpc = defineRpc({
+  name: "relay.archive-set",
+  input: z.strictObject({ repo, issue: issueNumber, archived: z.boolean() }),
+  /** `items`: the list after the change (or unchanged when none was needed); `reason` is shown as is. */
+  output: z.discriminatedUnion("ok", [
+    z.strictObject({ ok: z.literal(true), items: z.array(archiveItem) }),
+    z.strictObject({ ok: z.literal(false), reason: z.enum(["설정 필요", "보관 목록 형식 밖", "쓰기 실패"]) }),
+  ]),
+});
+
 export type OverviewOutput = z.infer<typeof overviewRpc.output>;
+export type ArchiveListOutput = z.infer<typeof archiveListRpc.output>;
+export type ArchiveSetInput = z.infer<typeof archiveSetRpc.input>;
+export type ArchiveSetOutput = z.infer<typeof archiveSetRpc.output>;
 export type EpicOutput = z.infer<typeof epicRpc.output>;
 export type ApprovalsOutput = z.infer<typeof approvalsRpc.output>;

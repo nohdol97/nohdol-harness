@@ -1,87 +1,176 @@
 import { useRpc, type PluginCommandCapabilities, type PluginScreenProps } from "@getpaseo/plugin/client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
-import { epicRpc, overviewRpc, type OverviewOutput } from "../shared/contracts";
+import { useState, type ReactNode } from "react";
+import { Pressable, Text, TextInput, View } from "react-native";
+import { epicRpc, overviewRpc, type ApprovalsOutput, type ArchiveSetInput, type OverviewOutput } from "../shared/contracts";
 import { registerPreviewRpc, registerRpc, type RegisterInput } from "../shared/control-contracts";
 import { RegisterPanel } from "./issue-register";
 import { agentLink } from "./logic/agent-link";
-import { useApprovals, useOverview } from "./query";
-import { ACTION_ICON, type IconEntry, PARALLEL_ICON, RECORD_ICON, REGISTER_ICON, STATE_ICON } from "./logic/icons";
+import { useApprovals, useArchive, useArchiveSet, useOverview } from "./query";
+import { ACTION_ICON, type IconEntry, OVERVIEW_ICON, PARALLEL_ICON, RECORD_ICON, REGISTER_ICON, STATE_ICON } from "./logic/icons";
 import { registerRepos, submitRegister, type RegisterRepos } from "./logic/issue-register";
-import { ago, overviewGroups, pendingFor, requestErrorText, type Sourced, staleAt, unknownLabel } from "./logic/view";
+import {
+  ago, archiveState, archiveView, type ArchiveView, overviewSections, type OverviewUi, pendingFor, requestErrorText, type Sourced, staleAt,
+  toggleSection, unknownLabel,
+} from "./logic/view";
 import { Button, CountPill, Data, Freshness, Gauge, Muted, PendingCallout, ProgressBar, StateBadge, ToneIcon, Warn, type Colors } from "./ui";
 
-// 전체 현황 (spec R6, R32): 내 응답 필요 · 진행 · 멈춤 · 최근 완료 sections of cards, each in the server's order;
-// the top row's 「이슈 등록」 opens the register panel in place (R50).
+// 전체 현황 (spec R6, R32, R82~R88): cards in project or status sections, each in the server's order, folded until
+// opened; a search over the answer already received; an archive that hides cards. The top row's 「이슈 등록」 opens the
+// register panel in place (R50). The grouping, presses, query and archive toggle (`ui`) belong to the screen (D116).
 
 type Card = OverviewOutput["cards"][number];
 type Pending = ReturnType<typeof pendingFor>;
 
-export function Overview({ colors, compact, now, navigation, onOpen, onOpenApprovals }: {
-  colors: Colors; compact: boolean; now: number; navigation: PluginScreenProps["navigation"]; onOpen(repo: string, issue: number): void; onOpenApprovals(): void;
+export function Overview({ colors, compact, now, navigation, ui, onUi, onOpen, onOpenApprovals }: {
+  colors: Colors; compact: boolean; now: number; navigation: PluginScreenProps["navigation"]; ui: OverviewUi; onUi(ui: OverviewUi): void;
+  onOpen(repo: string, issue: number): void; onOpenApprovals(): void;
 }) {
   const query = useOverview();
   const approvals = useApprovals().data;
+  const archive = useArchive();
+  const setArchived = useArchiveSet();
   const [registering, setRegistering] = useState(false);
   if (query.isPending) return <Muted testID="loading" colors={colors}>전체 현황을 읽는 중…</Muted>;
   if (!query.data) return <Warn colors={colors}>{requestErrorText(query.error)}</Warn>;
-  const { repos, cards } = query.data;
   const registerable = registerRepos(query.data);
   const canRegister = registerable.choices.length > 0;
+  return (
+    <OverviewBoard
+      colors={colors} compact={compact} now={now} overview={query.data} approvals={approvals}
+      archive={archiveView({ data: archive.data, isError: archive.isError })} ui={ui} onUi={onUi}
+      {...archiveState(setArchived)}
+      onArchive={(input) => setArchived.mutate(input)} onOpen={onOpen} onOpenApprovals={onOpenApprovals}
+      actions={(
+        <Button
+          testID="register-open" label={REGISTER_ICON.open.label} icon={REGISTER_ICON.open} active={registering && canRegister} disabled={!canRegister}
+          name={canRegister ? undefined : `${REGISTER_ICON.open.label} · ${REGISTER_ICON.settings.label}`}
+          onPress={() => setRegistering(!registering)} colors={colors}
+        />
+      )}
+      below={(
+        <>
+          {registering && canRegister ? (
+            <RegisterSession repos={registerable} colors={colors} compact={compact} navigation={navigation} onClose={() => setRegistering(false)} />
+          ) : null}
+          {query.isError ? <Warn colors={colors}>{requestErrorText(query.error)}</Warn> : null}
+        </>
+      )}
+    />
+  );
+}
+
+/**
+ * The overview drawn from one `ui`, without memory of its own: every press asks `onUi` for the next one. `archive.keys`
+ * null (unread) hides nothing and closes the archive buttons (D119); `busy` closes them until the answer (R88).
+ */
+export function OverviewBoard({ colors, compact, now, overview, approvals, archive, ui, onUi, busy, failure, onArchive, onOpen, onOpenApprovals, actions, below }: {
+  colors: Colors; compact: boolean; now: number; overview: OverviewOutput; approvals: ApprovalsOutput | undefined; archive: ArchiveView;
+  ui: OverviewUi; onUi(ui: OverviewUi): void; busy: boolean; failure: string | null; onArchive(input: ArchiveSetInput): void;
+  onOpen(repo: string, issue: number): void; onOpenApprovals(): void; actions?: ReactNode; below?: ReactNode;
+}) {
+  const { repos, cards } = overview;
   // F-H12: no repository section, but an unread repository keeps one line (R4).
   const unread = repos.state === "unknown"
     ? [`저장소 목록 ${unknownLabel(repos.reason)}`]
     : repos.value.flatMap((r) => (r.read.state === "unknown" ? [`${r.repo} ${unknownLabel(r.read.reason)}`] : []));
   const pendingOf = (c: Card): Pending =>
     c.state.state !== "unknown" && c.state.value === "응답 대기" ? pendingFor(approvals, c.repo, c.number, now) : null;
+  const { sections, searching, archivedCount } = overviewSections(cards, repos, ui, archive.keys);
+  const project = ui.mode === "project";
   return (
     <View style={{ gap: 28 }}>
       <View style={{ gap: 12 }}>
-        <Button
-          testID="register-open" label={REGISTER_ICON.open.label} icon={REGISTER_ICON.open} active={registering && canRegister} disabled={!canRegister}
-          name={canRegister ? undefined : `${REGISTER_ICON.open.label} · ${REGISTER_ICON.settings.label}`}
-          onPress={() => setRegistering(!registering)} colors={colors}
-        />
-        {registering && canRegister ? (
-          <RegisterSession repos={registerable} colors={colors} compact={compact} navigation={navigation} onClose={() => setRegistering(false)} />
-        ) : null}
-      </View>
-      {query.isError ? <Warn colors={colors}>{requestErrorText(query.error)}</Warn> : null}
-      {unread.map((line) => (
-        <View key={line} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <ToneIcon entry={STATE_ICON.unknown} colors={colors} />
-          <Data colors={colors} testID="warn" color={colors.foregroundMuted}>{line}</Data>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+          <Toggle entry={OVERVIEW_ICON.project} selected={project} onPress={() => onUi({ ...ui, mode: "project" })} colors={colors} />
+          <Toggle entry={OVERVIEW_ICON.status} selected={!project} onPress={() => onUi({ ...ui, mode: "status" })} colors={colors} />
+          <View accessibilityLabel={OVERVIEW_ICON.search.label} style={{
+            minHeight: 44, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, borderRadius: 8, borderWidth: 1,
+            borderColor: colors.border, backgroundColor: colors.surface1,
+          }}>
+            <ToneIcon entry={OVERVIEW_ICON.search} colors={colors} />
+            <TextInput
+              accessibilityLabel="에픽 검색" placeholder={OVERVIEW_ICON.search.label} value={ui.query} autoCapitalize="none" autoCorrect={false}
+              onChangeText={(query) => onUi({ ...ui, query })} placeholderTextColor={colors.foregroundMuted}
+              style={{ minWidth: 160, color: colors.foreground, fontSize: 13 }}
+            />
+            {ui.query ? (
+              <Button label={OVERVIEW_ICON.clear.label} icon={OVERVIEW_ICON.clear} iconOnly onPress={() => onUi({ ...ui, query: "" })} colors={colors} />
+            ) : null}
+          </View>
+          {archivedCount > 0 || ui.archived ? (
+            <Toggle entry={OVERVIEW_ICON.box} selected={ui.archived} count={archivedCount} onPress={() => onUi({ ...ui, archived: !ui.archived })} colors={colors} />
+          ) : null}
+          {actions}
         </View>
-      ))}
-      {cards.length === 0 ? <Muted colors={colors}>보여 줄 에픽 없음</Muted> : null}
-      {overviewGroups(cards).map((group) => {
-        const need = group.id === "need";
-        const kinds = group.cards.map((c) => pendingOf(c)?.kind);
+        {below}
+      </View>
+      {archive.warn ? <UnknownLine text={archive.warn} colors={colors} /> : null}
+      {failure ? <Warn colors={colors} danger>{failure}</Warn> : null}
+      {unread.map((line) => <UnknownLine key={line} text={line} colors={colors} />)}
+      {ui.archived ? (
+        // R88: with the toggle on, every card that is not archived — waiting ones included — is out of view; say so.
+        <View testID="lines" style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <ToneIcon entry={OVERVIEW_ICON.box} colors={colors} />
+          <Text style={{ color: colors.foregroundMuted, fontSize: 13 }}>보관된 에픽만</Text>
+        </View>
+      ) : null}
+      {sections.length === 0 && searching ? (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <ToneIcon entry={OVERVIEW_ICON.noMatch} colors={colors} />
+          <Text style={{ color: colors.foregroundMuted, fontSize: 13 }}>{OVERVIEW_ICON.noMatch.label}</Text>
+        </View>
+      ) : null}
+      {sections.length === 0 && !searching ? <Muted colors={colors}>보여 줄 에픽 없음</Muted> : null}
+      {sections.map((section) => {
+        const need = !project && section.key === "need";
+        // The counts the head draws (R83): record kinds in 내 응답 필요, waiting and running cards in a project section.
+        const marks = (need
+          ? (["confirm", "question"] as const).map((kind) => ({ entry: RECORD_ICON[kind], n: section.cards.filter((c) => pendingOf(c)?.kind === kind).length }))
+          : project
+            ? (["응답 대기", "진행 중"] as const).map((state) => ({
+              entry: STATE_ICON[state], n: section.cards.filter((c) => c.state.state !== "unknown" && c.state.value === state).length,
+            }))
+            : []).filter((m) => m.n > 0);
+        // On the web the button's name replaces its inner text for assistive tech, so the name carries the counts too.
+        const name = [section.title, String(section.cards.length), ...marks.map((m) => `${m.entry.label} ${m.n}`)].join(" · ");
         return (
-          <View key={group.id} testID={`section:${group.id}`} style={{ gap: 12 }}>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
-              {need ? <ToneIcon entry={STATE_ICON["응답 대기"]} colors={colors} /> : null}
-              <Text accessibilityRole="header" style={{ color: colors.foreground, fontSize: 15, fontWeight: "700" }}>{group.title}</Text>
-              <CountPill count={String(group.cards.length)} color={need ? colors.statusWarning : colors.foregroundMuted} colors={colors} />
-              {need ? (["confirm", "question"] as const).map((kind) => {
-                const n = kinds.filter((k) => k === kind).length;
-                return n === 0 ? null : (
-                  <View key={kind} accessibilityLabel={`${RECORD_ICON[kind].label} ${n}`} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                    <ToneIcon entry={RECORD_ICON[kind]} colors={colors} />
-                    <Data colors={colors} testID="value" color={colors.foregroundMuted} size={12}>{String(n)}</Data>
-                  </View>
-                );
-              }) : null}
+          <View key={section.key} testID={`section:${section.key}`} style={{ gap: 12 }}>
+            {/* R83: a heading holding one expand button; while searching every section is open and a press changes nothing (R85). */}
+            <View accessibilityRole="header">
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${name} ${section.expanded ? OVERVIEW_ICON.expanded.label : OVERVIEW_ICON.collapsed.label}`}
+                accessibilityState={{ expanded: section.expanded, disabled: searching }}
+                disabled={searching}
+                onPress={searching ? undefined : () => onUi(toggleSection(ui, section.key, section.expanded))}
+                style={({ pressed }) => ({
+                  minHeight: 44, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10, opacity: pressed ? 0.7 : 1,
+                })}
+              >
+                <ToneIcon entry={section.expanded ? OVERVIEW_ICON.expanded : OVERVIEW_ICON.collapsed} colors={colors} />
+                {need ? <ToneIcon entry={STATE_ICON["응답 대기"]} colors={colors} /> : null}
+                {project ? (
+                  <Data colors={colors} size={15} bold>{section.title}</Data>
+                ) : (
+                  <Text style={{ color: colors.foreground, fontSize: 15, fontWeight: "700" }}>{section.title}</Text>
+                )}
+                <CountPill count={String(section.cards.length)} color={need ? colors.statusWarning : colors.foregroundMuted} colors={colors} />
+                {marks.map((m) => <Count key={m.entry.label} entry={m.entry} name={m.entry.label} n={m.n} dim={{ opacity: 1 }} colors={colors} />)}
+              </Pressable>
             </View>
-            <View style={{ flexDirection: compact ? "column" : "row", flexWrap: "wrap", gap: 16 }}>
-              {group.cards.map((card) => (
-                <EpicCard
-                  key={`${card.repo}#${card.number}`} card={card} pending={pendingOf(card)} colors={colors} compact={compact} now={now}
-                  onOpen={() => onOpen(card.repo, card.number)} onOpenApprovals={onOpenApprovals}
-                />
-              ))}
-            </View>
+            {section.expanded ? (
+              <View style={{ flexDirection: compact ? "column" : "row", flexWrap: "wrap", gap: 16 }}>
+                {section.cards.map((card) => (
+                  <EpicCard
+                    key={`${card.repo}#${card.number}`} card={card} pending={pendingOf(card)} colors={colors} compact={compact} now={now}
+                    archived={ui.archived && archive.keys !== null} archiveClosed={archive.keys === null || busy}
+                    onArchive={() => onArchive({ repo: card.repo, issue: card.number, archived: !(ui.archived && archive.keys !== null) })}
+                    onOpen={() => onOpen(card.repo, card.number)} onOpenApprovals={onOpenApprovals}
+                  />
+                ))}
+              </View>
+            ) : null}
           </View>
         );
       })}
@@ -89,8 +178,39 @@ export function Overview({ colors, compact, now, navigation, onOpen, onOpenAppro
   );
 }
 
-function EpicCard({ card, pending, colors, compact, now, onOpen, onOpenApprovals }: {
-  card: Card; pending: Pending; colors: Colors; compact: boolean; now: number; onOpen(): void; onOpenApprovals(): void;
+/** A grouping or archive toggle (R82·R88): icon and name, selected in the run tone like an inner tab; `count` as a pill. */
+function Toggle({ entry, selected, count, onPress, colors }: { entry: IconEntry; selected: boolean; count?: number; onPress(): void; colors: Colors }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={count === undefined ? entry.label : `${entry.label} · ${count}`}
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        minHeight: 44, paddingHorizontal: 12, borderRadius: 8, borderWidth: 1, flexDirection: "row", alignItems: "center", gap: 6,
+        borderColor: selected ? colors.accent : colors.border, backgroundColor: selected ? colors.surface2 : colors.surface1, opacity: pressed ? 0.7 : 1,
+      })}
+    >
+      <ToneIcon entry={selected ? { ...entry, tone: "run" } : entry} colors={colors} />
+      <Text style={{ color: selected ? colors.foreground : colors.foregroundMuted, fontSize: 13, fontWeight: "600" }}>{entry.label}</Text>
+      {count === undefined ? null : <CountPill count={String(count)} color={colors.foregroundMuted} colors={colors} />}
+    </Pressable>
+  );
+}
+
+/** A value that could not be read (R4): CircleHelp and grey text, not the warning color. */
+function UnknownLine({ text, colors }: { text: string; colors: Colors }) {
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+      <ToneIcon entry={STATE_ICON.unknown} colors={colors} />
+      <Data colors={colors} testID="warn" color={colors.foregroundMuted}>{text}</Data>
+    </View>
+  );
+}
+
+function EpicCard({ card, pending, colors, compact, now, archived, archiveClosed, onArchive, onOpen, onOpenApprovals }: {
+  card: Card; pending: Pending; colors: Colors; compact: boolean; now: number; archived: boolean; archiveClosed: boolean; onArchive(): void;
+  onOpen(): void; onOpenApprovals(): void;
 }) {
   const state = card.state.state === "unknown" ? "unknown" : card.state.value;
   const chain = state === "unknown" ? null : state;
@@ -134,43 +254,55 @@ function EpicCard({ card, pending, colors, compact, now, onOpen, onOpenApprovals
           <View style={{ flex: 1 }}><Data colors={colors} lines={2}>{card.latestNext}</Data></View>
         </View>
       ) : null}
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
-        <View accessibilityLabel={`${ACTION_ICON.activity.label} ${activity}`} style={{ flexDirection: "row", alignItems: "center", gap: 4, ...github }}>
-          <ToneIcon entry={ACTION_ICON.activity} colors={colors} />
-          <Data colors={colors} testID="value" color={colors.foregroundMuted} size={12}>{activity}</Data>
-        </View>
-        {card.parallel ? <Count entry={PARALLEL_ICON.parallel} name="병렬 후보" n={card.parallel} dim={github} colors={colors} /> : null}
-        {card.lanesAlive ? <Count entry={PARALLEL_ICON.lane} name="살아 있는 병렬 레인" n={card.lanesAlive} dim={dim(staleAt(session, now))} colors={colors} /> : null}
-        <Freshness values={values} now={now} colors={colors} />
-        {ended ? (
-          <Pressable
-            testID="cta"
-            accessibilityRole="button"
-            accessibilityLabel="재개…"
-            onPress={onOpen}
-            style={({ pressed }) => ({
-              minHeight: 44, paddingHorizontal: 12, borderRadius: 8, borderWidth: 1, justifyContent: "center",
-              borderColor: colors.border, backgroundColor: colors.surface2, opacity: pressed ? 0.7 : 1,
-            })}
-          >
-            <Text style={{ color: colors.foreground, fontSize: 13, fontWeight: "600" }}>재개…</Text>
-          </Pressable>
-        ) : null}
-      </View>
     </>
   );
-  // A card with its own action (R32 — 승인 검토 / 답하기 / 재개…) is not one big button: a nested button is unreachable to assistive tech.
-  if (pending || ended) return <View testID="card" style={frame}>{body}</View>;
+  const archive = archived ? OVERVIEW_ICON.unarchive : OVERVIEW_ICON.archive;
+  // D120: the footer row is the press area's sibling, so its buttons (재개…, 보관) are never inside another button.
+  const footer = (
+    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
+      <View accessibilityLabel={`${ACTION_ICON.activity.label} ${activity}`} style={{ flexDirection: "row", alignItems: "center", gap: 4, ...github }}>
+        <ToneIcon entry={ACTION_ICON.activity} colors={colors} />
+        <Data colors={colors} testID="value" color={colors.foregroundMuted} size={12}>{activity}</Data>
+      </View>
+      {card.parallel ? <Count entry={PARALLEL_ICON.parallel} name="병렬 후보" n={card.parallel} dim={github} colors={colors} /> : null}
+      {card.lanesAlive ? <Count entry={PARALLEL_ICON.lane} name="살아 있는 병렬 레인" n={card.lanesAlive} dim={dim(staleAt(session, now))} colors={colors} /> : null}
+      <Freshness values={values} now={now} colors={colors} />
+      {ended ? (
+        <Pressable
+          testID="cta"
+          accessibilityRole="button"
+          accessibilityLabel="재개…"
+          onPress={onOpen}
+          style={({ pressed }) => ({
+            minHeight: 44, paddingHorizontal: 12, borderRadius: 8, borderWidth: 1, justifyContent: "center",
+            borderColor: colors.border, backgroundColor: colors.surface2, opacity: pressed ? 0.7 : 1,
+          })}
+        >
+          <Text style={{ color: colors.foreground, fontSize: 13, fontWeight: "600" }}>재개…</Text>
+        </Pressable>
+      ) : null}
+      <Button
+        label={archive.label} icon={archive} iconOnly name={`${card.repo} #${card.number} ${archive.label}`} disabled={archiveClosed}
+        onPress={onArchive} colors={colors}
+      />
+    </View>
+  );
+  // The body opens the detail unless the card has its own action (R32 — 승인 검토 / 답하기 / 재개…), which keeps it plain.
   return (
-    <Pressable
-      testID="card"
-      accessibilityRole="button"
-      accessibilityLabel={`${card.repo} #${card.number} ${card.title}${card.parallel ? ` · 병렬 후보 ${card.parallel}` : ""}${card.lanesAlive ? ` · 살아 있는 병렬 레인 ${card.lanesAlive}` : ""} 상세`}
-      onPress={onOpen}
-      style={({ pressed }) => ({ ...frame, opacity: pressed ? 0.7 : 1 })}
-    >
-      {body}
-    </Pressable>
+    <View testID="card" style={frame}>
+      {pending || ended ? <View style={{ gap: 12 }}>{body}</View> : (
+        <Pressable
+          testID="card-open"
+          accessibilityRole="button"
+          accessibilityLabel={`${card.repo} #${card.number} ${card.title}${card.parallel ? ` · 병렬 후보 ${card.parallel}` : ""}${card.lanesAlive ? ` · 살아 있는 병렬 레인 ${card.lanesAlive}` : ""} 상세`}
+          onPress={onOpen}
+          style={({ pressed }) => ({ gap: 12, opacity: pressed ? 0.7 : 1 })}
+        >
+          {body}
+        </Pressable>
+      )}
+      {footer}
+    </View>
   );
 }
 

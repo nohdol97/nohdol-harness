@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { confirmView, nextStage } from "../client/logic/approval";
-import { contextView, type Sourced } from "../client/logic/view";
+import { contextView, OVERVIEW_UI, toggleSection, type Sourced } from "../client/logic/view";
 import { approvalsRpc, chainStates, epicRpc, overviewRpc, type ApprovalsOutput, type EpicOutput, type OverviewOutput } from "../shared/contracts";
 import { resumePreviewOutput, type ResumePreviewOutput } from "../shared/control-contracts";
 import { fixture, HERE, MIN, PLUGIN_DIR } from "./helpers";
@@ -65,6 +65,8 @@ const pathTo = (root: RNode, target: RNode): RNode[] | null => {
 };
 const parentOf = (root: RNode, n: RNode) => pathTo(root, n)?.at(-2);
 const cardOf = (r: Rendered, number: number) => r.byTestID("card").find((c) => c.text.includes(`#${number}`));
+/** C149: the 「상태」 grouping with its three sections open, where the status-section tests run. */
+const ALL_STATUS = { mode: "status", open: { "status:need": true, "status:active": true, "status:done": true } } as const;
 
 /** B2 exceptions: conditional warning/result lines, the R19 affirmation, the R23 ③ note — and 원본·값 글자 (not fixed phrases). */
 const EXEMPT = new Set(["data", "value", "warn", "lines", "affirm", "note"]);
@@ -168,7 +170,7 @@ test("render seam: unsupported style keys throw, and a screen asking for an RPC 
 // ---- #45 T2: preview ----
 
 const PREVIEW_FILES: [file: string, root: string][] = [
-  ["home.html", "section:need"], ["epic-41.html", "hero"], ["epic-12.html", "hero"], ["epic-30.html", "hero"], ["epic-7.html", "hero"],
+  ["home.html", "section:example/web"], ["epic-41.html", "hero"], ["epic-12.html", "hero"], ["epic-30.html", "hero"], ["epic-7.html", "hero"],
   ["approvals.html", "stage:idle"], ["approval-confirm.html", "stage:confirm"],
 ];
 const preview = (...args: string[]) => spawnSync("npm", ["run", "--silent", "preview", "--", ...args], { cwd: PLUGIN_DIR, encoding: "utf8" });
@@ -360,6 +362,8 @@ const LUCIDE = new Set([
   "GitFork", "Hourglass", "FlaskConical", "Lock", "Flag",
   // #47 D93: confirmed in the same bundle (「아이콘 집합」 note under the table).
   "ListPlus", "Search", "SearchX", "CircleSlash", "UserX", "Tag",
+  // 2026-11-30 묶음·보관 revision (R90): confirmed in the same bundle (「아이콘 집합」 note under the table).
+  "Archive", "ArchiveRestore", "ChevronDown", "ChevronRight", "Folder", "LayoutList",
 ]);
 
 function clientTsx(): string[] {
@@ -375,8 +379,8 @@ function clientTsx(): string[] {
   return out;
 }
 
-test("C51 (R30): no color literals in client tsx, Lucide names only from the icons table, ICON_NAMES inside the 41 checked names", async () => {
-  assert.equal(LUCIDE.size, 41);
+test("C51 (R30): no color literals in client tsx, Lucide names only from the icons table, ICON_NAMES inside the 47 checked names", async () => {
+  assert.equal(LUCIDE.size, 47);
   for (const file of clientTsx()) {
     const source = readFileSync(file, "utf8");
     const where = file.slice(PLUGIN_DIR.length + 1);
@@ -406,7 +410,7 @@ test("C52 (R30 B5): StateBadge, PendingCallout and an unknown Freshness each hol
 const sections = (r: Rendered) => all(r.root).filter((n) => n.testID?.startsWith("section:"));
 
 test("C53 (R32): the overview groups cards into 내 응답 필요 · 진행 · 멈춤 · 최근 완료 with count pills, and lays them out by width", async () => {
-  const r = await render({ screen: "overview", data: { overview: UI.data.overview, approvals: UI.data.approvals } });
+  const r = await render({ screen: "overview", overviewUi: ALL_STATUS, data: { overview: UI.data.overview, approvals: UI.data.approvals } });
   assert.deepEqual(sections(r).map((s) => s.testID), ["section:need", "section:active", "section:done"]);
   const [need, active, done] = sections(r);
   assert.ok(need.text.includes("내 응답 필요") && active.text.includes("진행 · 멈춤") && done.text.includes("최근 완료"));
@@ -428,12 +432,12 @@ test("C53 (R32): the overview groups cards into 내 응답 필요 · 진행 · �
   for (const card of r.byTestID("card")) {
     assert.deepEqual([card.style.flex, card.style["max-width"]], ["1", "480px"], "F-H10: cards grow from 360 but a short row stops at 480");
   }
-  const narrow = await render({ screen: "overview", compact: true, data: { overview: UI.data.overview, approvals: UI.data.approvals } });
+  const narrow = await render({ screen: "overview", overviewUi: ALL_STATUS, compact: true, data: { overview: UI.data.overview, approvals: UI.data.approvals } });
   assert.equal(parentOf(narrow.root, within(sections(narrow)[1], "card")[0])?.style["flex-direction"], "column");
   assert.ok(narrow.byTestID("card").every((c) => c.style["max-width"] === undefined), "compact: one full-width column, no cap");
   const noDone = clone(UI.data.overview);
   noDone.cards = noDone.cards.filter((c) => c.number !== 7);
-  const sparse = await render({ screen: "overview", data: { overview: noDone, approvals: UI.data.approvals } });
+  const sparse = await render({ screen: "overview", overviewUi: ALL_STATUS, data: { overview: noDone, approvals: UI.data.approvals } });
   assert.deepEqual(sections(sparse).map((x) => x.testID), ["section:need", "section:active"], "an empty section is not drawn");
   const unread = clone(UI.data.overview);
   assert.ok(unread.repos.state !== "unknown");
@@ -444,7 +448,7 @@ test("C53 (R32): the overview groups cards into 내 응답 필요 · 진행 · �
 
 test("C54 (R32): a pending record puts a warning border, a callout and a 승인 검토 / 답하기 cta on its card; ended epics offer 재개…", async () => {
   const data = { overview: UI.data.overview, approvals: UI.data.approvals };
-  const fresh = () => render({ screen: "overview", data });
+  const fresh = () => render({ screen: "overview", overviewUi: ALL_STATUS, data });
   const r12 = await fresh();
   const c12 = cardOf(r12, 12)!;
   assert.ok(c12, "#12 card");
@@ -476,13 +480,15 @@ test("C54 (R32): a pending record puts a warning border, a callout and a 승인 
     const r = await fresh();
     const card = cardOf(r, n)!;
     assert.equal(within(card, "cta").length, 0, `#${n} has no cta`);
-    assert.notEqual(card.key, null, `#${n} card is pressable`);
-    r.press(card);
+    // D120: the detail-opening press area is the card body; the footer row is its sibling.
+    const [open] = within(card, "card-open");
+    assert.notEqual(open?.key ?? null, null, `#${n} card is pressable`);
+    r.press(open);
     assert.equal(r.calls.openEpic.length, 1, `#${n}: pressing the card opens the detail`);
   }
   const unknown = clone(UI.data.approvals);
   unknown.inbox = sourced("harness", "unknown", 0);
-  const blind = await render({ screen: "overview", data: { overview: UI.data.overview, approvals: unknown } });
+  const blind = await render({ screen: "overview", overviewUi: ALL_STATUS, data: { overview: UI.data.overview, approvals: unknown } });
   assert.equal(blind.byTestID("callout").length, 0, "an unreadable inbox draws no callout");
   const dim = (card: RNode) => all(card).some((n) => n.style.opacity === "0.5");
   assert.ok(dim(cardOf(r30, 30)!), "the stale #30 card's values are 0.5 opaque");
@@ -491,16 +497,19 @@ test("C54 (R32): a pending record puts a warning border, a callout and a 승인 
 
 test("C55 (R29·R32): home cards fit the text budget, cap free text at 2 lines, and the header carries icon controls and per-source freshness", async () => {
   const r = await render({ screen: "screen", data: { overview: UI.data.overview, approvals: UI.data.approvals } });
-  const cards = r.byTestID("card");
+  // C149: the screen opens the overview folded by project, so the card half reads the overview with every section open.
+  const home = await render({ screen: "overview", overviewUi: ALL_STATUS, data: { overview: UI.data.overview, approvals: UI.data.approvals } });
+  const cards = home.byTestID("card");
   assert.equal(cards.length, 5, "five card nodes");
   assertChunksShort(r, "C55");
+  assertChunksShort(home, "C55 home");
   for (const card of cards) {
     assert.ok(fixedLength(card) <= 40, `card ${card.text.slice(0, 24)}: ${fixedLength(card)} fixed chars (B3: 40 max)`);
     assert.doesNotMatch(card.text, /OPEN/, "issueState text");
     assert.doesNotMatch(card.text, /현재 세션/);
   }
   for (const c of UI.data.overview.cards) {
-    const card = cardOf(r, c.number)!;
+    const card = cardOf(home, c.number)!;
     assert.ok(card, `#${c.number} card`);
     const data = within(card, "data");
     assert.equal(data.find((d) => d.text === c.title)?.attrs["data-lines"], "2", `#${c.number} title lines`);
@@ -510,7 +519,7 @@ test("C55 (R29·R32): home cards fit the text budget, cap free text at 2 lines, 
     }
     const id = data.find((d) => d.text === `${c.repo} #${c.number}`);
     assert.ok(id, `#${c.number}: 「repo #n」 is one source text`);
-    const chip = parentOf(r.root, id)!;
+    const chip = parentOf(home.root, id)!;
     assert.deepEqual([chip.type, chip.children.length, chip.style["border-width"], chip.style["border-color"], chip.style["padding-left"]], ["View", 1, "1px", C.border, "6px"],
       `#${c.number}: F-C1 draws 「repo #n」 as one bordered chip`);
   }
@@ -530,11 +539,13 @@ test("C55 (R29·R32): home cards fit the text budget, cap free text at 2 lines, 
   assert.equal(tabs[2].label, "승인 대기함 · 2", "the approvals tab's accessible name keeps the pending count");
   const inSection = new Set(sections(r).flatMap(all));
   assert.ok(r.byTestID("count").some((c) => !inSection.has(c) && c.text === "2"), "pending count pill beside the tabs");
-  const headerFresh = r.byTestID("fresh").filter((f) => !cards.some((c) => all(c).includes(f)));
+  const screenCards = r.byTestID("card");
+  const headerFresh = r.byTestID("fresh").filter((f) => !screenCards.some((c) => all(c).includes(f)));
   assert.equal(headerFresh.length, 2);
   assert.ok(headerFresh.some((f) => f.label?.includes("GitHub")) && headerFresh.some((f) => f.label?.includes("Paseo")), "one per source");
   assert.ok(r.byType("Text").every((t) => !t.text.includes("마지막으로 읽은 시각")), "no freshness explanation sentence");
-  assertScreenCommon(r, "C55 home");
+  assertScreenCommon(r, "C55 screen");
+  assertScreenCommon(home, "C55 home");
 });
 
 // ---- #45 T5: epic detail and chain ----
@@ -1078,7 +1089,8 @@ test("C85 (R29·R48): parallel icons come from the icons table, the new chunks k
   assert.ok(c41both, "card #41 with both counts");
   assert.equal(gitForks(c41both).length, 1, "candidates keep GitFork");
   assert.equal(icons(c41both).filter((i) => i.attrs["data-icon"] === laneIcon).length, 1, "lanes carry the lane icon");
-  assert.ok(c41both.label?.includes("병렬 후보 2") && c41both.label.includes("살아 있는 병렬 레인 3"), `the pressable card's name carries both counts: ${c41both.label}`);
+  const body41 = within(c41both, "card-open")[0];
+  assert.ok(body41?.label?.includes("병렬 후보 2") && body41.label.includes("살아 있는 병렬 레인 3"), `the pressable card's name carries both counts: ${body41?.label}`);
 
   const shots: Rendered[] = [
     await render({ screen: "overview", data: { overview: parallelOverview({ 41: { parallel: 2, lanesAlive: 1 } }) } }),
@@ -1385,5 +1397,280 @@ test("C104 (R29): the header button and every panel stage keep fixed text chunks
     const r = await regPanel(props);
     assertChunksShort(r, `RegisterPanel ${name}`);
     assert.deepEqual(iconPairingProblems(r.root), [], `RegisterPanel ${name}: icons keep their meaning unpainted`);
+  }
+});
+
+// ---- 2026-11-30 묶음·보관 revision: C149·C150·C151·C154·C155·C156 (R82~R90) ----
+// `OverviewBoard` is the overview without its own memory: a test draws one state, presses, and draws the state the
+// press asked for — the same screen with a new answer is the next draw with the same `ui`.
+
+type Ui = typeof OVERVIEW_UI;
+const LIST = (items: { repo: string; number: number; archivedAt: string }[]) => ({ state: "fresh", source: "harness", checkedAt: NOW, value: items }) as const;
+const NONE = { keys: new Set<string>(), warn: null };
+const keysOf = (...ids: string[]) => ({ keys: new Set(ids), warn: null });
+const board = (props: Record<string, unknown> = {}) =>
+  component("OverviewBoard", {
+    overview: UI.data.overview, approvals: UI.data.approvals, archive: NONE, ui: OVERVIEW_UI, onUi() {}, busy: false, failure: null, onArchive() {}, ...props,
+  });
+const toggleNamed = (r: Rendered, label: string) => buttons(r.root).find((b) => b.label === label);
+const sectionOf = (r: Rendered, key: string) => r.byTestID(`section:${key}`)[0];
+const headOf = (section: RNode) => buttons(section).find((b) => b.attrs["aria-expanded"] !== undefined)!;
+const archiveButtons = (r: Rendered) => buttons(r.root).filter((b) => / #\d+ 보관( 해제)?$/.test(b.label ?? ""));
+const searchInput = (r: Rendered) => all(r.root).find((n) => n.type === "TextInput" && n.label === "에픽 검색")!;
+const ALL_PROJECT: Partial<Ui> = { open: Object.fromEntries(["web", "infra", "tools", "docs"].map((p) => [`project:example/${p}`, true])) };
+const flushAll = async () => {
+  for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+};
+
+test("C149 (R82): the overview opens in the 프로젝트 grouping; 「상태」 asks for the three status sections, which then draw as before", async () => {
+  const r = await render({ screen: "overview", data: { overview: UI.data.overview, approvals: UI.data.approvals } });
+  const project = toggleNamed(r, "프로젝트");
+  const status = toggleNamed(r, "상태");
+  assert.ok(project && status, "two grouping buttons");
+  assert.deepEqual([project.attrs["aria-selected"], status.attrs["aria-selected"]], ["true", "false"]);
+  assert.deepEqual([iconNames(project), iconNames(status)], [["Folder"], ["LayoutList"]]);
+  assert.deepEqual(sections(r).map((s) => s.testID), ["section:example/web", "section:example/infra", "section:example/tools", "section:example/docs"]);
+  const seen: Ui[] = [];
+  const b = await board({ onUi: (ui: Ui) => seen.push(ui) });
+  b.press(toggleNamed(b, "상태")!);
+  assert.deepEqual([...seen], [{ ...OVERVIEW_UI, mode: "status" }]);
+  const s = await board({ ui: seen[0] });
+  assert.deepEqual(sections(s).map((x) => x.testID), ["section:need", "section:active", "section:done"]);
+  assert.equal(toggleNamed(s, "상태")?.attrs["aria-selected"], "true");
+  const wrapped = await render({ screen: "overview", overviewUi: { mode: "status" }, data: { overview: UI.data.overview, approvals: UI.data.approvals } });
+  assert.deepEqual(sections(wrapped).map((x) => x.testID), ["section:need", "section:active", "section:done"]);
+});
+
+test("C150 (R83·R84): sections without a waiting card are heads only, waiting ones open; heads are 44px expand buttons with the counts; presses and new answers", async () => {
+  const r = await board();
+  const open = (x: Rendered) => Object.fromEntries(sections(x).map((s) => [s.testID, within(s, "card").length]));
+  assert.deepEqual(open(r), { "section:example/web": 2, "section:example/infra": 1, "section:example/tools": 0, "section:example/docs": 0 });
+  const NAMES = { "example/web": "example/web · 2 · 응답 대기 1 · 진행 중 1 접기", "example/tools": "example/tools · 1 펼치기" };
+  for (const [key, title, expanded] of [["example/web", "example/web", true], ["example/tools", "example/tools", false]] as const) {
+    const head = headOf(sectionOf(r, key));
+    assert.equal(head.role, "button");
+    assert.equal(head.label, NAMES[key], `${key}: the name carries the card count and the drawn counts (R83)`);
+    assert.equal(parentOf(r.root, head)?.role, "header", `${key}: a heading holds the head button`);
+    assert.equal(head.attrs["aria-expanded"], String(expanded));
+    assert.ok(parseFloat(head.style["min-height"] ?? "0") >= 44, `${key}: 44px head`);
+    assert.equal(iconNames(head)[0], expanded ? "ChevronDown" : "ChevronRight");
+    assert.ok(head.text.includes(title), `${key}: the name is in the head`);
+  }
+  const counts = (key: string) => all(headOf(sectionOf(r, key))).map((n) => n.label).filter((l): l is string => /^(응답 대기|진행 중) \d+$/.test(l ?? ""));
+  assert.deepEqual(counts("example/web"), ["응답 대기 1", "진행 중 1"]);
+  assert.deepEqual(counts("example/infra"), ["응답 대기 1"], "a zero count is not drawn");
+  assert.deepEqual(counts("example/tools"), []);
+  assert.equal(within(headOf(sectionOf(r, "example/web")), "count")[0]?.text, "2", "the card-count pill");
+
+  // Press tools open, then shut: the user's last press holds.
+  const seen: Ui[] = [];
+  const r1 = await board({ onUi: (ui: Ui) => seen.push(ui) });
+  r1.press(headOf(sectionOf(r1, "example/tools")));
+  assert.deepEqual([...seen], [{ ...OVERVIEW_UI, open: { "project:example/tools": true } }]);
+  const r2 = await board({ onUi: (ui: Ui) => seen.push(ui), ui: seen[0] });
+  assert.equal(within(sectionOf(r2, "example/tools"), "card").length, 1, "pressed open");
+  r2.press(headOf(sectionOf(r2, "example/tools")));
+  assert.deepEqual(seen[1], { ...OVERVIEW_UI, open: { "project:example/tools": false } });
+  // The same screen, a new answer: tools' #30 and docs' #7 now wait. Untouched docs opens; pressed-shut tools stays shut.
+  const next = clone(UI.data.overview);
+  for (const c of next.cards) if (c.number === 30 || c.number === 7) c.state = { ...c.state, state: "fresh", value: "응답 대기" } as never;
+  const r3 = await board({ overview: next, ui: seen[1] });
+  assert.equal(within(sectionOf(r3, "example/docs"), "card").length, 1, "an untouched section opens when a waiting card arrives");
+  assert.equal(within(sectionOf(r3, "example/tools"), "card").length, 0, "a section the user shut stays shut");
+  assert.equal(headOf(sectionOf(r3, "example/tools")).label, "example/tools · 1 · 응답 대기 1 펼치기");
+
+  const st = await board({ ui: { ...OVERVIEW_UI, mode: "status" } });
+  assert.equal(headOf(sectionOf(st, "need")).label, "내 응답 필요 · 2 · 확인 1 · 질문 1 접기");
+  assert.equal(headOf(sectionOf(st, "active")).label, "진행 · 멈춤 · 2 펼치기");
+  assert.deepEqual(open(st), { "section:need": 2, "section:active": 0, "section:done": 0 });
+  // A 상태 head press opens that section when drawn again (its press is kept under the 상태 grouping).
+  const pressedSt: Ui[] = [];
+  const st1 = await board({ ui: { ...OVERVIEW_UI, mode: "status" }, onUi: (ui: Ui) => pressedSt.push(ui) });
+  st1.press(headOf(sectionOf(st1, "active")));
+  assert.equal(pressedSt.length, 1);
+  const st2 = await board({ ui: pressedSt[0] });
+  assert.deepEqual(open(st2), { "section:need": 2, "section:active": 2, "section:done": 0 });
+  assert.ok(iconNames(headOf(sectionOf(st, "need"))).includes("ShieldAlert"), "F-H9 subtitle kept in the 내 응답 필요 head");
+});
+
+test("C151 (R85): a query shows only matching cards and sections, opens a shut one, the clear button restores the presses, no match says so, and nothing asks the server", async () => {
+  const shut = toggleSection(OVERVIEW_UI, "example/web", true);
+  const seen: Ui[] = [];
+  const r = await board({ ui: shut, onUi: (ui: Ui) => seen.push(ui) });
+  const input = searchInput(r);
+  assert.equal(input.attrs["data-placeholder"], "검색");
+  assert.ok(iconNames(parentOf(r.root, input)!).includes("Search"), "Search icon before the input");
+  assert.equal(within(sectionOf(r, "example/web"), "card").length, 0, "web is shut");
+  assert.equal(toggleNamed(r, "검색어 지우기"), undefined, "no clear button without a query");
+  r.type(input, "알림");
+  assert.deepEqual([...seen], [{ ...shut, query: "알림" }]);
+  const found = await board({ ui: seen[0], onUi: (ui: Ui) => seen.push(ui) });
+  assert.deepEqual(sections(found).map((s) => s.testID), ["section:example/web"]);
+  // While searching the head is closed: a press neither reaches onUi nor changes the presses kept for afterwards.
+  const head = headOf(sectionOf(found, "example/web"));
+  assert.equal(head.attrs["aria-expanded"], "true");
+  assert.equal(head.disabled, true, "the head is disabled while searching");
+  assert.throws(() => found.press(head), /no onPress/);
+  assert.equal(seen.length, 1, "no ui change from the head");
+  assert.deepEqual(within(sectionOf(found, "example/web"), "card").map((c) => within(c, "data").find((d) => /#\d+$/.test(d.text))?.text), ["example/web #18"]);
+  const clear = toggleNamed(found, "검색어 지우기")!;
+  assert.ok(clear && parseFloat(clear.style["min-height"] ?? "0") >= 44 && iconNames(clear).includes("X"));
+  found.press(clear);
+  assert.deepEqual(seen[1], shut, "clearing goes back to the presses");
+  const back = await board({ ui: seen[1] });
+  assert.equal(within(sectionOf(back, "example/web"), "card").length, 0, "web is shut again");
+  const none = await board({ ui: { ...OVERVIEW_UI, query: "없는말" } });
+  assert.equal(sections(none).length, 0);
+  const [miss] = none.byType("Text").filter((t) => t.text === "검색 결과 없음");
+  assert.ok(miss && iconNames(parentOf(none.root, miss)!).includes("SearchX"), "SearchX + 검색 결과 없음");
+  for (const x of [r, found, back, none]) assert.deepEqual(x.calls.rpc, [], "the board sends nothing");
+  const wrapped = await render({ screen: "overview", data: { overview: UI.data.overview, approvals: UI.data.approvals, archive: LIST([]) } });
+  wrapped.type(searchInput(wrapped), "알림");
+  await flushAll();
+  assert.deepEqual(wrapped.calls.rpc, [], "typing sends no RPC");
+});
+
+test("C154 (R88): every card ends with a 44px 「<repo> #<n> 보관」 sibling of the detail press area; archived cards leave both groupings and the counts", async () => {
+  const r = await board({ ui: { ...OVERVIEW_UI, ...ALL_PROJECT } });
+  const cards = r.byTestID("card");
+  assert.equal(cards.length, 5);
+  for (const c of UI.data.overview.cards) {
+    const card = cardOf(r, c.number)!;
+    const [b] = buttons(card).filter((x) => x.label === `${c.repo} #${c.number} 보관`);
+    assert.ok(b, `#${c.number}: 보관 button`);
+    assert.deepEqual(iconNames(b), ["Archive"]);
+    assert.ok(parseFloat(b.style["min-height"] ?? "0") >= 44, `#${c.number}: 44px`);
+    assert.equal(b.disabled, false);
+    assert.deepEqual(pathTo(r.root, b)!.slice(0, -1).filter((n) => n.role === "button"), [], `#${c.number}: no button around 보관`);
+  }
+  const hidden = keysOf("example/infra#12");
+  for (const ui of [{ ...OVERVIEW_UI, ...ALL_PROJECT }, { ...ALL_STATUS }] as Ui[]) {
+    const x = await board({ archive: hidden, ui: { ...OVERVIEW_UI, ...ui } });
+    assert.equal(cardOf(x, 12), undefined, `${ui.mode}: #12 hidden`);
+    assert.equal(x.byTestID("card").length, 4);
+  }
+  const st = await board({ archive: hidden, ui: { ...OVERVIEW_UI, ...ALL_STATUS } });
+  const need = sectionOf(st, "need");
+  assert.equal(within(headOf(need), "count")[0]?.text, "1", "내 응답 필요 counts one");
+  assert.ok(!iconNames(headOf(need)).includes("ShieldAlert"), "the archived confirm leaves the subtitle");
+  assert.equal(sectionOf(await board({ archive: hidden, ui: { ...OVERVIEW_UI, ...ALL_PROJECT } }), "example/infra"), undefined, "no infra section");
+});
+
+test("C154 (R88): the 「보관함」 toggle shows only archived cards with 「보관 해제」; presses send the exact input; busy, failure and an unread list", async () => {
+  const boxOf = (r: Rendered) => buttons(r.root).find((b) => b.label?.startsWith("보관함"));
+  assert.equal(boxOf(await board()), undefined, "no toggle with nothing archived");
+  const hidden = keysOf("example/infra#12");
+  const seen: Ui[] = [];
+  const off = await board({ archive: hidden, onUi: (ui: Ui) => seen.push(ui) });
+  const box = boxOf(off)!;
+  assert.equal(box?.label, "보관함 · 1", "the toggle, named with its count");
+  assert.equal(box.attrs["aria-selected"], "false");
+  assert.equal(within(box, "count")[0]?.text, "1");
+  assert.ok(iconNames(box).includes("Archive"));
+  off.press(box);
+  assert.deepEqual([...seen], [{ ...OVERVIEW_UI, archived: true }]);
+  const sent: unknown[] = [];
+  const on = await board({ archive: hidden, ui: { ...seen[0], ...ALL_PROJECT }, onArchive: (input: unknown) => sent.push(input) });
+  assert.equal(boxOf(on)?.attrs["aria-selected"], "true");
+  assert.deepEqual(on.byTestID("card").map((c) => cardOf(on, 12) === c), [true], "only the archived card");
+  const restore = archiveButtons(on);
+  assert.deepEqual(restore.map((b) => [b.label, iconNames(b)]), [["example/infra #12 보관 해제", ["ArchiveRestore"]]]);
+  on.press(restore[0]);
+  assert.deepEqual([...sent], [{ repo: "example/infra", issue: 12, archived: false }]);
+  assert.equal(boxOf(await board({ ui: { ...OVERVIEW_UI, archived: true } }))?.label, "보관함 · 0", "a toggle left on stays drawn at 0");
+
+  const plain = await board({ ui: { ...OVERVIEW_UI, ...ALL_PROJECT }, onArchive: (input: unknown) => sent.push(input) });
+  plain.press(buttons(plain.root).find((b) => b.label === "example/web #41 보관")!);
+  assert.deepEqual(sent[1], { repo: "example/web", issue: 41, archived: true });
+  const busy = await board({ busy: true, ui: { ...OVERVIEW_UI, ...ALL_PROJECT } });
+  assert.ok(archiveButtons(busy).length === 5 && archiveButtons(busy).every((b) => b.disabled), "disabled until the answer");
+  const failed = await board({ failure: "보관 실패 — 쓰기 실패", ui: { ...OVERVIEW_UI, ...ALL_PROJECT } });
+  const [failLine] = failed.byTestID("warn").filter((w) => w.text === "보관 실패 — 쓰기 실패");
+  assert.ok(failLine, "the failure line");
+  assert.equal(failLine.style.color, C.statusDanger, "danger tone");
+  assert.equal(failLine.role, "alert", "announced to assistive tech");
+  assert.equal(failed.byTestID("card").length, 5, "the cards stay");
+  const only = (r: Rendered) => r.byTestID("lines").filter((l) => l.text === "보관된 에픽만");
+  assert.equal(only(on).length, 1, "the toggle on says only archived epics are shown");
+  assert.equal(only(await board({ ui: { ...OVERVIEW_UI, archived: true } })).length, 1, "also with nothing archived");
+  assert.equal(only(off).length, 0, "not with the toggle off");
+  for (const warn of ["보관 목록 확인 안 됨 — 설정 필요", "보관 목록 확인 안 됨 — 형식 밖 (_workspace/relay/archive.json)", "보관 목록 확인 안 됨"]) {
+    const x = await board({ archive: { keys: null, warn }, ui: { ...OVERVIEW_UI, ...ALL_PROJECT, archived: true } });
+    assert.equal(x.byTestID("card").length, 5, `${warn}: every card shows`);
+    assert.ok(archiveButtons(x).length === 5 && archiveButtons(x).every((b) => b.disabled && b.label!.endsWith(" 보관")), `${warn}: 보관 disabled`);
+    const [line] = x.byTestID("warn").filter((w) => w.text === warn);
+    assert.ok(line, `${warn}: one warn line`);
+    assert.equal(line.style.color, C.foregroundMuted, `${warn}: idle grey, not the warning color`);
+    assert.ok(iconNames(parentOf(x.root, line)!).includes("CircleHelp"), `${warn}: CircleHelp`);
+  }
+});
+
+test("C154 (R88): the overview reads the archive list from its query and a press sends one relay.archive-set with the exact input", async () => {
+  const data = { overview: UI.data.overview, approvals: UI.data.approvals };
+  const r = await render({ screen: "overview", overviewUi: ALL_PROJECT, data: { ...data, archive: LIST([{ repo: "example/infra", number: 12, archivedAt: NOW }]) } });
+  assert.equal(cardOf(r, 12), undefined, "the listed card is hidden");
+  r.press(buttons(r.root).find((b) => b.label === "example/web #41 보관")!);
+  await flushAll();
+  assert.deepEqual(r.calls.rpc, [{ name: "relay.archive-set", input: { repo: "example/web", issue: 41, archived: true } }]);
+  const unset = await render({ screen: "overview", overviewUi: ALL_PROJECT, data: { ...data, archive: { ...sourced("harness", "unknown", 0), reason: "설정 필요" } } });
+  assert.equal(unset.byTestID("card").length, 5);
+  assert.ok(unset.byTestID("warn").some((w) => w.text === "보관 목록 확인 안 됨 — 설정 필요"));
+  assert.ok(archiveButtons(unset).every((b) => b.disabled));
+  // A failed request — over a list received before, and with none — hides nothing, closes the buttons and says so.
+  for (const archive of [LIST([{ repo: "example/infra", number: 12, archivedAt: NOW }]), undefined]) {
+    const where = archive ? "failed re-read" : "failed first read";
+    const failed = await render({ screen: "overview", overviewUi: ALL_PROJECT, erroring: ["archive"], data: { ...data, archive } });
+    assert.equal(failed.byTestID("card").length, 5, `${where}: every card shows`);
+    assert.ok(archiveButtons(failed).length === 5 && archiveButtons(failed).every((b) => b.disabled), `${where}: 보관 disabled`);
+    assert.equal(failed.byTestID("warn").filter((w) => w.text === "보관 목록 확인 안 됨").length, 1, `${where}: one warn line`);
+  }
+  const loading = await render({ screen: "overview", overviewUi: ALL_PROJECT, data });
+  assert.ok(archiveButtons(loading).every((b) => b.disabled), "not yet read: disabled");
+  assert.ok(!loading.byTestID("warn").some((w) => w.text.startsWith("보관 목록")), "not yet read: no warning");
+});
+
+test("C155 (R89): an archived waiting epic keeps the sidebar count and the approvals screen as they were", async () => {
+  const archive = LIST([{ repo: "example/infra", number: 12, archivedAt: NOW }, { repo: "example/web", number: 18, archivedAt: NOW }]);
+  for (const screen of ["sidebar", "approvals"] as const) {
+    const plain = await render({ screen, data: { approvals: UI.data.approvals } });
+    const archived = await render({ screen, data: { approvals: UI.data.approvals, archive } });
+    assert.equal(archived.html, plain.html, `${screen} unchanged`);
+  }
+  const plain = await render({ screen: "screen", data: { overview: UI.data.overview, approvals: UI.data.approvals } });
+  const archived = await render({ screen: "screen", data: { overview: UI.data.overview, approvals: UI.data.approvals, archive } });
+  const tab = (x: Rendered) => buttons(x.root).find((b) => b.label?.startsWith("승인 대기함"))?.label;
+  assert.equal(tab(archived), tab(plain));
+  assert.equal(tab(archived), "승인 대기함 · 2");
+});
+
+test("C156 (R90·R28): the text budget, the icon pairing and the icon list hold on the new fixtures; the six new names are in the 「아이콘 집합」 section", async () => {
+  const { ICON_NAMES } = await import("../client/logic/icons");
+  const NEW = ["Archive", "ArchiveRestore", "ChevronDown", "ChevronRight", "Folder", "LayoutList"];
+  for (const name of NEW) assert.ok(ICON_NAMES.includes(name) && LUCIDE.has(name), `${name} in ICON_NAMES and the checked list`);
+  const spec = readFileSync(join(PLUGIN_DIR, "..", "..", "..", "docs", "specs", "2026-11-29-relay-dashboard.md"), "utf8").split("\n");
+  const start = spec.findIndex((l) => /^#### 아이콘 집합/.test(l));
+  const end = spec.findIndex((l, i) => i > start && /^#{1,4} /.test(l));
+  const iconSection = spec.slice(start, end).join("\n");
+  for (const name of NEW) assert.ok(iconSection.includes(`\`${name}\``), `「아이콘 집합」 names ${name}`);
+  const hidden = keysOf("example/infra#12");
+  const shots: [string, Rendered][] = [
+    ["project default", await board()],
+    ["project open", await board({ ui: { ...OVERVIEW_UI, ...ALL_PROJECT } })],
+    ["status open", await board({ ui: { ...OVERVIEW_UI, ...ALL_STATUS } })],
+    ["status folded", await board({ ui: { ...OVERVIEW_UI, mode: "status" } })],
+    ["search", await board({ ui: { ...OVERVIEW_UI, query: "example" } })],
+    ["no match", await board({ ui: { ...OVERVIEW_UI, query: "없는말" } })],
+    ["archived hidden", await board({ archive: hidden, ui: { ...OVERVIEW_UI, ...ALL_PROJECT } })],
+    ["archive box", await board({ archive: hidden, ui: { ...OVERVIEW_UI, ...ALL_PROJECT, archived: true } })],
+    ["archive unread", await board({ archive: { keys: null, warn: "보관 목록 확인 안 됨" }, ui: { ...OVERVIEW_UI, ...ALL_PROJECT } })],
+    ["archive failed", await board({ failure: "보관 실패 — 쓰기 실패", busy: true, ui: { ...OVERVIEW_UI, ...ALL_PROJECT } })],
+    ["wrapped", await render({ screen: "overview", data: { overview: UI.data.overview, approvals: UI.data.approvals, archive: LIST([]) } })],
+  ];
+  for (const [where, r] of shots) {
+    assertChunksShort(r, where);
+    assertScreenCommon(r, where);
+    for (const card of r.byTestID("card")) assert.ok(fixedLength(card) <= 40, `${where}: card ${fixedLength(card)} fixed chars (B3: 40 max)`);
+    for (const name of iconNames(r.root)) assert.ok(ICON_NAMES.includes(name), `${where}: Icon ${name} is in ICON_NAMES`);
+    for (const data of r.byTestID("data").filter((d) => d.attrs["data-lines"] !== undefined)) assert.ok(Number(data.attrs["data-lines"]) <= 2, `${where}: B4`);
   }
 });

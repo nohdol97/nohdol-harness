@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
-import { REPO } from "../shared/patterns";
+import { canonicalRepo, GITHUB, REPO } from "../shared/patterns";
 import { validPaseoCli } from "./executor";
 
 // Plugin settings (spec R3, R77) and the repository list (R59, R74–R76). Each key is checked on its own so one bad key
@@ -51,14 +51,6 @@ const isDirectory = (path: string) => {
     return false;
   }
 };
-
-const GITHUB = "github.com";
-
-/** `github.com/owner/name` (any case) as `owner/name`; one name per repository (D111). */
-export function canonicalRepo(repo: string): string {
-  const parts = repo.split("/");
-  return parts.length === 3 && parts[0].toLowerCase() === GITHUB ? `${parts[1]}/${parts[2]}` : repo;
-}
 
 /** The host of a `host/owner/name` repository, lower-cased; null for `owner/name`. */
 const hostOf = (repo: string) => (repo.split("/").length === 3 ? repo.split("/")[0].toLowerCase() : null);

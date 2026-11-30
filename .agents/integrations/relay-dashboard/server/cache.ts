@@ -1,9 +1,9 @@
-import { lstat, mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
-import { randomBytes } from "node:crypto";
+import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { overviewRpc, type OverviewOutput } from "../shared/contracts";
 import { AGENT_ID } from "../shared/patterns";
+import { writeAtomic } from "./atomic";
 import { inspectInfo } from "./sources";
 import type { InspectInfo } from "./model";
 
@@ -55,20 +55,9 @@ export function diskCache(root: string | null): DiskCache {
     }
   }
 
-  // Temp file in the same directory, then rename: a reader sees the old file or the new one, never half of one (R71).
-  // A symlinked cache directory is not written through.
+  // R71: temp file and rename; a failed write is dropped and never fails a response.
   async function writeJson(name: string, body: unknown): Promise<void> {
-    let tmp: string | null = null;
-    try {
-      await mkdir(dir!, { recursive: true });
-      if ((await lstat(dir!)).isSymbolicLink()) return;
-      tmp = join(dir!, `.${name}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`);
-      await writeFile(tmp, JSON.stringify(body), { mode: 0o600, flag: "wx" });
-      await rename(tmp, join(dir!, name));
-      tmp = null;
-    } catch {
-      if (tmp) await unlink(tmp).catch(() => {});
-    }
+    await writeAtomic(dir!, name, JSON.stringify(body));
   }
 
   if (dir === null) {

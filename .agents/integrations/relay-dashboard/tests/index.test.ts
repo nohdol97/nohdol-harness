@@ -3,11 +3,12 @@ import { test } from "node:test";
 import contribute from "../index.server";
 import type { Control } from "../server/control";
 import { registerHandlers } from "../server/handlers";
-import { approvalsRpc, epicRpc, overviewRpc } from "../shared/contracts";
+import type { Archive } from "../server/archive";
+import { approvalsRpc, archiveListRpc, archiveSetRpc, epicRpc, overviewRpc } from "../shared/contracts";
 import { controlRpcs } from "../shared/control-contracts";
 import { relaySettings } from "../shared/settings";
 
-test("R2·R21: the server entry registers the settings and the three read RPCs and the fifteen control RPCs, nothing else", async () => {
+test("R2·R21·R87: the server entry registers the settings, the three read RPCs, the fifteen control RPCs and the two archive RPCs, nothing else", async () => {
   const handled = new Map<string, (input: unknown, ctx: unknown) => unknown>();
   const registered: unknown[] = [];
   const server = {
@@ -20,7 +21,7 @@ test("R2·R21: the server entry registers the settings and the three read RPCs a
   const cleanup = contribute(server as any);
   assert.equal(typeof cleanup, "function");
   assert.deepEqual(registered, [relaySettings]);
-  assert.deepEqual([...handled.keys()], [overviewRpc.name, epicRpc.name, approvalsRpc.name, ...controlRpcs.map((c) => c.name)]);
+  assert.deepEqual([...handled.keys()], [overviewRpc.name, epicRpc.name, approvalsRpc.name, ...controlRpcs.map((c) => c.name), archiveListRpc.name, archiveSetRpc.name]);
   // Invalid stored settings read as empty; overview then needs settings and runs nothing.
   const out = overviewRpc.output.parse(await handled.get(overviewRpc.name)!({}, {}));
   assert.ok(out.repos.state === "unknown" && out.repos.reason === "설정 필요");
@@ -39,7 +40,7 @@ test("R21: each control RPC reaches its own control method with its input", asyn
     return m;
   }])) as unknown as Control;
   const handled = new Map<string, (input: unknown, ctx: unknown) => unknown>();
-  registerHandlers({ handle: ((contract: { name: string }, handler: any) => handled.set(contract.name, handler)) as any }, { service: {} as any, control });
+  registerHandlers({ handle: ((contract: { name: string }, handler: any) => handled.set(contract.name, handler)) as any }, { service: {} as any, control, archive: {} as Archive });
   for (const [name, method] of Object.entries(methods)) {
     const input = { probe: name };
     calls.length = 0;
@@ -78,7 +79,7 @@ test("C89 (R41·R42): the read handlers pass the request's wait through to the s
     epic: async (input: unknown) => void seen.push(["epic", input]),
   };
   const handled = new Map<string, (input: unknown, ctx: unknown) => unknown>();
-  registerHandlers({ handle: ((contract: { name: string }, handler: any) => handled.set(contract.name, handler)) as any }, { service: service as any, control: {} as Control });
+  registerHandlers({ handle: ((contract: { name: string }, handler: any) => handled.set(contract.name, handler)) as any }, { service: service as any, control: {} as Control, archive: {} as Archive });
   const overviewInput = overviewRpc.input.parse({ wait: true });
   const epicInput = epicRpc.input.parse({ repo: "example/tools", issue: 41, wait: true });
   await handled.get(overviewRpc.name)!(overviewInput, {});

@@ -4,13 +4,14 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkS
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { registerHandlers } from "../server/handlers";
-import { approvalsRpc, epicRpc, overviewRpc } from "../shared/contracts";
+import { approvalsRpc, archiveListRpc, archiveSetRpc, epicRpc, overviewRpc } from "../shared/contracts";
 import { controlRpcs } from "../shared/control-contracts";
 import { ControlWorld, ENVELOPE, ISSUE, LAST, NEXT, OWNER, REPO, TITLE, markerPath, setupControl, writeRecord } from "./control-world";
 import { test } from "node:test";
 import { PLUGIN_DIR, writeJson } from "./helpers";
 
-// R5·R9·R67 disk writes (C38): the server writes only pause markers, the two cache files and closes one ended-owner record.
+// R5·R9·R67·R86 disk writes (C38·C153): the server writes only pause markers, the two cache files, the archive list and
+// closes one ended-owner record.
 
 type Snapshot = Map<string, string>;
 
@@ -67,16 +68,17 @@ function withTmpdir<T>(body: (dirs: { tmp: string; home: string }) => Promise<T>
 
 const PAUSE = /^_workspace\/relay\/pause\/[0-9a-f-]{36}\.json$/;
 const CACHE = /^_workspace\/relay\/cache\/(ended-inspects|overview)\.json$/;
+const ARCHIVE = "_workspace/relay/archive.json";
 
-test("C38 all RPCs change only pause markers, the two cache files and one closed record", async () => {
+test("C38·C153 all RPCs change only pause markers, the two cache files, the archive list and one closed record", async () => {
   const world = new ControlWorld();
   const ENDED = "aaaaaaaa-0000-4000-8000-0000000000ee";
   world.sessions.push({ id: ENDED, alive: false, created: Date.parse("2026-11-29T04:00:00Z") });
   const s = setupControl(world);
   const handled = new Map<string, (input: unknown, ctx: unknown) => unknown>();
-  registerHandlers({ handle: ((contract: { name: string }, handler: any) => handled.set(contract.name, handler)) as any }, { service: s.service, control: s.control });
-  assert.deepEqual([...handled.keys()].sort(), [overviewRpc.name, epicRpc.name, approvalsRpc.name, ...controlRpcs.map((c) => c.name)].sort());
-  assert.equal(handled.size, 18);
+  registerHandlers({ handle: ((contract: { name: string }, handler: any) => handled.set(contract.name, handler)) as any }, { service: s.service, control: s.control, archive: s.archive });
+  assert.deepEqual([...handled.keys()].sort(), [overviewRpc.name, epicRpc.name, approvalsRpc.name, archiveListRpc.name, archiveSetRpc.name, ...controlRpcs.map((c) => c.name)].sort());
+  assert.equal(handled.size, 20);
 
   const confirm = writeRecord(s.root, OWNER, "confirm");
   const question = writeRecord(s.root, OWNER, "question", {}, "ba9876543210");
@@ -106,6 +108,8 @@ test("C38 all RPCs change only pause markers, the two cache files and one closed
     },
     "relay.register-preview": { repo: REPO, issue: ISSUE },
     "relay.register": { repo: REPO, issue: ISSUE, expectedFingerprint: "0123456789abcdef", prompt: "이어서 하자", provider: "claude", model: null },
+    "relay.archive-list": {},
+    "relay.archive-set": { repo: REPO, issue: ISSUE, archived: true },
   };
   assert.deepEqual(Object.keys(inputs).sort(), [...handled.keys()].sort());
 
@@ -122,7 +126,10 @@ test("C38 all RPCs change only pause markers, the two cache files and one closed
     const cache = rest.filter((c) => CACHE.test(c.split(" ")[1]));
     // R67: the cache is exactly these two files — no temp file survives (R71), and the epic detail is not written.
     assert.deepEqual(cache, ["added _workspace/relay/cache/ended-inspects.json", "added _workspace/relay/cache/overview.json"]);
-    const pause = rest.filter((c) => !cache.includes(c));
+    // C153 (R5·R86): the archive list is the one file the archive RPCs add.
+    const archive = rest.filter((c) => c.split(" ")[1] === ARCHIVE);
+    assert.deepEqual(archive, [`added ${ARCHIVE}`]);
+    const pause = rest.filter((c) => !cache.includes(c) && !archive.includes(c));
     for (const c of pause) assert.match(c.split(" ")[1], PAUSE, c);
     assert.ok(pause.some((c) => c === `added _workspace/relay/pause/${OWNER}.json`), JSON.stringify(root));
   });

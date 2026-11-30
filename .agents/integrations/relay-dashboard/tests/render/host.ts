@@ -5,15 +5,17 @@ import { createElement, type ReactNode } from "react";
 
 type Props = Record<string, any>;
 
-/** Per-render state: the onPress handlers by data-k, and what openExternalUrl was called with. */
+/** Per-render state: the onPress/onChangeText handlers by data-k, what openExternalUrl and the RPCs were called with. */
 export const hostState = {
   seq: 0,
   handlers: new Map<number, (...args: unknown[]) => unknown>(),
   externalUrls: [] as string[],
+  rpc: [] as { name: string; input: unknown }[],
   reset() {
     this.seq = 0;
     this.handlers = new Map();
     this.externalUrls = [];
+    this.rpc = [];
   },
 };
 
@@ -67,9 +69,10 @@ export function Pressable(p: Props) {
   const style = typeof p.style === "function" ? p.style({ pressed: false }) : p.style;
   const state = p.accessibilityState ?? {};
   const disabled = Boolean(state.disabled);
+  const flag = (v: unknown) => (v === undefined ? undefined : String(Boolean(v)));
   return createElement("div", {
     ...common("Pressable", p, toCss(style)), "data-k": k,
-    "aria-disabled": disabled ? "true" : undefined
+    "aria-disabled": disabled ? "true" : undefined, "aria-selected": flag(state.selected), "aria-expanded": flag(state.expanded),
   }, p.children);
 }
 
@@ -78,8 +81,10 @@ export function ScrollView(p: Props) {
 }
 
 export function TextInput(p: Props) {
+  const k = hostState.seq++;
+  if (p.onChangeText) hostState.handlers.set(k, p.onChangeText);
   return createElement("div", {
-    ...common("TextInput", p, toCss(p.style)), "data-placeholder": p.placeholder,
+    ...common("TextInput", p, toCss(p.style)), "data-placeholder": p.placeholder, "data-k": k,
     "aria-disabled": p.editable === false ? "true" : undefined,
   }, p.value);
 }
@@ -94,8 +99,9 @@ export function SidebarRow(p: Props): ReactNode {
 
 export const AppState = { currentState: "active", addEventListener: () => ({ remove() {} }) };
 
-/** Values come from the pre-filled cache only; a screen that really asks is a defect the seam reports. */
-export const useRpc = () => async () => {
+/** Values come from the pre-filled cache only; a call is recorded (name and input) and refused. */
+export const useRpc = (contract?: { name: string }) => async (input?: unknown) => {
+  hostState.rpc.push({ name: contract?.name ?? "", input });
   throw new Error("render seam: no RPC");
 };
 

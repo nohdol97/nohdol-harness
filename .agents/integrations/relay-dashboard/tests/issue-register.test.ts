@@ -8,6 +8,7 @@ import { labeledAt } from "../server/control";
 import { NOT_FOUND_STDERR, registerVerdict } from "../server/issue-register";
 import type { LsAgent, Read } from "../server/model";
 import { ghIssueLabels, lsAgents, type GhIssueLabels } from "../server/sources";
+import type { Archive } from "../server/archive";
 import { registerHandlers } from "../server/handlers";
 import { controlResult, controlRpcs, registerInput, registerPreviewOutput, registerPreviewRpc, registerRpc, type ControlResult, type RegisterBlocked } from "../shared/control-contracts";
 import { overviewRpc } from "../shared/contracts";
@@ -738,8 +739,8 @@ test("C100 (R21): the server entry registers both RPCs, so there are 15 control 
   const handled = new Map<string, unknown>();
   const server = { handle: (contract: { name: string }, handler: unknown) => handled.set(contract.name, handler) };
   const s = setupRegister();
-  registerHandlers(server as any, { service: s.service, control: s.control });
-  assert.equal(handled.size, 18, "three reads and fifteen controls");
+  registerHandlers(server as any, { service: s.service, control: s.control, archive: {} as Archive });
+  assert.equal(handled.size, 20, "three reads, fifteen controls and the two archive RPCs");
   assert.ok(handled.has("relay.register-preview") && handled.has("relay.register"));
 });
 

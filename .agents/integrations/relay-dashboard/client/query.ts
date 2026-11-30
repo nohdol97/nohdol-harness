@@ -4,10 +4,10 @@ import type { PluginRpcContract } from "@getpaseo/plugin";
 import { useEffect, useState } from "react";
 import { AppState } from "react-native";
 import type { z } from "zod";
-import { approvalsRpc, epicRpc, overviewRpc, type OverviewOutput } from "../shared/contracts";
+import { approvalsRpc, archiveListRpc, archiveSetRpc, epicRpc, overviewRpc, type OverviewOutput } from "../shared/contracts";
 import type { controlResult } from "../shared/control-contracts";
 import { keys } from "./logic/keys";
-import { controlMutation, epicQuery, overviewQuery, rereadNow } from "./logic/queries";
+import { archiveMutation, controlMutation, epicQuery, overviewQuery, rereadNow } from "./logic/queries";
 import { REFETCH_MS } from "./logic/refetch";
 
 // Data wiring for the screen (spec R40, R41, R21). The plugin owns its QueryClient so the preload, the screen and
@@ -40,6 +40,17 @@ export function useEpic(repo: string, issue: number) {
 export function useApprovals() {
   const rpc = useRpc(approvalsRpc);
   return useQuery({ queryKey: keys.approvals(), queryFn: () => rpc({}), staleTime: REFETCH_MS });
+}
+
+/** The archive list (R86, R88): the preload re-reads it with the overview. */
+export function useArchive() {
+  const rpc = useRpc(archiveListRpc);
+  return useQuery({ queryKey: keys.archive(), queryFn: () => rpc({}), staleTime: REFETCH_MS });
+}
+
+export function useArchiveSet() {
+  const rpc = useRpc(archiveSetRpc);
+  return useMutation(archiveMutation(useQueryClient(), (input) => rpc(input)));
 }
 
 /** 「지금 다시 읽기」: the overview and the selected epic wait for a new server snapshot (R42 `wait`); the rest re-read. */

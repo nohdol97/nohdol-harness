@@ -2,7 +2,8 @@ import { build } from "esbuild";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ApprovalsOutput, EpicOutput, OverviewOutput } from "../../shared/contracts";
+import type { OverviewUi } from "../../client/logic/view";
+import type { ApprovalsOutput, ArchiveListOutput, EpicOutput, OverviewOutput } from "../../shared/contracts";
 import type { ResumePreviewOutput } from "../../shared/control-contracts";
 import type { hostState } from "./host";
 import { THEME } from "./theme";
@@ -13,17 +14,23 @@ import { parseTree } from "./tree";
 export type ScreenName = "screen" | "overview" | "epic" | "approvals" | "sidebar";
 export interface RenderInput {
   screen: ScreenName | { component: string; props: Record<string, unknown> };
-  data: { overview?: OverviewOutput; epic?: EpicOutput; approvals?: ApprovalsOutput; preview?: ResumePreviewOutput };
+  data: { overview?: OverviewOutput; epic?: EpicOutput; approvals?: ApprovalsOutput; preview?: ResumePreviewOutput; archive?: ArchiveListOutput };
   now: string;
   timeZone?: string;
   compact?: boolean;
   navigation?: boolean;
   /** #46: these queries keep their value but report `fetchStatus: "fetching"`; a query absent from `data` stays an empty cache. */
   fetching?: ("overview" | "epic" | "approvals")[];
-  /** #46 SF2: these queries keep their value but sit in `status: "error"` (a failed re-read over cached data, C72). */
-  erroring?: ("overview" | "epic" | "approvals")[];
+  /**
+   * #46 SF2: these queries keep their value but sit in `status: "error"` (a failed re-read over cached data, C72).
+   * `archive` without `data.archive` is a failed first read: a mounted observer in the live host stays in that error, but
+   * one mounting on it here would refetch and report pending, so the seam turns `retryOnMount` off for that key.
+   */
+  erroring?: ("overview" | "epic" | "approvals" | "archive")[];
   /** #46: the epic screen's repo and issue when `data.epic` is absent (it then renders from an empty cache). */
   epicKey?: { repo: string; issue: number };
+  /** The 「overview」 screen's `ui` over `OVERVIEW_UI` (the screen's own first value); its presses go nowhere. */
+  overviewUi?: Partial<OverviewUi>;
 }
 export interface RNode {
   type: string;
@@ -40,10 +47,14 @@ export interface Rendered {
   byTestID(id: string): RNode[];
   byType(type: string): RNode[];
   press(node: RNode): void;
+  /** Calls a TextInput's onChangeText with `text`. */
+  type(node: RNode, text: string): void;
   calls: {
     openApprovals: number; openEpic: { repo: string; issue: number }[]; openAgent: string[]; openExternalUrl: string[];
     /** #46: the epic detail's `onParallel(task)` calls. */
     parallel: { repo: string; issue: number; task: string }[];
+    /** Every RPC a component sent during or after this render, refused by the seam. */
+    rpc: { name: string; input: unknown }[];
   };
 }
 
@@ -84,14 +95,16 @@ export async function renderScreen(input: RenderInput): Promise<Rendered> {
   const { data } = input;
   const nowMs = Date.parse(input.now);
   const compact = input.compact ?? false;
-  const calls: Rendered["calls"] = { openApprovals: 0, openEpic: [], openAgent: [], openExternalUrl: [], parallel: [] };
+  const calls: Rendered["calls"] = { openApprovals: 0, openEpic: [], openAgent: [], openExternalUrl: [], parallel: [], rpc: [] };
   const epicKey = data.epic ? { repo: data.epic.repo, issue: data.epic.number } : input.epicKey;
   b.hostState.reset();
   calls.openExternalUrl = b.hostState.externalUrls;
+  calls.rpc = b.hostState.rpc;
   b.queryClient.clear();
   if (data.overview) b.queryClient.setQueryData(b.keys.overview(), data.overview);
   if (data.approvals) b.queryClient.setQueryData(b.keys.approvals(), data.approvals);
   if (data.epic) b.queryClient.setQueryData(b.keys.epic(data.epic.repo, data.epic.number), data.epic);
+  if (data.archive) b.queryClient.setQueryData(b.keys.archive(), data.archive);
   if (data.preview) {
     if (!data.epic) throw new Error("render seam: preview data needs data.epic for its repo and issue");
     b.queryClient.setQueryData(b.keys.preview(data.epic.repo, data.epic.number), data.preview);
@@ -103,12 +116,17 @@ export async function renderScreen(input: RenderInput): Promise<Rendered> {
     if (!key) throw new Error("render seam: fetching epic needs data.epic or epicKey");
     b.queryClient.getQueryCache().find({ queryKey: key, exact: true })?.setState({ fetchStatus: "fetching" });
   }
+  const archiveFailed = (input.erroring ?? []).includes("archive");
+  b.queryClient.setQueryDefaults(b.keys.archive(), archiveFailed ? { retryOnMount: false } : {});
   for (const name of input.erroring ?? []) {
     const key = name === "overview" ? b.keys.overview()
       : name === "approvals" ? b.keys.approvals()
+      : name === "archive" ? b.keys.archive()
       : epicKey ? b.keys.epic(epicKey.repo, epicKey.issue) : null;
     if (!key) throw new Error("render seam: erroring epic needs data.epic or epicKey");
-    b.queryClient.getQueryCache().find({ queryKey: key, exact: true })?.setState({ status: "error", error: new Error("boom") });
+    const cache = b.queryClient.getQueryCache();
+    const query = cache.find({ queryKey: key, exact: true }) ?? (name === "archive" ? cache.build(b.queryClient, { queryKey: key }) : undefined);
+    query?.setState({ status: "error", error: new Error("boom") });
   }
   const navigation = input.navigation === false ? undefined : {
     openAgent: ({ agentId }: { agentId: string }) => void calls.openAgent.push(agentId),
@@ -136,7 +154,7 @@ export async function renderScreen(input: RenderInput): Promise<Rendered> {
   } else if (target === "sidebar") {
     element = createElement(b.SidebarItem, { theme: THEME, host, layout: { compact, platform: "web" }, currentScreen: null, openScreen() {}, openPopover() {} });
   } else if (target === "overview") {
-    element = createElement(b.Overview, { ...base, ...callbacks });
+    element = createElement(b.Overview, { ...base, ...callbacks, ui: { ...b.OVERVIEW_UI, ...input.overviewUi }, onUi: () => {} });
   } else if (target === "epic") {
     if (!epicKey) throw new Error("render seam: the epic screen needs data.epic or epicKey");
     element = createElement(b.EpicDetail, { ...base, ...callbacks, repo: epicKey.repo, issue: epicKey.issue });
@@ -166,6 +184,11 @@ export async function renderScreen(input: RenderInput): Promise<Rendered> {
       const handler = node.key === null ? undefined : handlers.get(node.key);
       if (!handler) throw new Error("render seam: no onPress on this node");
       handler();
+    },
+    type(node, text) {
+      const handler = node.type !== "TextInput" || node.key === null ? undefined : handlers.get(node.key);
+      if (!handler) throw new Error("render seam: no onChangeText on this node");
+      handler(text);
     },
   };
 }
