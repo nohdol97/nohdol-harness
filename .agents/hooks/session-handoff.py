@@ -39,6 +39,14 @@ spawn    opens a successor agent with this agent's provider, model, thinking and
          The successor also carries relay-epic=<hex>: from --epic (lowercase hex of
          the UTF-8 bytes of [HOST/]OWNER/REPO#N, a github.com/ prefix dropped), else inherited from this agent's entry in
          `paseo ls -a -g --json`; an unreadable list opens it unlabelled with a warning.
+         With an epic E (--epic, else the inherited label when it decodes to [HOST/]OWNER/REPO#N)
+         the successor opens in E's workspace (spec 2026-11-30-handoff-epic-workspace): a
+         `paseo workspace ls` row named `<word> #N…` holding an agent labelled with E. This
+         agent's workspace is kept when it is one (a lane included); else `run --workspace`
+         gets the one, with the successor's cwd, of the first non-lane E agent in list order;
+         else `paseo workspace create` makes `<project> #N <issue title>` (the project is the
+         <harness root>/project/<dir> whose origin is E's repository; the title comes from
+         `gh issue view`). Any failure here warns and opens in this agent's workspace.
          On Windows, when the `paseo run` command line would exceed 6,000 characters, the
          prompt is written to <harness root>/_workspace/relay/handoff/<this agent>.md and
          the successor gets a short prompt pointing at that file.
@@ -62,13 +70,16 @@ import os
 import re
 import subprocess
 import sys
+import shutil
 import tempfile
+import unicodedata
 from pathlib import Path
 
 # Paseo agent and Claude session ids are lowercase hyphenated UUIDs (measured 2026-11-29).
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 EX_USAGE, EX_UNAVAILABLE, EX_SOFTWARE, EX_OSERR, EX_CANTCREAT, EX_IOERR, EX_NOPERM = 64, 69, 70, 71, 73, 74, 77
-PAUSE_DIR = Path(__file__).resolve().parents[2] / "_workspace" / "relay" / "pause"
+ROOT = Path(__file__).resolve().parents[2]
+PAUSE_DIR = ROOT / "_workspace" / "relay" / "pause"
 PAUSE_REASONS = ("after-task", "stop")
 HANDOFF_DIR = PAUSE_DIR.parent / "handoff"
 WINDOWS = os.name == "nt"
@@ -80,6 +91,9 @@ WINDOWS_CMDLINE_LIMIT = 6000
 _HOST_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?"
 EPIC = re.compile(rf"(?:{_HOST_LABEL}(?:\.{_HOST_LABEL})+/)?(?!-)[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[1-9][0-9]*")
 HEX = re.compile(r"[0-9a-f]+")
+WORKSPACE_ID = re.compile(r"wks_[0-9a-f]{16}")
+# The dashboard's ORIGIN_URL (server/config.ts, spec R59·R76).
+ORIGIN_URL = re.compile(r"(?:https://([^/\s]+)/|git@([^:/\s]+):)([^/\s]+/[^/\s]+?)(?:\.git)?")
 FAILURES = (RuntimeError, ValueError, KeyError, TypeError, AttributeError, OSError, subprocess.TimeoutExpired)
 
 
@@ -242,9 +256,8 @@ def epic_label(epic):
     return epic.encode("utf-8").hex()
 
 
-def inherited_epic(cli, me):
+def inherited_epic(agents, me):
     try:
-        agents = json.loads(paseo(cli, "ls", "-a", "-g", "--json"))
         mine = [a for a in agents if a["id"] == me]
         value = mine[0]["labels"].get("relay-epic") if mine else None
     except FAILURES as e:
@@ -255,6 +268,105 @@ def inherited_epic(cli, me):
               file=sys.stderr)
         return None
     return value
+
+
+def label_epic(label):
+    """HW-R1: the epic a relay-epic label names, or None when it does not decode to EPIC."""
+    try:
+        epic = bytes.fromhex(label).decode("utf-8")
+    except ValueError:
+        return None
+    return epic if EPIC.fullmatch(epic) else None
+
+
+def origin_repo(git_config):
+    """The `[remote "origin"]` url of a .git/config as owner/name (github.com) or host/owner/name — the
+    dashboard's originUrl + originRepo (server/config.ts)."""
+    in_origin = False
+    for line in git_config.split("\n"):
+        line = line.strip()
+        if line.startswith("["):
+            in_origin = re.fullmatch(r'\[remote\s+"origin"\]', line) is not None
+        elif in_origin and (m := re.fullmatch(r"url\s*=\s*(.*)", line, re.I)):
+            u = ORIGIN_URL.fullmatch(m[1].strip())
+            if not u:
+                return None
+            host = u[1] or u[2]
+            return u[3] if host.lower() == "github.com" else f"{host}/{u[3]}"
+    return None
+
+
+def project_name(repo):
+    """HW-R5: the first <root>/project/<dir> (name order) whose origin is repo in any case, else repo's last part."""
+    try:
+        names = sorted(os.listdir(ROOT / "project"))
+    except OSError:
+        names = []
+    for name in names:
+        if name.startswith("."):
+            continue
+        try:  # a `.git` that is not a directory (a worktree's file) has no .git/config to read
+            origin = origin_repo((ROOT / "project" / name / ".git" / "config").read_text(encoding="utf-8",
+                                                                                         errors="replace"))
+        except OSError:
+            continue
+        if origin and origin.lower() == repo.lower():
+            return name
+    return repo.rsplit("/", 1)[-1]
+
+
+def issue_title(repo, n):
+    """The issue's title from `gh issue view`, or None on any failure."""
+    gh = shutil.which("gh")
+    if gh is None:
+        return None
+    try:
+        r = subprocess.run([gh, "issue", "view", n, "-R", repo, "--json", "title"], capture_output=True, timeout=15)
+        title = json.loads(r.stdout.decode("utf-8"))["title"] if r.returncode == 0 else None
+    except FAILURES:
+        return None
+    return title if isinstance(title, str) else None
+
+
+def workspace_title(project, n, title):
+    """The dashboard's workspaceTitle (server/model.ts, spec R97) without a task: Cc → space, whitespace runs
+    collapsed (JS \\s is Python's plus U+FEFF), trimmed, over 80 code points → 79 + "…"."""
+    full = " ".join(part for part in (project, f"#{n}", title) if part)
+    full = re.sub(r"[\s\ufeff]+", " ", "".join(" " if unicodedata.category(c) == "Cc" else c for c in full)).strip(" ")
+    return full[:79] + "…" if len(full) > 80 else full
+
+
+def epic_workspace(cli, me, epic, agents, cwd):
+    """HW-R2–R6: `paseo run` arguments that open the successor in epic's workspace, and the id of one created
+    for it. Any failure warns and returns no arguments — this agent's workspace."""
+    repo, n = epic.rsplit("#", 1)
+    label = epic_label(epic)
+    try:
+        ours = [a for a in agents if (a.get("labels") or {}).get("relay-epic") == label]
+        named = re.compile(rf"\S+ #{n}(?:\s|$)")
+        found = [w for w in json.loads(paseo(cli, "workspace", "ls", "--json"))
+                 if named.match(w["name"]) and any(a.get("workspaceId") == w["workspaceId"] for a in ours)]
+        here = [a.get("workspaceId") for a in agents if a["id"] == me]
+        if any(w["workspaceId"] in here for w in found):
+            return [], None
+        # HW-R4: Paseo lists running → idle → the rest, newest first; `created` is relative text, never compared.
+        fits = {w["workspaceId"] for w in found if w["cwd"] == cwd}
+        best = next((a["workspaceId"] for a in ours
+                     if "relay-task" not in a["labels"] and a.get("workspaceId") in fits), None)
+        if best:
+            return ["--workspace", best], None
+        title = workspace_title(project_name(repo), n, issue_title(repo, n))
+        if title.startswith("-"):
+            raise ValueError(f"title {title!r} would read as an option")
+        made = json.loads(paseo(cli, "workspace", "create", "--isolation", "local", "--path", cwd,
+                                "--title", title, "--no-background", "--json"))["workspaceId"]
+        if not (isinstance(made, str) and WORKSPACE_ID.fullmatch(made)):
+            raise ValueError(f"workspace create returned workspaceId {made!r}")
+        return ["--workspace", made], made
+    except FAILURES as e:
+        print(f"session-handoff: epic workspace not resolved ({e}); successor opens in this agent's workspace",
+              file=sys.stderr)
+        return [], None
 
 
 def paseo(cli, *args):
@@ -339,21 +451,37 @@ def spawn(argv):
         # ("default") for providers with none (pi, opencode, copilot) — pass it only when registered.
         providers = {p.get("provider"): p for p in json.loads(paseo(cli, "provider", "ls", "--json"))}
         mode_args = ["--mode", info["Mode"]] if providers.get(info["Provider"], {}).get("modes") else []
+        cwd = os.environ.get("PASEO_AGENT_CWD") or os.getcwd()
         args = ["run", "--no-wait", "--json", "--provider", f"{info['Provider']}/{info['Model']}",
-                *mode_args,
-                "--cwd", os.environ.get("PASEO_AGENT_CWD") or os.getcwd(),
-                "--label", f"handoff-from={me}"]
+                *mode_args, "--cwd", cwd, "--label", f"handoff-from={me}"]
         if info.get("Thinking"):
             args += ["--thinking", info["Thinking"]]
         if opts["--title"]:
             args += ["--title", opts["--title"]]
-        epic = epic_label(canonical_epic(opts["--epic"])) if opts["--epic"] else inherited_epic(cli, me)
-        if epic:
-            args += ["--label", f"relay-epic={epic}"]
+        # One read serves the inherited label and the epic workspace (HW-R2 ②).
+        try:
+            agents = json.loads(paseo(cli, "ls", "-a", "-g", "--json"))
+        except FAILURES as e:
+            agents = None
+            print(f"session-handoff: agent list unreadable ({e}); successor opened "
+                  + ("in this agent's workspace" if opts["--epic"] else "without relay-epic"), file=sys.stderr)
+        epic = canonical_epic(opts["--epic"]) if opts["--epic"] else None
+        label = epic_label(epic) if epic else inherited_epic(agents, me) if agents is not None else None
+        if label:
+            args += ["--label", f"relay-epic={label}"]
+    except FAILURES as e:
+        print(f"session-handoff: {e}; no successor opened", file=sys.stderr)
+        return EX_OSERR
+    # HW-R7: after every refusal and pre-open failure, so none of them leaves a workspace behind.
+    epic = epic or (label and label_epic(label))
+    workspace, created = epic_workspace(cli, me, epic, agents, cwd) if epic and agents is not None else ([], None)
+    args += workspace
+    left = f"; workspace {created} was created for it and may be left empty" if created else ""
+    try:
         if WINDOWS and len(subprocess.list2cmdline([cli, *args, prompt])) > WINDOWS_CMDLINE_LIMIT:
             prompt = hand_over_by_file(me, prompt)
     except FAILURES as e:
-        print(f"session-handoff: {e}; no successor opened", file=sys.stderr)
+        print(f"session-handoff: {e}; no successor opened{left}", file=sys.stderr)
         return EX_OSERR
     try:
         new = json.loads(paseo(cli, *args, prompt))["agentId"]
@@ -369,7 +497,7 @@ def spawn(argv):
                 state = f"successor {found[0]} is listed and detached"
             except FAILURES:
                 state = f"successor {found[0]} is listed but still attached"
-        print(f"session-handoff: open attempted but it failed or its result was unreadable ({e}); {state}",
+        print(f"session-handoff: open attempted but it failed or its result was unreadable ({e}); {state}{left}",
               file=sys.stderr)
         return EX_SOFTWARE
     try:

@@ -97,20 +97,45 @@ elif cmd == "provider" and rest[:1] == ["ls"]:
     print(json.dumps([{"provider": "claude", "modes": "Plan Mode, Always Ask"},
                       {"provider": "pi", "modes": ""}]))
 elif cmd == "run":
-    parse(rest, {"--provider", "--mode", "--cwd", "--label", "--thinking", "--title"}, {"--no-wait", "--json"}, 1)
+    parse(rest, {"--provider", "--mode", "--cwd", "--label", "--thinking", "--title", "--workspace"},
+          {"--no-wait", "--json"}, 1)
     if os.environ.get("FAKE_RUN_GARBAGE"):
         if os.environ["FAKE_RUN_GARBAGE"] == "created":
             json.dump([{"id": "__NEW__"}], open(os.path.join(state, "successors.json"), "w"))
         print("not json")
     else:
         print(json.dumps({"agentId": "__NEW__", "status": "running"}))
+elif cmd == "workspace" and rest[:1] == ["ls"]:
+    # Shape of Paseo 0.18.1 `workspace ls --json` rows.
+    parse(rest[1:], set(), {"--json"}, 0)
+    if os.environ.get("FAKE_FAIL") == "workspace-ls":
+        sys.exit("boom")
+    print(json.dumps(load("workspaces.json", [])))
+elif cmd == "workspace" and rest[:1] == ["create"]:
+    opts, _ = parse(rest[1:], {"--isolation", "--path", "--title"}, {"--no-background", "--json"}, 0)
+    if os.environ.get("FAKE_FAIL") == "workspace-create":
+        sys.exit("boom")
+    # FAKE_CREATE replaces the reply (CLI source `toWorkspaceRow` is the default's shape).
+    print(os.environ.get("FAKE_CREATE") or json.dumps({
+        "workspaceId": "__WKS__", "project": "p", "name": opts["--title"], "isolation": "local",
+        "cwd": opts["--path"], "background": False}))
 elif cmd == "agent" and rest[:1] == ["detach"]:
     parse(rest[1:], set(), set(), 1)
     if os.environ.get("FAKE_FAIL") == "detach":
         sys.exit("boom")
 else:
     sys.exit(f"error: unknown command {cmd}")
-'''.replace("__NEW__", NEW)
+'''.replace("__NEW__", NEW).replace("__WKS__", "wks_00000000000000aa")
+
+# Fake gh: `issue view <n> -R <repo> --json title` answers FAKE_GH_TITLE, and fails without it.
+FAKE_GH = r'''#!/usr/bin/env python3
+import json, os, sys
+with open(os.path.join(os.environ["FAKE_STATE"], "gh-calls.jsonl"), "a") as f:
+    f.write(json.dumps(sys.argv[1:]) + "\n")
+if "FAKE_GH_TITLE" not in os.environ:
+    sys.exit("gh: boom")
+sys.stdout.buffer.write(json.dumps({"title": os.environ["FAKE_GH_TITLE"]}, ensure_ascii=False).encode("utf-8"))
+'''
 
 
 def kill_tree(pid):
@@ -160,6 +185,15 @@ class Handoff(unittest.TestCase):
             self.cli = os.path.join(self.dir, "paseo.cmd")
             # cmd.exe reads batch files in the locale code page, not UTF-8 (non-ASCII python path).
             Path(self.cli).write_text(f'@"{sys.executable}" "%~dp0paseo.py" %*\r\n')
+        # A fake gh first on PATH, so no test ever reaches the real one.
+        self.bin = os.path.join(self.dir, "bin")
+        os.mkdir(self.bin)
+        gh = os.path.join(self.bin, "gh.py" if os.name == "nt" else "gh")
+        Path(gh).write_text(FAKE_GH, encoding="utf-8")
+        os.chmod(gh, os.stat(gh).st_mode | stat.S_IXUSR)
+        if os.name == "nt":
+            Path(self.bin, "gh.cmd").write_text(f'@"{sys.executable}" "%~dp0gh.py" %*\r\n')
+        self.path = self.bin + os.pathsep + os.environ.get("PATH", "")
         self.prompt = os.path.join(self.dir, "prompt.txt")
         Path(self.prompt).write_text("이어서 진행해\n", encoding="utf-8")
         self.root = Path(self.dir) / "하네스"
@@ -183,7 +217,7 @@ class Handoff(unittest.TestCase):
              if not k.startswith(("PASEO_", "FAKE_"))
              and k not in ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CONFIG_DIR", "PI_SESSION_FILE")}
         e.update({"FAKE_STATE": self.dir, "PASEO_CLI": self.cli, "PASEO_AGENT_ID": ME,
-                  "PASEO_AGENT_CWD": "/work", **env})
+                  "PASEO_AGENT_CWD": "/work", "PATH": self.path, **env})
         e = {k: v for k, v in e.items() if v is not None}
         return run_tree([sys.executable, self.script, *args], 120, env=e, cwd=self.cwd,
                         text=True, encoding="utf-8")
@@ -248,13 +282,14 @@ class Handoff(unittest.TestCase):
         mod.WINDOWS = windows
         return mod
 
-    def spawn_in_process(self, mod, prompt):
+    def spawn_in_process(self, mod, prompt, *extra):
         Path(self.prompt).write_text(prompt, encoding="utf-8")
-        env = {"FAKE_STATE": self.dir, "PASEO_CLI": self.cli, "PASEO_AGENT_ID": ME, "PASEO_AGENT_CWD": "/work"}
+        env = {"FAKE_STATE": self.dir, "PASEO_CLI": self.cli, "PASEO_AGENT_ID": ME, "PASEO_AGENT_CWD": "/work",
+               "PATH": self.path}
         with unittest.mock.patch.dict(os.environ, env), \
                 unittest.mock.patch("sys.stdout", new_callable=io.StringIO), \
                 unittest.mock.patch("sys.stderr", new_callable=io.StringIO) as err:
-            return mod.spawn(["--prompt-file", self.prompt]), err.getvalue()
+            return mod.spawn(["--prompt-file", self.prompt, *extra]), err.getvalue()
 
     def test_long_prompt_on_windows_is_handed_over_by_file(self):  # C7
         long = "이어서 진행해 " + "x" * 6100
@@ -735,8 +770,9 @@ class EpicLabel(unittest.TestCase):
         r = self.spawn("--epic", "o/r#43")
         self.assertEqual((r.returncode, r.stdout.strip()), (0, NEW), r.stderr)
         self.assertEqual(self.labels(), [f"handoff-from={ME}", "relay-epic=6f2f72233433"])
-        # An explicit epic needs no inherited one: only the successor check lists agents.
-        self.assertEqual(self.calls("ls"), [["ls", "-a", "-g", "--label", f"handoff-from={ME}", "--json"]])
+        # An explicit epic needs no inherited label, but the epic workspace (HW-R2 ②) reads the agent list.
+        self.assertEqual(self.calls("ls"), [["ls", "-a", "-g", "--label", f"handoff-from={ME}", "--json"],
+                                            ["ls", "-a", "-g", "--json"]])
 
     def test_c137_ghe_epic_argument_adds_its_hex_label(self):
         r = self.spawn("--epic", "ghe.example.com/o/r#5")
@@ -810,6 +846,310 @@ class EpicLabel(unittest.TestCase):
                 got = mod.epic_label(case["epic"])
                 self.assertEqual(got, case["hex"])
                 self.assertRegex(got, r"^[0-9a-f]+$")
+
+
+E = "nohdol97/nohdol-harness#48"
+E_HEX = E.encode().hex()
+PKI_HEX = "o/pki#48".encode().hex()
+CREATED = "wks_00000000000000aa"  # the fake `workspace create` reply's id
+WS_MAIN, WS_EPIC, WS_EPIC2, WS_LANE = "wks_7a70000000000001", "wks_00000000000000e1", "wks_00000000000000e2", \
+    "wks_000000000000001a"
+WS_CWD, WS_PKI, WS_480 = "wks_00000000000000c0", "wks_0000000000000b48", "wks_0000000000000480"
+
+
+def workspace(wid, name, cwd="/work"):
+    return {"workspaceId": wid, "project": "p", "name": name, "isolation": "local", "cwd": cwd, "background": False}
+
+
+def agent(aid, wid, created, **labels):
+    return {"id": aid, "labels": labels, "workspaceId": wid, "created": created, "cwd": "/work", "status": "idle"}
+
+
+class EpicWorkspace(unittest.TestCase):
+    """spec 2026-11-30-handoff-epic-workspace: the successor opens in the epic's workspace (HW-C1–C6)."""
+
+    setUp, tearDown, run_script, calls, spawn = (Handoff.setUp, Handoff.tearDown, Handoff.run_script,
+                                                 Handoff.calls, Handoff.spawn)
+    load_handoff, spawn_in_process = Handoff.load_handoff, Handoff.spawn_in_process
+
+    def arrange(self, workspaces, agents):
+        (Path(self.dir) / "workspaces.json").write_text(json.dumps(workspaces), encoding="utf-8")
+        (Path(self.dir) / "ls.json").write_text(json.dumps(agents), encoding="utf-8")
+
+    def gh_calls(self):
+        p = Path(self.dir) / "gh-calls.jsonl"
+        return [json.loads(l) for l in p.read_text().splitlines()] if p.exists() else []
+
+    def workspace_arg(self):
+        run = self.calls("run")[-1]
+        return run[run.index("--workspace") + 1] if "--workspace" in run else None
+
+    def creates(self):
+        return [c for c in self.calls("workspace") if c[1] == "create"]
+
+    def reset(self):
+        for name in ("calls.jsonl", "gh-calls.jsonl"):
+            (Path(self.dir) / name).unlink(missing_ok=True)
+
+    def main_with_epic_workspaces(self, me_labels=None):
+        """This session in 「main」 next to an E agent, every decoy of HW-C2 present, and WS_EPIC the answer."""
+        mine = {"relay-epic": E_HEX} if me_labels is None else me_labels
+        self.arrange(
+            [workspace(WS_MAIN, "main"),
+             workspace(WS_EPIC2, "nohdol-harness #48 이어달리기 관제"),
+             workspace(WS_LANE, "nohdol-harness #48 T3 레인"),
+             workspace(WS_CWD, "nohdol-harness #48 다른 곳", cwd="/other"),
+             workspace(WS_PKI, "PKI #48 다른 저장소"),
+             workspace(WS_480, "nohdol-harness #480 다른 에픽"),
+             workspace(WS_EPIC, "nohdol-harness #48 이어달리기 관제")],
+            # Paseo's own list order (running → idle → rest, newest first): every decoy precedes the answer.
+            [agent(ME, WS_MAIN, "2 minutes ago", **mine),
+             agent("a-main", WS_MAIN, "5 minutes ago", **{"relay-epic": E_HEX}),
+             agent("a-old-lane", WS_EPIC2, "6 minutes ago", **{"relay-epic": E_HEX, "relay-task": "T4"}),
+             agent("a-lane", WS_LANE, "7 minutes ago", **{"relay-epic": E_HEX, "relay-task": "T3"}),
+             agent("a-cwd", WS_CWD, "8 minutes ago", **{"relay-epic": E_HEX}),
+             agent("a-pki", WS_PKI, "9 minutes ago", **{"relay-epic": PKI_HEX}),
+             agent("a-480", WS_480, "10 minutes ago", **{"relay-epic": E_HEX}),
+             agent("a-new", WS_EPIC, "20 minutes ago", **{"relay-epic": E_HEX}),
+             agent("a-old", WS_EPIC2, "84 days ago", **{"relay-epic": E_HEX})])
+
+    # HW-C1
+    def test_c1_session_already_in_the_epic_workspace_keeps_it(self):
+        lane = {"relay-epic": E_HEX, "relay-task": "T3"}
+        cases = {"epic": (WS_EPIC, "nohdol-harness #48 이어달리기 관제", {"relay-epic": E_HEX}),
+                 "lane": (WS_LANE, "nohdol-harness #48 T3 레인", lane)}
+        for name, (wid, title, labels) in cases.items():
+            with self.subTest(case=name):
+                self.reset()
+                self.arrange([workspace(WS_MAIN, "main"), workspace(wid, title)],
+                             [agent(ME, wid, "1 minute ago", **labels)])
+                r = self.spawn("--epic", E)
+                self.assertEqual((r.returncode, r.stdout.strip()), (0, NEW), r.stderr)
+                self.assertIsNone(self.workspace_arg())
+                self.assertEqual(self.creates(), [])
+                self.assertEqual(self.gh_calls(), [])
+
+    def test_c1_name_without_this_epics_label_is_not_kept(self):  # HW-R2 ② on the HW-R3 side
+        self.main_with_epic_workspaces()
+        agents = json.loads((Path(self.dir) / "ls.json").read_text())
+        agents[0] = agent(ME, WS_PKI, "1 minute ago")  # in 「PKI #48 …」, which holds only another repository's epic
+        (Path(self.dir) / "ls.json").write_text(json.dumps(agents))
+        r = self.spawn("--epic", E)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.workspace_arg(), WS_EPIC)
+
+    # HW-C2
+    def test_c2_main_session_opens_in_the_latest_epic_workspace(self):
+        self.main_with_epic_workspaces(me_labels={})
+        r = self.spawn("--epic", E)
+        self.assertEqual((r.returncode, r.stdout.strip(), r.stderr), (0, NEW, ""))
+        self.assertEqual(self.workspace_arg(), WS_EPIC)
+        self.assertEqual(self.creates(), [])
+        self.assertEqual(self.gh_calls(), [])
+        self.assertEqual(self.calls("workspace"), [["workspace", "ls", "--json"]])
+
+    def test_c2_two_candidates_follow_the_agent_list_order_only(self):
+        workspaces = [workspace(WS_MAIN, "main"), workspace(WS_EPIC2, "nohdol-harness #48 a"),
+                      workspace(WS_EPIC, "nohdol-harness #48 b")]
+        a = agent("a", WS_EPIC, "84 days ago", **{"relay-epic": E_HEX})
+        b = agent("b", WS_EPIC2, "20 minutes ago", **{"relay-epic": E_HEX})
+        for order, expected in (([a, b], WS_EPIC), ([b, a], WS_EPIC2)):
+            with self.subTest(first=order[0]["id"]):
+                self.reset()
+                self.arrange(workspaces, [agent(ME, WS_MAIN, "1 minute ago"), *order])
+                r = self.spawn("--epic", E)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(self.workspace_arg(), expected)
+
+    def test_c2_decoys_alone_are_never_picked(self):
+        decoys = {"lane-only": ("nohdol-harness #48 T3 레인", "/work", {"relay-epic": E_HEX, "relay-task": "T3"}),
+                  "other-cwd": ("nohdol-harness #48 x", "/other", {"relay-epic": E_HEX}),
+                  "other-repo": ("nohdol-harness #48 x", "/work", {"relay-epic": PKI_HEX}),
+                  "number-prefix": ("nohdol-harness #480 x", "/work", {"relay-epic": E_HEX}),
+                  "no-space-before-number": ("nohdol-harness#48 x", "/work", {"relay-epic": E_HEX})}
+        for name, (title, cwd, labels) in decoys.items():
+            with self.subTest(decoy=name):
+                self.reset()
+                self.arrange([workspace(WS_MAIN, "main"), workspace(WS_CWD, title, cwd=cwd)],
+                             [agent(ME, WS_MAIN, "1 minute ago"), agent("d", WS_CWD, "3 hours ago", **labels)])
+                r = self.spawn("--epic", E)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(self.workspace_arg(), CREATED)
+                self.assertEqual(len(self.creates()), 1)
+
+    # HW-C3
+    def put_project(self, name, url=None, git_dir=True):
+        d = self.root / "project" / name
+        d.mkdir(parents=True)
+        if not git_dir:
+            (d / ".git").write_text("gitdir: /elsewhere\n")
+            return
+        (d / ".git").mkdir()
+        if url is not None:
+            (d / ".git/config").write_text(f'[core]\n\tbare = false\n[remote "origin"]\n\turl = {url}\n'
+                                           '\tfetch = +refs/heads/*:refs/remotes/origin/*\n')
+
+    def test_c3_no_candidate_creates_the_epic_workspace(self):
+        self.arrange([workspace(WS_MAIN, "main")], [agent(ME, WS_MAIN, "1 minute ago")])
+        r = self.spawn("--epic", E, FAKE_GH_TITLE="이어달리기 관제")
+        self.assertEqual((r.returncode, r.stdout.strip(), r.stderr), (0, NEW, ""))
+        self.assertEqual(self.creates(), [["workspace", "create", "--isolation", "local", "--path", "/work",
+                                           "--title", "nohdol-harness #48 이어달리기 관제", "--no-background",
+                                           "--json"]])
+        self.assertEqual(self.gh_calls(), [["issue", "view", "48", "-R", "nohdol97/nohdol-harness",
+                                            "--json", "title"]])
+        self.assertEqual(self.workspace_arg(), CREATED)
+        order = [c[:2] for c in self.calls()]
+        self.assertLess(order.index(["workspace", "create"]), order.index(["run", "--no-wait"]))
+
+    def test_c3_title_forms(self):
+        long = "가" * 100
+        cases = [
+            # (name, epic, projects, gh title, expected title)
+            ("https-origin-case", E, [(".hidden", "https://github.com/nohdol97/nohdol-harness"),
+                                      ("a-other", "https://github.com/nohdol97/else.git"),
+                                      ("b-worktree", None), ("harness", "https://github.com/Nohdol97/Nohdol-Harness.git"),
+                                      ("z-later", "https://github.com/nohdol97/nohdol-harness.git")],
+             "제목", "harness #48 제목"),
+            ("ssh-origin", E, [("hh", "git@github.com:nohdol97/nohdol-harness.git")], "제목", "hh #48 제목"),
+            ("ghe-origin", "ghe.example.com/o/r#5", [("gh-e", "git@ghe.example.com:o/r.git"),
+                                                     ("gh-com", "https://github.com/o/r.git")], "t", "gh-e #5 t"),
+            ("no-project", E, [("x", "https://gitlab.com/nohdol97/nohdol-harness.git")], "제목",
+             "nohdol-harness #48 제목"),
+            ("gh-fails", E, [], None, "nohdol-harness #48"),
+            ("gh-empty", E, [], "", "nohdol-harness #48"),
+            ("control-and-spaces", E, [], "\t이어\x07달리기  　관제\n\x1b", "nohdol-harness #48 이어 달리기 관제"),
+            ("long", E, [], long, ("nohdol-harness #48 " + long)[:79] + "…"),
+            ("exactly-80", E, [], "가" * 61, "nohdol-harness #48 " + "가" * 61),
+            ("81-points", E, [], "가" * 62, "nohdol-harness #48 " + "가" * 60 + "…"),
+        ]
+        for name, epic, projects, gh_title, expected in cases:
+            with self.subTest(case=name):
+                self.reset()
+                shutil.rmtree(self.root / "project", ignore_errors=True)
+                for project, url in projects:
+                    if project == "b-worktree":
+                        self.put_project(project, git_dir=False)
+                    else:
+                        self.put_project(project, url)
+                self.arrange([workspace(WS_MAIN, "main")], [agent(ME, WS_MAIN, "1 minute ago")])
+                r = self.spawn("--epic", epic, **({} if gh_title is None else {"FAKE_GH_TITLE": gh_title}))
+                self.assertEqual(r.returncode, 0, r.stderr)
+                create = self.creates()[0]
+                self.assertEqual(create[create.index("--title") + 1], expected)
+                self.assertLessEqual(len(expected), 80)
+                self.assertEqual(self.workspace_arg(), CREATED)
+
+    # HW-C4
+    def test_c4_workspace_failures_still_open_in_this_workspace(self):
+        cases = {"ls-fails": {"FAKE_FAIL": "workspace-ls"},
+                 "create-fails": {"FAKE_FAIL": "workspace-create"},
+                 "create-not-json": {"FAKE_CREATE": "not json"},
+                 "create-bad-id": {"FAKE_CREATE": json.dumps({"workspaceId": "wks_XYZ"})},
+                 "create-no-id": {"FAKE_CREATE": json.dumps([{"workspaceId": CREATED}])},
+                 "agent-list-fails": {"FAKE_FAIL": "ls-all"}}
+        for name, env in cases.items():
+            with self.subTest(case=name):
+                self.reset()
+                self.arrange([workspace(WS_MAIN, "main")], [agent(ME, WS_MAIN, "1 minute ago")])
+                r = self.spawn("--epic", E, **env)
+                self.assertEqual((r.returncode, r.stdout.strip()), (0, NEW), r.stderr)
+                self.assertIn("workspace", r.stderr)
+                self.assertIsNone(self.workspace_arg())
+                self.assertEqual(self.labels(), [f"handoff-from={ME}", f"relay-epic={E_HEX}"])
+
+    def test_c4_option_like_title_is_not_created(self):
+        self.arrange([workspace(WS_MAIN, "main")], [agent(ME, WS_MAIN, "1 minute ago")])
+        r = self.spawn("--epic", "o/-x#1")
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, NEW), r.stderr)
+        self.assertIn("workspace", r.stderr)
+        self.assertEqual(self.creates(), [])
+        self.assertIsNone(self.workspace_arg())
+
+    def test_c4_failed_run_after_create_names_the_workspace(self):
+        self.arrange([workspace(WS_MAIN, "main")], [agent(ME, WS_MAIN, "1 minute ago")])
+        r = self.spawn("--epic", E, FAKE_FAIL="run")
+        self.assertEqual(r.returncode, 70, r.stderr)
+        self.assertIn(CREATED, r.stderr)
+
+    labels = EpicLabel.labels
+
+    # HW-C5
+    def test_c5_no_epic_never_touches_workspaces(self):
+        self.main_with_epic_workspaces(me_labels={})
+        r = self.spawn()
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        self.assertEqual(self.calls("workspace"), [])
+        self.assertEqual(self.gh_calls(), [])
+        self.assertIsNone(self.workspace_arg())
+
+    def test_c5_inherited_label_picks_like_an_explicit_epic(self):
+        self.main_with_epic_workspaces()
+        r = self.spawn()
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        self.assertEqual(self.workspace_arg(), WS_EPIC)
+        self.assertEqual(self.labels(), [f"handoff-from={ME}", f"relay-epic={E_HEX}"])
+
+    def test_c5_label_that_is_not_an_epic_skips_the_workspace_step(self):
+        for value in ("zz".encode().hex(), "ff", "abc"):  # not EPIC, not UTF-8, odd length
+            with self.subTest(label=value):
+                self.reset()
+                self.main_with_epic_workspaces(me_labels={"relay-epic": value})
+                r = self.spawn()
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(self.labels(), [f"handoff-from={ME}", f"relay-epic={value}"])
+                self.assertEqual(self.calls("workspace"), [])
+                self.assertEqual(self.gh_calls(), [])
+
+    # HW-C6
+    def test_c6_refused_or_failed_calls_create_no_workspace(self):
+        def paused():
+            (self.root / "_workspace/relay/pause").mkdir(parents=True)
+            (self.root / f"_workspace/relay/pause/{ME}.json").write_text(json.dumps(marker("stop")))
+
+        def has_successor():
+            (Path(self.dir) / "successors.json").write_text(json.dumps([{"id": OLD}]))
+        cases = [("64", 64, lambda: Path(self.prompt).write_text("  \n"), {}),
+                 ("69", 69, lambda: None, {"PASEO_AGENT_ID": None}),
+                 ("77", 77, paused, {}),
+                 ("73", 73, has_successor, {}),
+                 ("71-ls", 71, lambda: None, {"FAKE_FAIL": "ls"}),
+                 ("71-inspect", 71, lambda: None, {"FAKE_FAIL": "inspect"}),
+                 ("71-provider", 71, lambda: None, {"FAKE_FAIL": "provider"})]
+        for name, code, arrange, env in cases:
+            with self.subTest(case=name):
+                self.reset()
+                shutil.rmtree(self.root / "_workspace", ignore_errors=True)
+                (Path(self.dir) / "successors.json").unlink(missing_ok=True)
+                Path(self.prompt).write_text("이어서 진행해\n", encoding="utf-8")
+                self.arrange([workspace(WS_MAIN, "main")], [agent(ME, WS_MAIN, "1 minute ago")])
+                arrange()
+                self.assertEqual(self.spawn("--epic", E, **env).returncode, code)
+                self.assertEqual(self.calls("workspace"), [])
+                self.assertEqual(self.gh_calls(), [])
+
+    def test_c6_windows_handoff_failure_names_the_created_workspace(self):  # HW-R7
+        self.arrange([workspace(WS_MAIN, "main")], [agent(ME, WS_MAIN, "1 minute ago")])
+        (self.root / "_workspace/relay").mkdir(parents=True)
+        (self.root / "_workspace/relay/handoff").write_text("not a directory")
+        code, err = self.spawn_in_process(self.load_handoff(True), "x" * 6100, "--epic", E)
+        self.assertEqual(code, 71, err)
+        self.assertIn("no successor opened", err)
+        self.assertIn(CREATED, err)
+        self.assertEqual(len(self.creates()), 1)
+        self.assertEqual(self.calls("run"), [])
+
+    def test_windows_length_check_counts_the_workspace_argument(self):  # HW-R7
+        self.main_with_epic_workspaces(me_labels={})
+        code, err = self.spawn_in_process(self.load_handoff(False), "x", "--epic", E)
+        self.assertEqual(code, 0, err)
+        run = self.calls("run")[-1]
+        self.assertEqual(run[run.index("--workspace") + 1], WS_EPIC)
+        base = len(subprocess.list2cmdline([self.cli, *run[:-1]]))
+        prompt = "x" * (6000 - base)  # 6,001 characters with --workspace, under 6,000 without it
+        code, err = self.spawn_in_process(self.load_handoff(True), prompt, "--epic", E)
+        self.assertEqual(code, 0, err)
+        self.assertEqual((self.root / f"_workspace/relay/handoff/{ME}.md").read_text(encoding="utf-8"), prompt)
 
 
 SKILL = ROOT / ".agents/skills/orchestrate/SKILL.md"
