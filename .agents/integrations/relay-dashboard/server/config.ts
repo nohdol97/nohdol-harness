@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { join } from "node:path";
 import { canonicalRepo, GITHUB, REPO } from "../shared/patterns";
-import { validPaseoCli } from "./executor";
+import { osPath, validPaseoCli } from "./executor";
 
 // Plugin settings (spec R3, R77) and the repository list (R59, R74–R76). Each key is checked on its own so one bad key
 // only blanks its area (C17).
@@ -42,7 +42,7 @@ const isFile = (path: string) => {
 };
 
 const isHarnessRoot = (path: string) =>
-  isAbsolute(path) && isFile(join(path, "AGENTS.md")) && isFile(join(path, ".agents/hooks/session-handoff.py"));
+  osPath().isAbsolute(path) && isFile(join(path, "AGENTS.md")) && isFile(join(path, ".agents/hooks/session-handoff.py"));
 
 const isDirectory = (path: string) => {
   try {
@@ -210,7 +210,7 @@ export function validateConfig(raw: unknown): Config {
   const cli = settings.paseoCli === undefined || settings.paseoCli === "" ? "paseo" : settings.paseoCli;
   const paseoCli: Check<string> = typeof cli === "string" && validPaseoCli(cli)
     ? { ok: true, value: cli }
-    : { ok: false, detail: "paseoCli는 paseo 또는 이름이 paseo인 절대 경로" };
+    : { ok: false, detail: process.platform === "win32" ? "paseoCli는 paseo 또는 이름이 paseo·paseo.cmd·paseo.exe인 절대 경로" : "paseoCli는 paseo 또는 이름이 paseo인 절대 경로" };
 
   // R74·R77: the list and the logins come from REGISTRY.md only; settings' leftover repositories/trustedLogins are not read.
   const rows: Check<RegistryRow[]> = harnessRoot.ok

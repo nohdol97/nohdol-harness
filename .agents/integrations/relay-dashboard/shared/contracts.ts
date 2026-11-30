@@ -11,7 +11,7 @@ const issueNumber = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const time = z.string().max(40);
 const text = z.string().max(65_536);
 
-export const unknownReasons = ["설정 필요", "확인 안 됨", "미지원 OS", "신뢰 안 됨"] as const;
+export const unknownReasons = ["설정 필요", "확인 안 됨", "신뢰 안 됨"] as const;
 export const sources = ["github", "paseo", "harness", "context"] as const;
 export const chainStates = [
   "완료", "세션 없음", "응답 대기", "종료 · 사용자 중지", "종료 · 현재 태스크 뒤 멈춤", "멈춤 예약됨", "종료 · 원인 확인 안 됨", "진행 중",

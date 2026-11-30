@@ -42,7 +42,7 @@ export const resumePreviewOutput = z.strictObject({
 });
 
 export const rejectReasons = [
-  "invalid-input", "settings", "unsupported-os", "busy", "already-sent", "record-missing", "fingerprint-changed",
+  "invalid-input", "settings", "busy", "already-sent", "record-missing", "fingerprint-changed",
   "confirm-word", "impact-expired", "owner-ended", "owner-alive", "owner-unknown", "not-ended", "before-log",
   "has-successor", "next-changed", "provider-invalid", "marker-exists", "not-cancellable",
   "not-candidate", "task-changed", "lane-busy",

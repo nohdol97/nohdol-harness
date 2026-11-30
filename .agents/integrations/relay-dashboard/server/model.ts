@@ -5,7 +5,7 @@ export const RECENT_CLOSED_MS = 7 * 24 * 60 * 60_000;
 export const TRUSTED_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 
 export type Source = "github" | "paseo" | "harness" | "context";
-export type UnknownReason = "설정 필요" | "확인 안 됨" | "미지원 OS" | "신뢰 안 됨";
+export type UnknownReason = "설정 필요" | "확인 안 됨" | "신뢰 안 됨";
 /** One read of one source. A failure carries no value, so nothing stale can stand in for it (R4). */
 export type Read<T> =
   | { ok: true; value: T; checkedAt: number; source: Source }

@@ -1,6 +1,6 @@
 import { constants } from "node:fs";
 import { mkdir, open, unlink } from "node:fs/promises";
-import { join } from "node:path";
+import { join, win32 } from "node:path";
 import { z } from "zod";
 import {
   answerRpc, approveRpc, cancelPauseRpc, closeRecordRpc, messageRpc, parallelPreviewRpc, parallelRpc, pauseAfterTaskRpc,
@@ -173,7 +173,6 @@ export function createControl({ exec, readSettings, now = Date.now }: ServiceDep
     return (raw: unknown): Promise<ControlResult> => {
       const parsed = schema.safeParse(raw);
       if (!parsed.success) return Promise.resolve(rejected("invalid-input"));
-      if (process.platform === "win32") return Promise.resolve(rejected("unsupported-os"));
       const keys = [target(parsed.data)].flat();
       if (keys.some((k) => busy.has(k))) return Promise.resolve(rejected("busy"));
       for (const k of keys) busy.add(k);
@@ -311,6 +310,16 @@ export function createControl({ exec, readSettings, now = Date.now }: ServiceDep
   }
 
   /**
+   * R122: on win32 the same directory whatever the case, `/` or `\` and a trailing separator — `path.win32.resolve`
+   * turns `/` into `\` and drops the trailing separator (not a drive root's, which both sides keep); else as is.
+   */
+  const sameDir = (a: string, b: string) => {
+    if (process.platform !== "win32") return a === b;
+    const norm = (p: string) => win32.resolve(p).toLowerCase();
+    return norm(a) === norm(b);
+  };
+
+  /**
    * R96: rename the workspace `run` created — the one id in the list after that was not in the list before, with the
    * run's cwd. None new (Paseo reused one) changes nothing; anything unclear warns and renames nothing.
    */
@@ -320,7 +329,7 @@ export function createControl({ exec, readSettings, now = Date.now }: ServiceDep
     const known = new Set(before.value.map((w) => w.workspaceId));
     const fresh = after.value.filter((w) => !known.has(w.workspaceId));
     if (fresh.length === 0) return { steps: [], warnings: [] };
-    if (fresh.length > 1 || fresh[0].cwd !== tools.harnessRoot) return { steps: [], warnings: [WORKSPACE_WARNING] };
+    if (fresh.length > 1 || !sameDir(fresh[0].cwd, tools.harnessRoot)) return { steps: [], warnings: [WORKSPACE_WARNING] };
     const renamed = await exec({ kind: "paseo-workspace-rename", workspaceId: fresh[0].workspaceId, title }, tools);
     return { steps: [{ step: "workspace" as const, ok: renamed.ok }], warnings: renamed.ok ? [] : [WORKSPACE_WARNING] };
   }

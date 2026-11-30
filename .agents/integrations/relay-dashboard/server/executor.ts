@@ -1,8 +1,13 @@
+import { findWindowsCommand, isWindowsCommandScript, windowsCommandLine, windowsCommandShell } from "@getpaseo/plugin/internal/windows-command";
 import { execCommand, spawnProcess, terminateProcess } from "@getpaseo/plugin/server";
 import type { ChildProcess, ChildProcessWithoutNullStreams } from "node:child_process";
-import { basename, isAbsolute, join } from "node:path";
-import { NotImplementedError } from "../shared/not-implemented";
+import { randomBytes } from "node:crypto";
+import { statSync } from "node:fs";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, posix, win32 } from "node:path";
 import { AGENT_ID, REPO } from "../shared/patterns";
+import { writeAtomic } from "./atomic";
 import { epicLabel } from "./epic-label";
 
 /** The process runner (spec R20): `execCommand` in the plugin, a fake in tests. */
@@ -21,6 +26,11 @@ export interface WindowsProcess {
 export const TIMEOUT_MS = 15_000;
 /** `paseo run` only (spec R20). */
 export const RUN_TIMEOUT_MS = 30_000;
+/** The win32 limits (R116, provisional until measured on the corporate site — U50). */
+export const WIN_TIMEOUT_MS = 30_000;
+export const WIN_RUN_TIMEOUT_MS = 60_000;
+/** The longest cmd.exe line a command script is started with (R114): measured ~7,974 passed and 8,407 failed. */
+export const WIN_COMMAND_LINE_MAX = 6_000;
 /** The one label the dashboard adds and creates (R56, R63) and the list read filters on. */
 export const EPIC_LABEL = "epic";
 export const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
@@ -63,7 +73,7 @@ export interface Tools {
   harnessRoot: string;
 }
 
-export type ExecError = "unsupported-os" | "rejected" | "failed" | "timeout" | "too-large" | "not-found";
+export type ExecError = "rejected" | "failed" | "timeout" | "too-large" | "not-found";
 export type ExecOutcome =
   | { ok: true; stdout: string }
   | { ok: false; error: ExecError; exitCode: number | null; stdout: string; stderr?: string };
@@ -110,8 +120,10 @@ const laneTask = (value: string) => {
   if (!/^T\d+[a-z]?$/.test(value)) throw new Refused("task");
   return value;
 };
+/** The path rules of the platform the server runs on, read per call (R110, D153). */
+export const osPath = () => (process.platform === "win32" ? win32 : posix);
 const absolute = (value: string) => {
-  if (!isAbsolute(value)) throw new Refused("cwd");
+  if (!osPath().isAbsolute(value)) throw new Refused("cwd");
   return value;
 };
 const epic = (value: string) => {
@@ -126,13 +138,21 @@ const text = (value: string) => {
   return value;
 };
 
+/** Bare `paseo`, or an absolute path named `paseo` — on win32 also `paseo.cmd`·`paseo.exe`, any case (R3, R111). */
 export function validPaseoCli(value: string): boolean {
-  return value === "paseo" || (isAbsolute(value) && basename(value) === "paseo");
+  if (value === "paseo") return true;
+  if (process.platform === "win32") return win32.isAbsolute(value) && /^paseo(\.cmd|\.exe)?$/i.test(win32.basename(value));
+  return posix.isAbsolute(value) && posix.basename(value) === "paseo";
 }
 
 /** R111: the full path of a bare name on the child's PATH, or an existing win32 absolute path; null otherwise. */
 export function resolveCommand(command: string, env: NodeJS.ProcessEnv): string | null {
-  throw new NotImplementedError("C201");
+  try {
+    if (!/[\\/]/.test(command)) return findWindowsCommand(command, env) ?? null;
+    return win32.isAbsolute(command) && statSync(command, { throwIfNoEntry: false })?.isFile() ? command : null;
+  } catch {
+    return null; // a stat that throws — an unreadable directory (EACCES), an over-long name — is not found
+  }
 }
 
 const paseoArgv = (tools: Tools, args: string[]) => {
@@ -166,7 +186,7 @@ export function readArgv(cmd: ReadCommand, tools: Tools): { command: string; arg
     case "paseo-workspace-ls":
       return paseoArgv(tools, ["workspace", "ls", "--json"]);
     case "context":
-      if (!isAbsolute(tools.harnessRoot)) throw new Refused("harnessRoot");
+      if (!osPath().isAbsolute(tools.harnessRoot)) throw new Refused("harnessRoot");
       return {
         command: "python3",
         args: [join(tools.harnessRoot, ".agents/hooks/session-handoff.py"), "context", "--agent", agent(cmd.agentId), "--json"],
@@ -214,13 +234,117 @@ function failure(error: ExecError, exitCode: number | null = null, stdout = "", 
   return stderr ? { ok: false, error, exitCode, stdout, stderr: Buffer.from(stderr).subarray(0, STDERR_BYTES).toString() } : { ok: false, error, exitCode, stdout };
 }
 
+/** Removes `name` from a child environment; win32 environment names ignore case (R118). */
+function dropKey(env: NodeJS.ProcessEnv, name: string) {
+  for (const key of Object.keys(env)) if (key === name || (process.platform === "win32" && key.toUpperCase() === name)) delete env[key];
+}
+
+const LINE_BREAK = /[\r\n]/;
+/** The exact line SDK `spawnProcess` hands cmd.exe for a command script (R114, D152); call only without line breaks. */
+const commandLineLength = (target: string, args: string[], env: NodeJS.ProcessEnv) =>
+  `${windowsCommandShell(env)} /d /s /c ${windowsCommandLine(target, args, { commandScript: true })}`.length;
+const overLine = (target: string, args: string[], env: NodeJS.ProcessEnv) =>
+  args.some((a) => LINE_BREAK.test(a)) || commandLineLength(target, args, env) > WIN_COMMAND_LINE_MAX;
+
+const handoffGuide = (path: string) =>
+  `Your task prompt is in the UTF-8 file ${path}. It was handed over by file because a Windows command line cannot carry it. Read the whole file before doing anything else and follow it as this message.`;
+
+/** R113: the prompt into `<harnessRoot>/_workspace/relay/handoff/relay-<12 hex>.md` (kept — D144); the guide line, or null when not written. */
+async function handOff(harnessRoot: string, prompt: string): Promise<string | null> {
+  const dir = join(harnessRoot, "_workspace", "relay", "handoff");
+  const name = `relay-${randomBytes(6).toString("hex")}.md`;
+  return (await writeAtomic(dir, name, prompt)) ? handoffGuide(join(dir, name)) : null;
+}
+
+const launchError = (e: unknown) => failure((e as { code?: unknown }).code === "ENOENT" ? "not-found" : "failed");
+
+/**
+ * R115: one win32 launch through `spawnProcess` with its own timer. A timeout or more than 2 MiB on either stream
+ * tree-kills the child and settles at once — a grandchild may hold the pipes, so `close` is not awaited.
+ */
+function runWindows(windows: WindowsProcess, command: string, args: string[], env: NodeJS.ProcessEnv, timeout: number): Promise<ExecOutcome> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const settle = (outcome: ExecOutcome) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(outcome);
+    };
+    let child: ChildProcessWithoutNullStreams;
+    try {
+      child = windows.spawn(command, args, { shell: false, env, stdio: "pipe" });
+    } catch (e) {
+      resolve(launchError(e));
+      return;
+    }
+    const end = (error: "timeout" | "too-large") => {
+      if (settled) return;
+      settle(failure(error));
+      try {
+        windows.terminate(child).catch(() => {});
+      } catch {
+        // a tree kill that fails leaves the outcome as it is (R115)
+      }
+    };
+    const timer = setTimeout(() => end("timeout"), timeout);
+    const collect = (stream: NodeJS.ReadableStream) => {
+      const chunks: Buffer[] = [];
+      let bytes = 0;
+      stream.on("data", (chunk: Buffer) => {
+        bytes += chunk.length;
+        if (bytes > MAX_OUTPUT_BYTES) end("too-large");
+        else chunks.push(chunk);
+      });
+      return () => Buffer.concat(chunks).toString("utf8");
+    };
+    const stdout = collect(child.stdout);
+    const stderr = collect(child.stderr);
+    child.on("error", (e) => settle(launchError(e)));
+    child.on("close", (code: number | null) => settle(code === 0 ? { ok: true, stdout: stdout() } : failure("failed", code, stdout(), stderr())));
+  });
+}
+
+/** The POSIX launch through `execCommand` (R20). */
+async function runPosix(run: Runner, command: string, args: string[], env: NodeJS.ProcessEnv, timeout: number): Promise<ExecOutcome> {
+  try {
+    const { stdout } = await run(command, args, { shell: false, env, timeout, maxBuffer: MAX_OUTPUT_BYTES, encoding: "utf8" });
+    return Buffer.byteLength(stdout) > MAX_OUTPUT_BYTES ? failure("too-large") : { ok: true, stdout };
+  } catch (e) {
+    const err = e as { code?: unknown; killed?: boolean; signal?: unknown; stdout?: unknown; stderr?: unknown };
+    if (err.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return failure("too-large");
+    if (err.code === "ENOENT") return failure("not-found");
+    const stderr = typeof err.stderr === "string" ? err.stderr : "";
+    if (err.killed || err.signal) return failure("timeout", null, "", stderr);
+    const stdout = typeof err.stdout === "string" ? err.stdout : "";
+    return failure("failed", typeof err.code === "number" ? err.code : null, stdout, stderr);
+  }
+}
+
+/** The `context` interpreter on win32: the first of these on PATH (R117). */
+const WIN_PYTHONS = ["py", "python3", "python"];
+
+/** On win32 the launch after the argv: the full path (R111, R117), the `run` hand-off (R113) and the command-line gate (R114). */
+async function launchWindows(windows: WindowsProcess, cmd: Command, tools: Tools, argv: { command: string; args: string[] }, env: NodeJS.ProcessEnv): Promise<ExecOutcome> {
+  const names = cmd.kind === "context" ? WIN_PYTHONS : [argv.command];
+  const target = names.map((n) => resolveCommand(n, env)).find((p) => p !== null);
+  if (target === undefined) return failure("not-found");
+  let args = argv.args;
+  const script = isWindowsCommandScript(target);
+  if (cmd.kind === "paseo-run" && script && overLine(target, args, env)) {
+    const guide = await handOff(tools.harnessRoot, cmd.prompt);
+    if (guide === null) return failure("failed");
+    args = [...args.slice(0, -1), guide];
+  }
+  if (script && overLine(target, args, env)) return failure("rejected");
+  return runWindows(windows, target, args, env, cmd.kind === "paseo-run" ? WIN_RUN_TIMEOUT_MS : WIN_TIMEOUT_MS);
+}
+
 export function createExecutor(
   run: Runner = execCommand as Runner,
   windows: WindowsProcess = { spawn: spawnProcess, terminate: terminateProcess },
 ): Executor {
   return async (cmd, tools) => {
-    // D18: on Windows execCommand may route through cmd.exe, so nothing runs there.
-    if (process.platform === "win32") return failure("unsupported-os");
     let argv;
     try {
       argv = isControl(cmd) ? controlArgv(cmd, tools) : readArgv(cmd, tools);
@@ -229,26 +353,29 @@ export function createExecutor(
       throw e;
     }
     const env = { ...process.env };
-    delete env.PASEO_AGENT_ID; // the child speaks as a person, not as this agent (R20)
+    dropKey(env, "PASEO_AGENT_ID"); // the child speaks as a person, not as this agent (R20)
     // R75: `owner/name` is github.com and `host/owner/name` names its host, so an inherited GH_HOST must not redirect gh.
-    if (argv.command === "gh") delete env.GH_HOST;
+    if (argv.command === "gh") dropKey(env, "GH_HOST");
+    // R112: the message goes by file on every platform — out of the positional argument, `--prompt-file` before the id.
+    let dir: string | null = null;
+    if (cmd.kind === "paseo-send") {
+      try {
+        dir = await mkdtemp(join(tmpdir(), "relay-send-"));
+        const file = join(dir, "message.txt");
+        await writeFile(file, cmd.message, { mode: 0o600, flag: "wx" });
+        const [id] = argv.args.slice(-2);
+        argv = { command: argv.command, args: [...argv.args.slice(0, -2), "--prompt-file", file, id] };
+      } catch {
+        if (dir !== null) await rm(dir, { recursive: true, force: true }).catch(() => {});
+        return failure("failed");
+      }
+    }
     try {
-      const { stdout } = await run(argv.command, argv.args, {
-        shell: false,
-        env,
-        timeout: cmd.kind === "paseo-run" ? RUN_TIMEOUT_MS : TIMEOUT_MS,
-        maxBuffer: MAX_OUTPUT_BYTES,
-        encoding: "utf8",
-      });
-      return Buffer.byteLength(stdout) > MAX_OUTPUT_BYTES ? failure("too-large") : { ok: true, stdout };
-    } catch (e) {
-      const err = e as { code?: unknown; killed?: boolean; signal?: unknown; stdout?: unknown; stderr?: unknown };
-      if (err.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return failure("too-large");
-      if (err.code === "ENOENT") return failure("not-found");
-      const stderr = typeof err.stderr === "string" ? err.stderr : "";
-      if (err.killed || err.signal) return failure("timeout", null, "", stderr);
-      const stdout = typeof err.stdout === "string" ? err.stdout : "";
-      return failure("failed", typeof err.code === "number" ? err.code : null, stdout, stderr);
+      if (process.platform === "win32") return await launchWindows(windows, cmd, tools, argv, env);
+      return await runPosix(run, argv.command, argv.args, env, cmd.kind === "paseo-run" ? RUN_TIMEOUT_MS : TIMEOUT_MS);
+    } finally {
+      // Best effort: on Windows a surviving child may hold the file (EBUSY); the outcome stays (R112).
+      if (dir !== null) await rm(dir, { recursive: true, force: true }).catch(() => {});
     }
   };
 }

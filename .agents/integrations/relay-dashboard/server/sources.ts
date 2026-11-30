@@ -65,11 +65,11 @@ export const contextOutput = z.object({
   reason: contextReasons.nullable(),
 });
 
-/** An executor outcome as a read: a failed or malformed answer is 확인 안 됨 (미지원 OS on Windows), never a value. */
+/** An executor outcome as a read: a failed or malformed answer is 확인 안 됨, never a value. */
 export function fromOutcome<T>(outcome: ExecOutcome, source: Source, checkedAt: number, schema: z.ZodType<T>, tool: string): Read<T> {
   if (!outcome.ok) {
     const code = outcome.exitCode === null ? "" : ` ${outcome.exitCode}`;
-    return { ok: false, source, checkedAt, reason: outcome.error === "unsupported-os" ? "미지원 OS" : "확인 안 됨", detail: `${tool}: ${outcome.error}${code}` };
+    return { ok: false, source, checkedAt, reason: "확인 안 됨", detail: `${tool}: ${outcome.error}${code}` };
   }
   return parseJson(outcome.stdout, source, checkedAt, schema, tool);
 }

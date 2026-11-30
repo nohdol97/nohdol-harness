@@ -174,7 +174,6 @@ export type ControlAction =
 const REJECTED: Record<RejectReason, string> = {
   "invalid-input": "입력이 형식에 맞지 않음",
   settings: "설정 필요",
-  "unsupported-os": "미지원 OS",
   busy: "같은 대상에 진행 중인 변경이 있음 — 끝난 뒤 다시 시도",
   "already-sent": "이 기록에는 이미 보냈음",
   "record-missing": "기록이 없음 — 다시 읽기",

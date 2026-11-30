@@ -1758,20 +1758,20 @@ T0(#48)은 아래 이름만 부른다. 접점이 없는 동안은 같은 서명�
 
 **Windows 지원 개정 (2026-11-30)**
 
-- [ ] C200 (R110): `withPlatform`으로 `process.platform`을 `win32`로 둔 실행기가 읽기 명령을 러너에 넘기고(「미지원 OS」를 돌려주지 않는다), 같은 조건의 제어 `change`가 `unsupported-os`로 거절하지 않고 본문을 실행한다. 코드·공유 계약·화면 문구·README에 `unsupported-os`·「미지원 OS」가 남지 않는다.
-- [ ] C201 (R111): 임시 디렉터리에 `paseo.cmd`·`gh.exe`를 두고 `;`로 나눈 `PATH`·`PATHEXT`를 준 win32 찾기가 전체 경로를 돌려주고, 현재 디렉터리의 같은 이름은 찾지 않으며, 없는 이름·없는 절대 경로는 러너를 부르지 않고 `not-found`다. 환경 키가 `Path`·`PathExt`여도 찾는다. win32 `validPaseoCli`(와 설정 검사)가 `C:\Users\u\.local\bin\paseo.cmd`·`PASEO.CMD`·맨 `paseo`를 받고 `C:\x\evil.cmd`·상대 경로를 거절하며, macOS 검사는 `paseo.cmd`를 계속 거절한다.
-- [ ] C202 (R112): 두 플랫폼 모두 `send` argv가 `--prompt-file <파일>`을 id 앞에 갖고 메시지 위치 인자가 없으며, 러너가 불릴 때 그 파일 내용이 메시지 바이트와 같고(줄바꿈·한국어 포함), 러너가 성공·실패·시간 초과로 끝난 뒤 파일과 디렉터리가 없다. 파일 모드는 0600(POSIX에서만 확인). 임시 디렉터리를 만들 수 없으면(`TMPDIR`을 일반 파일로) 러너를 부르지 않고 `failed`다. `controlArgv` 결과는 C23 표 그대로다.
-- [ ] C203 (R113): win32에서 줄바꿈 프롬프트의 `run`은 `<harnessRoot>/_workspace/relay/handoff/relay-<12자 16진>.md`에 프롬프트 그대로를 남기고 마지막 인자가 그 절대 경로를 담은 한 줄 안내다. 줄바꿈은 없지만 정확한 명령줄이 6,000자를 넘는 프롬프트(따옴표가 촘촘한 한 줄)도 넘긴다. 줄바꿈 없고 짧은 프롬프트는 그대로다. macOS에서는 줄바꿈 프롬프트도 그대로 위치 인자다. 파일을 못 쓰면(디렉터리 자리에 일반 파일) 러너를 부르지 않고 `failed`다.
-- [ ] C204 (R114): win32 `.cmd` 대상에서 CR 또는 LF가 든 인자(예: 워크스페이스 제목), 또는 SDK 함수로 잰 줄이 6,000자를 넘는 argv — 따옴표가 촘촘해 `2×글자 수` 추정으로는 6,000 아래인 경우 포함 — 는 러너를 부르지 않고 `rejected`이고, 6,000자 바로 아래는 통과한다. 같은 argv라도 직접 실행 대상(`.exe`)이면 이 관문이 없다. macOS에도 없다.
-- [ ] C205 (R115): win32 러너에 가짜 `spawnProcess`·`terminateProcess`를 주입해 — 시간 초과 때 `terminateProcess`가 그 자식으로 불리고, 가짜 자식이 그 뒤로 `close`를 영영 내지 않아도 결과가 `timeout`으로 끝나며, 트리 종료가 던져도 `timeout`; 표준 출력 또는 표준 오류 2 MiB 초과 때 끝내고 `too-large`; 0이 아닌 종료는 `failed`(코드·표준 오류 4 KiB); `ENOENT`는 `not-found`; 한국어가 조각 경계에서 나뉘어 와도 그대로 읽는다. 제어 하나가 시간 초과로 끝난 뒤 같은 대상의 다음 제어가 `busy`로 거절되지 않는다.
-- [ ] C206 (R116): win32 실행기가 러너에 넘기는 시간 한도가 읽기 30초·`run` 60초이고, macOS는 15초·30초다.
-- [ ] C207 (R117): win32 `context`가 `PATH`에 `py`가 있으면 `py`, 없고 `python3`이 있으면 그것, 둘 다 없고 `python`만 있으면 그것의 전체 경로로 같은 인자를 넘기고, 셋 다 없으면 `not-found`다.
-- [ ] C208 (R118): win32에서 환경 키가 `Paseo_Agent_Id`·`gh_host`여도 자식 환경에 남지 않는다.
+- [x] C200 (R110): `withPlatform`으로 `process.platform`을 `win32`로 둔 실행기가 읽기 명령을 러너에 넘기고(「미지원 OS」를 돌려주지 않는다), 같은 조건의 제어 `change`가 `unsupported-os`로 거절하지 않고 본문을 실행한다. 코드·공유 계약·화면 문구·README에 `unsupported-os`·「미지원 OS」가 남지 않는다.
+- [x] C201 (R111): 임시 디렉터리에 `paseo.cmd`·`gh.exe`를 두고 `;`로 나눈 `PATH`·`PATHEXT`를 준 win32 찾기가 전체 경로를 돌려주고, 현재 디렉터리의 같은 이름은 찾지 않으며, 없는 이름·없는 절대 경로는 러너를 부르지 않고 `not-found`다. 환경 키가 `Path`·`PathExt`여도 찾는다. win32 `validPaseoCli`(와 설정 검사)가 `C:\Users\u\.local\bin\paseo.cmd`·`PASEO.CMD`·맨 `paseo`를 받고 `C:\x\evil.cmd`·상대 경로를 거절하며, macOS 검사는 `paseo.cmd`를 계속 거절한다.
+- [x] C202 (R112): 두 플랫폼 모두 `send` argv가 `--prompt-file <파일>`을 id 앞에 갖고 메시지 위치 인자가 없으며, 러너가 불릴 때 그 파일 내용이 메시지 바이트와 같고(줄바꿈·한국어 포함), 러너가 성공·실패·시간 초과로 끝난 뒤 파일과 디렉터리가 없다. 파일 모드는 0600(POSIX에서만 확인). 임시 디렉터리를 만들 수 없으면(`TMPDIR`을 일반 파일로) 러너를 부르지 않고 `failed`다. `controlArgv` 결과는 C23 표 그대로다.
+- [x] C203 (R113): win32에서 줄바꿈 프롬프트의 `run`은 `<harnessRoot>/_workspace/relay/handoff/relay-<12자 16진>.md`에 프롬프트 그대로를 남기고 마지막 인자가 그 절대 경로를 담은 한 줄 안내다. 줄바꿈은 없지만 정확한 명령줄이 6,000자를 넘는 프롬프트(따옴표가 촘촘한 한 줄)도 넘긴다. 줄바꿈 없고 짧은 프롬프트는 그대로다. macOS에서는 줄바꿈 프롬프트도 그대로 위치 인자다. 파일을 못 쓰면(디렉터리 자리에 일반 파일) 러너를 부르지 않고 `failed`다.
+- [x] C204 (R114): win32 `.cmd` 대상에서 CR 또는 LF가 든 인자(예: 워크스페이스 제목), 또는 SDK 함수로 잰 줄이 6,000자를 넘는 argv — 따옴표가 촘촘해 `2×글자 수` 추정으로는 6,000 아래인 경우 포함 — 는 러너를 부르지 않고 `rejected`이고, 6,000자 바로 아래는 통과한다. 같은 argv라도 직접 실행 대상(`.exe`)이면 이 관문이 없다. macOS에도 없다.
+- [x] C205 (R115): win32 러너에 가짜 `spawnProcess`·`terminateProcess`를 주입해 — 시간 초과 때 `terminateProcess`가 그 자식으로 불리고, 가짜 자식이 그 뒤로 `close`를 영영 내지 않아도 결과가 `timeout`으로 끝나며, 트리 종료가 던져도 `timeout`; 표준 출력 또는 표준 오류 2 MiB 초과 때 끝내고 `too-large`; 0이 아닌 종료는 `failed`(코드·표준 오류 4 KiB); `ENOENT`는 `not-found`; 한국어가 조각 경계에서 나뉘어 와도 그대로 읽는다. 제어 하나가 시간 초과로 끝난 뒤 같은 대상의 다음 제어가 `busy`로 거절되지 않는다.
+- [x] C206 (R116): win32 실행기가 러너에 넘기는 시간 한도가 읽기 30초·`run` 60초이고, macOS는 15초·30초다.
+- [x] C207 (R117): win32 `context`가 `PATH`에 `py`가 있으면 `py`, 없고 `python3`이 있으면 그것, 둘 다 없고 `python`만 있으면 그것의 전체 경로로 같은 인자를 넘기고, 셋 다 없으면 `not-found`다.
+- [x] C208 (R118): win32에서 환경 키가 `Paseo_Agent_Id`·`gh_host`여도 자식 환경에 남지 않는다.
 - [ ] C209 (R119): win32에서 열기 플래그에 `O_NOFOLLOW`가 없는 조건(플래그 주입)으로 심볼릭 링크인 대기 기록·보관 목록·멈춤 표지를 읽거나 쓰지 않고 지금과 같은 사유로 거절한다. `rename`이 `EPERM`을 두 번 내고 세 번째에 성공하면 쓰기가 성공하고, 네 번 모두 실패하면 지금과 같은 실패 결과다. 대기 기록·멈춤 표지 지우기의 `unlink`도 같은 재시도를 한다. macOS에서는 재시도하지 않는다.
 - [x] C210 (R120): `platform="win32"`로 둔 `setup.py`가 실행을 막지 않는다. 맨 `paseo`를 `shutil.which`가 찾은 전체 경로로 실행하고 출력하는 `paseoCli`가 그 경로다. Windows 주입 환경에서 Paseo 설정 경로가 `HOME`이 있어도 `USERPROFILE` 아래이고, macOS 주입 환경에서는 `HOME` 아래이며, 정한 값이 없으면 설정 파일을 건드리지 않고 「미확인 — 홈 디렉터리 없음」으로 3이다. 가짜 CLI가 한국어 UTF-8을 출력해도 정상 판정한다. 설치 출처 비교가 대소문자·구분자만 다른 경로를 같다고 본다(Windows 경로 규칙 주입). `&`가 든 플러그인 경로는 `.cmd` 대상 실행 없이 실패로 보고된다.
 - [x] C211 (R120): Windows 분기에서 시간 초과가 나면 주입한 트리 종료 함수가 `taskkill /T /F /PID <자식 pid>` 인자로 불리고 그 단계가 실패로 보고된다(`run`에 프로세스 생성·트리 종료 함수 주입).
 - [ ] C212 (R121): `harness-install` 이어달리기 단계와 README에 Windows 명령(`py`·`paseo.cmd` 경로·`npm ci`)이 있다(문서 시험).
-- [ ] C216 (R122): win32에서 워크스페이스 `cwd`가 `harnessRoot`와 드라이브 글자 대소문자·`/`와 `\`·끝 `\`만 다르면 경고 없이 이름을 바꾸고, 다른 디렉터리면 지금처럼 경고한다. macOS 비교는 그대로다.
+- [x] C216 (R122): win32에서 워크스페이스 `cwd`가 `harnessRoot`와 드라이브 글자 대소문자·`/`와 `\`·끝 `\`만 다르면 경고 없이 이름을 바꾸고, 다른 디렉터리면 지금처럼 경고한다. macOS 비교는 그대로다.
 - [ ] C213 (수동): 독립 리뷰 PASS, `integrity-check` fail 0.
 - [ ] C214 (수동 — 이 기기): macOS 실제 앱 회귀 — `paseo plugin reload nohdol-relay-dashboard` 뒤 시험 에픽에 줄바꿈 든 메시지 `send`가 도착하고(R112가 macOS 경로도 바꿨다), 「시작/재개」 `run`이 지금처럼 위치 인자 프롬프트로 열린다.
 - [ ] C215 (수동 — 사내 설치처): ① `git pull` ② harness-install 이어달리기 단계 재실행(`py …\setup.py --paseo <paseo.cmd 전체 경로>`)이 0으로 끝나고 `paseo plugin ls --json`에 `nohdol-relay-dashboard`가 켜져 실행 중·적재 오류 없음 ③ 플러그인 설정에 `harnessRoot`·`paseoCli`(출력된 `paseo.cmd` 경로) 입력 ④ 전체 현황·에픽 상세가 「미지원 OS」 없이 읽힘 ⑤ 시험용 에픽에서 「시작/재개」가 열리고 새 세션이 넘김 파일을 읽어 따름 ⑥ 줄바꿈 든 메시지 `send` 도착 ⑦ 「중지」 ⑧ 컨텍스트 게이지가 숫자 또는 「확인 안 됨」. 걸린 시간을 적어 U50을 닫는다.

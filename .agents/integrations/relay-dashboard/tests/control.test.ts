@@ -16,7 +16,7 @@ import {
   markerPath, setupControl, writeMarker, writeRecord,
 } from "./control-world";
 import { mock, test } from "node:test";
-import { MIN, ago, expectedFailure, fakeRunner, fakeWindows, harnessRoot, onWindows, until, viaRegistry, withPlatform } from "./helpers";
+import { MIN, ago, fakeRunner, fakeWindows, harnessRoot, onWindows, until, viaRegistry, withPlatform } from "./helpers";
 import { parallelPreviewOutput } from "../shared/control-contracts";
 
 // T7 control service (spec R14–R17, R19–R21, R20a; C24–C27, C43).
@@ -134,13 +134,14 @@ test("C24 default prompt ends with the envelope line", async () => {
 test("C25 stop writes the marker, then stop, then send interrupt", async () => {
   const world = new ControlWorld();
   let markerAtStop = false;
-  const { control, argv, root } = setupControl(world);
+  const { control, argv, sent, root } = setupControl(world);
   world.onStop = () => (markerAtStop = existsSync(markerPath(root, OWNER)));
   const out = parsed(await control.stopNow({ agentId: OWNER }));
   assert.equal(out.status, "accepted");
   assert.equal(markerAtStop, true, "marker exists when stop runs");
-  const steps = argv().filter((a) => a[0] === "stop" || a[0] === "send");
-  assert.deepEqual(steps, [["stop", OWNER], ["send", "--no-wait", "--behavior", "interrupt", OWNER, STOP_TEXT]]);
+  const steps = argv().filter((a) => a[0] === "stop" || a[0] === "send").map((a) => a[0]);
+  assert.deepEqual(steps, ["stop", "send"]);
+  assert.deepEqual(sent, [{ args: ["send", "--no-wait", "--behavior", "interrupt", "--prompt-file", "<file>", OWNER], text: STOP_TEXT }]);
   const marker = JSON.parse(readFileSync(markerPath(root, OWNER), "utf8"));
   assert.equal(marker.version, 1);
   assert.equal(marker.agentId, OWNER);
@@ -262,8 +263,8 @@ test("C26 approve sends the fixed text once with steer to the owner", async () =
   const s = setupControl();
   const input = approval(s);
   assert.equal(parsed(await s.control.approve(input)).status, "accepted");
-  assert.deepEqual(s.ran("send").map((c) => c.args), [
-    ["send", "--no-wait", "--behavior", "steer", OWNER, approveText(input.recordId, input.fingerprint, "cluster-a")],
+  assert.deepEqual(s.sent, [
+    { args: ["send", "--no-wait", "--behavior", "steer", "--prompt-file", "<file>", OWNER], text: approveText(input.recordId, input.fingerprint, "cluster-a") },
   ]);
 });
 
@@ -289,7 +290,7 @@ test("C26 reject reason 1001 chars, free answer 2001 chars, unknown option id ar
   rejected(await s.control.answer({ ...base(q), optionId: "no-such-option" }));
   assert.equal(s.ran("send").length, 0);
   assert.equal(parsed(await s.control.reject({ ...base(c), reason: "가".repeat(1000) })).status, "accepted");
-  assert.deepEqual(s.ran("send").map((x) => x.args.slice(0, 5)), [["send", "--no-wait", "--behavior", "steer", OWNER]]);
+  assert.deepEqual(s.sent.map((x) => x.args), [["send", "--no-wait", "--behavior", "steer", "--prompt-file", "<file>", OWNER]]);
 });
 
 // ---- C27 serialization, ledger, no retry ----
@@ -431,8 +432,8 @@ test("C26 reject, answer and recheck send their fixed text with steer to the own
   const q2 = writeRecord(s.root, OWNER, "question", { what: "둘째" }, "ba9876543211");
   assert.equal((await s.control.answer({ ...base(q2), freeText: "직접 쓴 답" })).status, "accepted");
   assert.equal((await s.control.recheck({ agentId: OWNER, recordId: c.rid })).status, "accepted");
-  const steer = (text: string) => ["send", "--no-wait", "--behavior", "steer", OWNER, text];
-  assert.deepEqual(s.ran("send").map((x) => x.args), [
+  const steer = (text: string) => ({ args: ["send", "--no-wait", "--behavior", "steer", "--prompt-file", "<file>", OWNER], text });
+  assert.deepEqual(s.sent, [
     steer(`[관제 대시보드] 확인 기록 ${c.rid} (지문 ${c.fingerprint}) — 거절. 사유: 없음`),
     steer(`[관제 대시보드] 질문 기록 ${q.rid} (지문 ${q.fingerprint}) — 답: 예`),
     steer(`[관제 대시보드] 질문 기록 ${q2.rid} (지문 ${q2.fingerprint}) — 답: 직접 쓴 답`),
@@ -1074,7 +1075,7 @@ function windowsSetup(world = new ControlWorld(), root = harnessRoot()) {
   return { control: createControl(deps), runner, win, launched, world, root };
 }
 
-expectedFailure("C200 (R110): on win32 a control change is not refused as unsupported-os and its body runs", () =>
+test("C200 (R110): on win32 a control change is not refused as unsupported-os and its body runs", () =>
   onWindows(async () => {
     const s = windowsSetup();
     const out = await s.control.message({ agentId: OWNER, behavior: "steer", text: "확인" });
@@ -1084,7 +1085,7 @@ expectedFailure("C200 (R110): on win32 a control change is not refused as unsupp
     assert.equal(s.runner.calls.length, 0, "win32 launches through the win32 launcher only");
   }));
 
-expectedFailure("C202 (R112): message, stop-now and approve each send through --prompt-file — the file holds the fixed or typed text at launch and no positional text remains", () =>
+test("C202 (R112): message, stop-now and approve each send through --prompt-file — the file holds the fixed or typed text at launch and no positional text remains", () =>
   withPlatform("darwin", async () => {
     const world = new ControlWorld();
     const seen: string[] = [];
@@ -1114,7 +1115,7 @@ expectedFailure("C202 (R112): message, stop-now and approve each send through --
     for (const [args, text] of sends.map((a, n) => [a, seen[n]] as const)) assert.equal(args.includes(text), false);
   }));
 
-expectedFailure("C205 (R115·R21): a win32 control that ends in timeout — even when the tree kill throws — releases its target, so the next change to it is not busy", async () => {
+test("C205 (R115·R21): a win32 control that ends in timeout — even when the tree kill throws — releases its target, so the next change to it is not busy", async () => {
   for (const terminateThrows of [false, true]) {
     await onWindows(async () => {
       mock.timers.enable({ apis: ["setTimeout"] });
@@ -1127,8 +1128,11 @@ expectedFailure("C205 (R115·R21): a win32 control that ends in timeout — even
         const first = control.message({ agentId: OWNER, behavior: "steer", text: "확인" });
         await until(() => win.calls.some((c) => c.args[0] === "send"), "the send launch");
         mock.timers.tick(30_000);
-        const out = await first;
-        assert.equal(out.status, "failed", JSON.stringify(out));
+        // Bounded: a result that waits for a close that never comes fails within 2 s instead of hanging the file.
+        let out: ControlResult | undefined;
+        void first.then((o) => (out = o));
+        await until(() => out !== undefined, "the timed-out control result");
+        assert.equal(out!.status, "failed", JSON.stringify(out));
         assert.equal(win.terminated.length, 1, `terminate throws: ${terminateThrows}`);
         world.sendReply = "";
         const next = await control.message({ agentId: OWNER, behavior: "steer", text: "다시" });
@@ -1154,7 +1158,7 @@ function windowsRootCwd(): string {
   return cwd;
 }
 
-expectedFailure("C216 (R122): on win32 a new workspace whose cwd differs from harnessRoot only in drive-letter case, / versus \\ or a trailing \\ is renamed without warning; another directory warns", () =>
+test("C216 (R122): on win32 a new workspace whose cwd differs from harnessRoot only in drive-letter case, / versus \\ or a trailing \\ is renamed without warning; another directory warns", () =>
   onWindows(async () => {
     const before = process.cwd();
     process.chdir(windowsRootCwd());

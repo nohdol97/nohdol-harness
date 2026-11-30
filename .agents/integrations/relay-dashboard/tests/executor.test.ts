@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { mock, test } from "node:test";
 import { windowsCommandLine, windowsCommandShell } from "@getpaseo/plugin/internal/windows-command";
 import { validateConfig } from "../server/config";
 import {
-  controlArgv, createExecutor, MAX_OUTPUT_BYTES, readArgv, resolveCommand, TIMEOUT_MS, validPaseoCli, type Command, type ExecOutcome, type ReadCommand,
+  controlArgv, createExecutor, MAX_OUTPUT_BYTES, readArgv, resolveCommand, TIMEOUT_MS, validPaseoCli, type Command, type ExecOutcome, type ReadCommand, type WindowsProcess,
 } from "../server/executor";
-import { expectedFailure, fakeRunner, fakeWindows, harnessRoot, onWindows, PLUGIN_DIR, until, withEnv, withPlatform, type WinReply } from "./helpers";
+import { fakeRunner, fakeWindows, harnessRoot, onWindows, PLUGIN_DIR, until, withEnv, withPlatform, type WinReply } from "./helpers";
 
 const ID = "29a613f7-4c19-4290-8416-8f4a3c2801b4";
 const TOOLS = { paseoCli: "paseo", harnessRoot: "/h" };
@@ -60,19 +60,6 @@ test("R20: ids, numbers, repositories and tool paths outside their pattern are r
     const out = await exec(cmd, tools);
     assert.deepEqual(out, { ok: false, error: "rejected", exitCode: null, stdout: "" }, JSON.stringify(cmd));
   }
-  assert.equal(calls.length, 0);
-});
-
-test("C33: on win32 the executor runs nothing and answers 미지원 OS", async () => {
-  const { run, calls } = fakeRunner(() => "[]");
-  const exec = createExecutor(run);
-  await withPlatform("win32", async () => {
-    for (const cmd of ALL) {
-      const out = await exec(cmd, TOOLS);
-      assert.equal(out.ok, false);
-      assert.equal(!out.ok && out.error, "unsupported-os");
-    }
-  });
   assert.equal(calls.length, 0);
 });
 
@@ -195,7 +182,7 @@ async function within<T>(p: Promise<T>, what: string): Promise<T> {
 const cmdLine = (target: string, args: string[]) =>
   `${windowsCommandShell({ ...process.env })} /d /s /c ${windowsCommandLine(target, args, { commandScript: true })}`;
 
-expectedFailure("C200 (R110): on win32 every read reaches the win32 launcher and none answers unsupported-os", () => onWindows(async (bin) => {
+test("C200 (R110): on win32 every read reaches the win32 launcher and none answers unsupported-os", () => onWindows(async (bin) => {
   const run = fakeRunner(() => "[]");
   const win = fakeWindows(() => "[]");
   const exec = createExecutor(run.run, win.windows);
@@ -213,7 +200,7 @@ expectedFailure("C200 (R110): on win32 every read reaches the win32 launcher and
   }
 }));
 
-expectedFailure("C200 (R110): unsupported-os and 「미지원 OS」 are gone from server, shared contracts, client and README", () => {
+test("C200 (R110): unsupported-os and 「미지원 OS」 are gone from server, shared contracts, client and README", () => {
   const files: string[] = [];
   const walk = (dir: string) => {
     for (const name of readdirSync(dir)) {
@@ -229,7 +216,7 @@ expectedFailure("C200 (R110): unsupported-os and 「미지원 OS」 are gone fro
   assert.deepEqual(left, []);
 });
 
-expectedFailure("C201 (R111): resolveCommand finds paseo.cmd and gh.exe on a ;-separated PATH with PATHEXT, also under Path·PathExt keys, never in the current directory, and an absolute path only when the file exists", async () => {
+test("C201 (R111): resolveCommand finds paseo.cmd and gh.exe on a ;-separated PATH with PATHEXT, also under Path·PathExt keys, never in the current directory, and an absolute path only when the file exists", async () => {
   const bin = mkdtempSync(join(tmpdir(), "relay-win-bin-"));
   const other = mkdtempSync(join(tmpdir(), "relay-win-other-"));
   for (const name of ["paseo.cmd", "gh.exe"]) writeFileSync(join(bin, name), "");
@@ -241,19 +228,32 @@ expectedFailure("C201 (R111): resolveCommand finds paseo.cmd and gh.exe on a ;-s
     }
     assert.equal(resolveCommand(join(bin, "gh.exe"), { PATH: other }), join(bin, "gh.exe"));
     assert.equal(resolveCommand("C:\\nope\\paseo.cmd", { PATH: bin }), null);
+    // A stat that throws (an over-long name, an unreadable directory) is not found, never an exception out of the executor.
+    assert.equal(resolveCommand(join(bin, `${"a".repeat(300)}.exe`), { PATH: other }), null, "ENAMETOOLONG");
+    const locked = mkdtempSync(join(tmpdir(), "relay-win-locked-"));
+    chmodSync(locked, 0);
+    try {
+      assert.equal(resolveCommand("gh", { PATH: `${locked};${bin}`, PATHEXT: ".exe" }), null, "EACCES on a PATH entry");
+    } finally {
+      chmodSync(locked, 0o700);
+    }
     const cwd = process.cwd();
     const here = mkdtempSync(join(tmpdir(), "relay-win-cwd-"));
     writeFileSync(join(here, "gh.exe"), "");
+    // A drive-letter path is relative on this machine, so a file literally named that sits in the fresh cwd (as in C216).
+    const drive = "C:\\Users\\u\\bin\\paseo.cmd";
+    writeFileSync(join(here, drive), "");
     process.chdir(here);
     try {
       assert.equal(resolveCommand("gh", { PATH: other, PATHEXT: ".exe" }), null, "the current directory is not searched");
+      assert.equal(resolveCommand(drive, {}), drive, "an existing drive-letter absolute path resolves to itself");
     } finally {
       process.chdir(cwd);
     }
   });
 });
 
-expectedFailure("C201 (R111): the win32 executor launches the full path; a missing name or a missing absolute path is not-found without any launch", async () => {
+test("C201 (R111): the win32 executor launches the full path; a missing name or a missing absolute path is not-found without any launch", async () => {
   for (const keys of [{ path: "PATH", pathext: "PATHEXT" }, { path: "Path", pathext: "PathExt" }]) {
     await onWindows(async (bin) => {
       const run = fakeRunner(() => "[]");
@@ -276,7 +276,7 @@ expectedFailure("C201 (R111): the win32 executor launches the full path; a missi
   }, ["paseo.cmd"]);
 });
 
-expectedFailure("C201 (R111·R3): win32 validPaseoCli and the settings check take paseo.cmd·PASEO.CMD·paseo.exe absolute paths and bare paseo, and refuse other names and relative paths", () =>
+test("C201 (R111·R3): win32 validPaseoCli and the settings check take paseo.cmd·PASEO.CMD·paseo.exe absolute paths and bare paseo, and refuse other names and relative paths", () =>
   withPlatform("win32", async () => {
     for (const value of ["C:\\Users\\u\\.local\\bin\\paseo.cmd", "C:\\Users\\u\\.local\\bin\\PASEO.CMD", "C:\\Program Files\\Paseo\\paseo.exe", "C:\\tools\\paseo", "paseo"]) {
       assert.equal(validPaseoCli(value), true, value);
@@ -284,7 +284,9 @@ expectedFailure("C201 (R111·R3): win32 validPaseoCli and the settings check tak
     }
     for (const value of ["C:\\x\\evil.cmd", "C:\\x\\paseo.bat", "bin\\paseo.cmd", ".\\paseo.cmd", "paseo.cmd"]) {
       assert.equal(validPaseoCli(value), false, value);
-      assert.equal(validateConfig({ paseoCli: value }).paseoCli.ok, false, value);
+      const check = validateConfig({ paseoCli: value }).paseoCli;
+      assert.equal(check.ok, false, value);
+      assert.match(check.ok ? "" : check.detail, /paseo·paseo\.cmd·paseo\.exe/, "the win32 guidance names the accepted file names");
     }
   }));
 
@@ -321,7 +323,7 @@ async function sendThrough(launch: "runner" | "win32", reply: WinReply, message:
 const MESSAGE = "첫 줄 — 승인\n둘째 줄: 계속 | 진행";
 const SEND_REPLIES: [string, WinReply, string][] = [["success", "", "ok"], ["failure", { exitCode: 1 }, "failed"], ["timeout", { fail: "timeout" }, "timeout"]];
 
-expectedFailure("C202 (R112) macOS: send carries --prompt-file <file> before the id and no message argument; the file (0600, in a 0700 mkdtemp dir under the OS temp dir) holds the message bytes while the runner runs and is gone after success, failure and timeout", () =>
+test("C202 (R112) macOS: send carries --prompt-file <file> before the id and no message argument; the file (0600, in a 0700 mkdtemp dir under the OS temp dir) holds the message bytes while the runner runs and is gone after success, failure and timeout", () =>
   withPlatform("darwin", async () => {
     for (const [name, reply, error] of SEND_REPLIES) {
       const { out, calls, seen } = await sendThrough("runner", reply, MESSAGE);
@@ -342,7 +344,7 @@ expectedFailure("C202 (R112) macOS: send carries --prompt-file <file> before the
     }
   }));
 
-expectedFailure("C202 (R112) win32: send carries --prompt-file <file> before the id and no message argument; the file holds the message bytes at launch and is gone after success, failure and timeout", () =>
+test("C202 (R112) win32: send carries --prompt-file <file> before the id and no message argument; the file holds the message bytes at launch and is gone after success, failure and timeout", () =>
   onWindows(async (bin) => {
     for (const [name, reply, error] of SEND_REPLIES) {
       const { out, calls, seen } = await sendThrough("win32", reply, MESSAGE);
@@ -358,7 +360,7 @@ expectedFailure("C202 (R112) win32: send carries --prompt-file <file> before the
     }
   }));
 
-expectedFailure("C202 (R112): when no temp directory can be made (TMPDIR is a regular file) the send is failed without running", async () => {
+test("C202 (R112): when no temp directory can be made (TMPDIR is a regular file) the send is failed without running", async () => {
   const blocker = join(mkdtempSync(join(tmpdir(), "relay-tmpdir-")), "not-a-dir");
   writeFileSync(blocker, "");
   for (const platform of ["darwin", "win32"]) {
@@ -382,7 +384,7 @@ const RUN_HEAD = (root: string) => ["run", "--no-wait", "--json", "--provider", 
 /** A quote-dense one-line prompt: each `"` is 5 characters on a command-script line (D152), so 1,300 of them pass 6,000. */
 const DENSE = `a${'"'.repeat(1300)}`;
 
-expectedFailure("C203 (R113): on win32 a multi-line prompt, or a one-line prompt whose exact line passes 6,000, goes to <root>/_workspace/relay/handoff/relay-<12 hex>.md and the last argument is the one-line guide", () =>
+test("C203 (R113): on win32 a multi-line prompt, or a one-line prompt whose exact line passes 6,000, goes to <root>/_workspace/relay/handoff/relay-<12 hex>.md and the last argument is the one-line guide", () =>
   onWindows(async (bin) => {
     const root = harnessRoot();
     for (const prompt of ["이어서 하자 — #43\n첫 행동: T4", DENSE]) {
@@ -402,7 +404,7 @@ expectedFailure("C203 (R113): on win32 a multi-line prompt, or a one-line prompt
     }
   }));
 
-expectedFailure("C203 (R113): on win32 a short one-line prompt stays the positional argument and no handoff file is written", () =>
+test("C203 (R113): on win32 a short one-line prompt stays the positional argument and no handoff file is written", () =>
   onWindows(async () => {
     const root = harnessRoot();
     const win = fakeWindows(() => ({ agentId: ID, status: "running" }));
@@ -412,6 +414,17 @@ expectedFailure("C203 (R113): on win32 a short one-line prompt stays the positio
     assert.deepEqual(win.calls.map((c) => c.args), [[...RUN_HEAD(root), prompt]]);
     assert.equal(existsSync(join(root, "_workspace/relay/handoff")), false);
   }));
+
+test("C203 (R113): on win32 a direct paseo.exe target keeps a multi-line prompt positional and writes no handoff file", () =>
+  onWindows(async (bin) => {
+    const root = harnessRoot();
+    const win = fakeWindows(() => ({ agentId: ID, status: "running" }));
+    const prompt = "이어서 하자 — #43\n첫 행동: T4";
+    const tools = { paseoCli: join(bin, "paseo.exe"), harnessRoot: root };
+    assert.equal((await createExecutor(fakeRunner(() => "").run, win.windows)({ ...RUN, cwd: root, prompt }, tools)).ok, true);
+    assert.deepEqual(win.calls.map((c) => c.args), [[...RUN_HEAD(root), prompt]]);
+    assert.equal(existsSync(join(root, "_workspace/relay/handoff")), false);
+  }, ["paseo.exe"]));
 
 test("C203 (R113): on macOS a multi-line prompt stays the positional argument", () =>
   withPlatform("darwin", async () => {
@@ -423,7 +436,7 @@ test("C203 (R113): on macOS a multi-line prompt stays the positional argument", 
     assert.equal(existsSync(join(root, "_workspace/relay/handoff")), false);
   }));
 
-expectedFailure("C203 (R113): when the handoff file cannot be written (a regular file where the directory goes) the win32 run is failed without running", () =>
+test("C203 (R113): when the handoff file cannot be written (a regular file where the directory goes) the win32 run is failed without running", () =>
   onWindows(async () => {
     const root = harnessRoot();
     mkdirSync(join(root, "_workspace/relay"), { recursive: true });
@@ -440,7 +453,7 @@ const renameArgs = (title: string) => ["workspace", "rename", WKS, title];
 /** The 2×length estimate the first draft used (D152): a quote-dense title stays under 6,000 on it. */
 const estimate = (target: string, args: string[]) => 2 * [target, ...args].join(" ").length;
 
-expectedFailure("C204 (R114): on win32 a .cmd target refuses an argument with CR or LF and an argv whose exact SDK line passes 6,000 (even when 2×length says it fits) without running; exactly 6,000 runs", () =>
+test("C204 (R114): on win32 a .cmd target refuses an argument with CR or LF and an argv whose exact SDK line passes 6,000 (even when 2×length says it fits) without running; exactly 6,000 runs", () =>
   onWindows(async (bin) => {
     const target = join(bin, "paseo.cmd");
     const dense = `a${'"'.repeat(1250)}`;
@@ -459,7 +472,7 @@ expectedFailure("C204 (R114): on win32 a .cmd target refuses an argument with CR
     assert.deepEqual(win.calls.map((c) => c.args), [renameArgs(edge)]);
   }));
 
-expectedFailure("C204 (R114): a direct .exe target has no command-line gate — line breaks and quote-dense argv run", () =>
+test("C204 (R114): a direct .exe target has no command-line gate — line breaks and quote-dense argv run", () =>
   onWindows(async (bin) => {
     const win = fakeWindows(() => "");
     const exec = createExecutor(fakeRunner(() => "").run, win.windows);
@@ -477,7 +490,7 @@ test("C204 (R114): macOS has no command-line gate — line breaks and quote-dens
     assert.deepEqual(run.calls.map((c) => c.args), titles.map(renameArgs));
   }));
 
-expectedFailure("C205·C206 (R115·R116): a win32 read times out at 30 s — the child is tree-killed and the result is timeout though it never closes, also when the tree kill throws", async () => {
+test("C205·C206 (R115·R116): a win32 read times out at 30 s — the child is tree-killed and the result is timeout though it never closes, also when the tree kill throws", async () => {
   for (const terminateThrows of [false, true]) {
     await onWindows(async () => {
       const win = fakeWindows(() => ({ fail: "timeout" }), { terminateThrows });
@@ -490,7 +503,7 @@ expectedFailure("C205·C206 (R115·R116): a win32 read times out at 30 s — the
   }
 });
 
-expectedFailure("C206 (R116): a win32 run times out at 60 s", () =>
+test("C206 (R116): a win32 run times out at 60 s", () =>
   onWindows(async () => {
     const win = fakeWindows(() => ({ fail: "timeout" }));
     const exec = createExecutor(fakeRunner(() => "").run, win.windows);
@@ -508,7 +521,7 @@ test("C206 (R116): macOS passes the runner 15 s for reads and 30 s for run", () 
     assert.deepEqual(run.calls.map((c) => c.options.timeout), [15_000, 30_000]);
   }));
 
-expectedFailure("C205 (R115): win32 output over 2 MiB on stdout or stderr tree-kills the child and is too-large; a non-zero exit is failed with code, stdout and 4 KiB of stderr; ENOENT is not-found; Korean split across chunks reads whole", () =>
+test("C205 (R115): win32 output over 2 MiB on stdout or stderr tree-kills the child and is too-large; a non-zero exit is failed with code, stdout and 4 KiB of stderr; ENOENT is not-found; Korean split across chunks reads whole", () =>
   onWindows(async () => {
     const big = Buffer.alloc(MAX_OUTPUT_BYTES + 1, "x");
     const korean = Buffer.from("{\"title\":\"이어달리기 관제\"}");
@@ -530,7 +543,22 @@ expectedFailure("C205 (R115): win32 output over 2 MiB on stdout or stderr tree-k
     }
   }));
 
-expectedFailure("C207 (R117): win32 context runs the first of py → python3 → python found on PATH with the same arguments, and none is not-found", async () => {
+test("C205 (R115): a win32 spawn that throws synchronously is failed, or not-found for ENOENT, never an exception", () =>
+  onWindows(async () => {
+    const cases: [string, string, unknown][] = [["ERR_INVALID_ARG_VALUE", "a generic launch error", { ok: false, error: "failed", exitCode: null, stdout: "" }], ["ENOENT", "ENOENT", NOT_RUN]];
+    for (const [code, name, expected] of cases) {
+      const windows: WindowsProcess = {
+        spawn: () => {
+          throw Object.assign(new Error(`spawn ${code}`), { code });
+        },
+        terminate: async () => {},
+      };
+      const out = await within(createExecutor(fakeRunner(() => "").run, windows)({ kind: "gh-issue-list", repo: "o/r" }, TOOLS), name);
+      assert.deepEqual(out, expected, name);
+    }
+  }));
+
+test("C207 (R117): win32 context runs the first of py → python3 → python found on PATH with the same arguments, and none is not-found", async () => {
   const args = ["/h/.agents/hooks/session-handoff.py", "context", "--agent", ID, "--json"];
   for (const [names, chosen] of [[["py.exe", "python3.exe", "python.exe"], "py.exe"], [["python3.exe", "python.exe"], "python3.exe"], [["python.exe"], "python.exe"]] as const) {
     await onWindows(async (bin) => {
@@ -547,7 +575,7 @@ expectedFailure("C207 (R117): win32 context runs the first of py → python3 →
   }, ["gh.exe", "paseo.cmd"]);
 });
 
-expectedFailure("C208 (R118): on win32 Paseo_Agent_Id leaves every child environment and gh_host leaves the gh one, whatever the key case", () =>
+test("C208 (R118): on win32 Paseo_Agent_Id leaves every child environment and gh_host leaves the gh one, whatever the key case", () =>
   onWindows(() => withEnv({ Paseo_Agent_Id: ID, gh_host: "ghe.invalid" }, async () => {
     const win = fakeWindows(() => "[]");
     const exec = createExecutor(fakeRunner(() => "").run, win.windows);

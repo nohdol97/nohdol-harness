@@ -10,7 +10,7 @@ relay-dashboard/
 ├── index.server.ts        서버 입구 — 설정 등록, 실행기·조회 서비스·제어 서비스를 만들어 RPC 등록
 ├── index.client.tsx       클라이언트 입구 — 화면 1개·사이드바 항목 등록, 사전 로딩 시작
 ├── server/                플러그인 서버 — 유일한 명령 실행 지점
-│   ├── executor.ts        고정 argv 실행기(shell: false, 시간 제한, 출력 상한, Windows에서는 실행 안 함)
+│   ├── executor.ts        고정 argv 실행기(shell: false, 시간 제한, 출력 상한, Windows는 전체 경로·트리 종료)
 │   ├── config.ts          설정 2키 검증 — 키마다 따로 검증해 틀린 키는 그 영역만 「설정 필요」. REGISTRY.md 「관제 저장소」 절을 읽고 project/ 하위 저장소를 저장소 목록에 붙임
 │   ├── sources.ts         CLI 출력과 하네스 기록 파일(멈춤 표지·대기 기록)을 읽어 검증·가림
 │   ├── model.ts           순수 상태 모델 — 체인 상태 판정, 진행 로그·PR 연결, 신뢰 필터
@@ -70,7 +70,7 @@ relay-dashboard/
 | 키 | 형식 | 기본값 | 검증(틀리면 그 영역만 「설정 필요」) |
 |---|---|---|---|
 | `harnessRoot` | 문자열 | 없음(비면 「harnessRoot 설정 필요」) | 절대 경로이고 그 아래 `AGENTS.md`와 `.agents/hooks/session-handoff.py`가 파일로 있어야 함 |
-| `paseoCli` | 문자열 | `paseo` | `paseo`이거나 파일 이름이 `paseo`인 절대 경로 |
+| `paseoCli` | 문자열 | `paseo` | `paseo`이거나 파일 이름이 `paseo`인 절대 경로(Windows는 `paseo.cmd`·`paseo.exe`도, 대소문자 무시) |
 
 - `harnessRoot`에는 **기본값이 없다** — 비어 있으면 언제나 「harnessRoot 설정 필요」이므로 반드시 넣는다(스펙 R3·D45). Paseo 0.18.1은 서버 코드를 `cjs` 번들로 `eval`해 `import.meta.url`이 없어 플러그인 위치에서 기본값을 구할 수 없었고, T8b에서 그 기본값을 지웠다.
 - 플러그인 서버의 `PATH`에는 `paseo`가 없었다(T8a 실측). `paseoCli`에는 `setup.py`가 출력한 절대 경로를 넣는다.
@@ -173,7 +173,7 @@ orchestrate는 `paused`가 0 + `none`이거나 69일 때만 계속하고, 그 �
 
 ### 서버 실행 경계
 
-서버가 실행하는 프로세스는 고정 argv뿐이다 — `gh issue list|view`·`gh pr list`·`gh repo view --json owner`·`gh label list --repo <r> --search epic --json name --limit 100`(읽기 전용), `gh issue edit <n> --repo <r> --add-label epic`·`gh label create epic --repo <r>`(GitHub 쓰기 2종, 기존 이슈 등록 — 라벨 이름은 상수, `--force` 없음), `paseo ls|inspect|provider ls|run|send|stop|agent detach`, `paseo workspace ls --json`·`paseo workspace rename <wks_ id> <제목>`(새 워크스페이스 이름 — 스펙 R96), `python3 <harnessRoot>/.agents/hooks/session-handoff.py context --agent <id> --json`. 저장소 인자(`-R`·`--repo`·`repo view`의 `<r>`)는 `owner/name` 또는 GitHub Enterprise의 `host/owner/name`이고, 그 문자열을 한 인자로 그대로 넘긴다 — 호스트를 고르려고 `GH_HOST` 환경 변수를 더하거나 명령을 감싸지 않고, 서버가 물려받은 `GH_HOST`는 gh 자식 환경에서 지운다. `GH_HOST`가 남으면 `owner/name`이 github.com이 아니라 그 호스트로 가기 때문이다(`paseo`·`python3` 자식 환경은 그대로, 스펙 R75, 사내 실측 U38). `shell: false`, 시간 제한 15초(`run`은 30초), 출력 상한 2 MiB이고, 자식 환경에서 `PASEO_AGENT_ID`를 지워 사람 발신으로 보낸다. `process.platform`이 `win32`이면 아무것도 실행하지 않는다.
+서버가 실행하는 프로세스는 고정 argv뿐이다 — `gh issue list|view`·`gh pr list`·`gh repo view --json owner`·`gh label list --repo <r> --search epic --json name --limit 100`(읽기 전용), `gh issue edit <n> --repo <r> --add-label epic`·`gh label create epic --repo <r>`(GitHub 쓰기 2종, 기존 이슈 등록 — 라벨 이름은 상수, `--force` 없음), `paseo ls|inspect|provider ls|run|send|stop|agent detach`, `paseo workspace ls --json`·`paseo workspace rename <wks_ id> <제목>`(새 워크스페이스 이름 — 스펙 R96), `python3 <harnessRoot>/.agents/hooks/session-handoff.py context --agent <id> --json`. 저장소 인자(`-R`·`--repo`·`repo view`의 `<r>`)는 `owner/name` 또는 GitHub Enterprise의 `host/owner/name`이고, 그 문자열을 한 인자로 그대로 넘긴다 — 호스트를 고르려고 `GH_HOST` 환경 변수를 더하거나 명령을 감싸지 않고, 서버가 물려받은 `GH_HOST`는 gh 자식 환경에서 지운다. `GH_HOST`가 남으면 `owner/name`이 github.com이 아니라 그 호스트로 가기 때문이다(`paseo`·`python3` 자식 환경은 그대로, 스펙 R75, 사내 실측 U38). `shell: false`, 시간 제한 15초(`run`은 30초), 출력 상한 2 MiB이고, 자식 환경에서 `PASEO_AGENT_ID`를 지워 사람 발신으로 보낸다. `send` 메시지는 위치 인자가 아니라 OS 임시 디렉터리 아래 호출마다 새로 만든 디렉터리의 파일로 `--prompt-file`에 넘기고, 호출이 끝나면 디렉터리째 지운다(스펙 R112). Windows(`win32`)에서는 명령 이름을 자식 환경의 `PATH`·`PATHEXT`로 찾은 전체 경로로 띄우고(`context`는 `py` → `python3` → `python` 중 처음 찾은 것), 시간 제한은 30초(`run`은 60초)이며 넘으면 `taskkill /T /F`로 자식 트리째 끝낸다. `.cmd` 대상에 줄바꿈 든 인자나 6,000자 넘는 명령줄은 실행하지 않고 거절하고, 그런 `run` 프롬프트는 `_workspace/relay/handoff/` 파일로 넘기고 한 줄 안내만 인자로 준다(스펙 R110~R118).
 
 ### 설치 절차
 
@@ -218,7 +218,7 @@ python3 .agents/hooks/session-handoff_test.py -v                 # paused·spawn
 - **실물 휴대 기기 시험 안 함.**
 - **미관측 런타임 사실**: 서브에이전트를 기다리는 동안의 Paseo 상태(U11 후반), 플러그인 서버의 `PASEO_AGENT_ID` 상속(U3). Codex·Pi 세션의 외부 컨텍스트는 「확인 안 됨」으로 표시한다(U4·U5).
 - **승인 문구 위조**: 기록 id·지문 대조는 오래된 승인과 다른 건 승인을 막을 뿐, 같은 호스트에서 `paseo send`를 할 수 있는 로컬 프로세스의 위조는 막지 않는다(채팅 입력과 같은 신뢰 수준).
-- Windows는 지원하지 않는다(서버가 「미지원 OS」만 돌려준다).
+- **Windows 실기 미확인**: Windows 실행 경로는 플랫폼을 바꾼 시험으로만 확인했다. 실제 Windows 확인은 사내 설치처에서 한다(스펙 C215, U50~U55).
 
 ## 참고
 

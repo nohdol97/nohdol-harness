@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createArchive } from "../server/archive";
 import { createControl } from "../server/control";
@@ -129,9 +130,20 @@ export class ControlWorld {
   };
 }
 
+/** A send's argv with its `--prompt-file` path as `<file>`, and that file's text when the send ran (R112). */
+interface Sent {
+  args: string[];
+  text: string | null;
+}
+
 export function setupControl(world = new ControlWorld(), root = harnessRoot()) {
   const fake = fakeRunner(world.route);
+  const sent: Sent[] = [];
   const run: Runner = async (command, args, options) => {
+    if (args[0] === "send") {
+      const i = args.indexOf("--prompt-file");
+      sent.push({ args: args.map((a, n) => (i >= 0 && n === i + 1 ? "<file>" : a)), text: i >= 0 ? readFileSync(args[i + 1], "utf8") : null });
+    }
     if (args[0] === "send" && world.gate) await world.gate;
     if (args[0] === "run" && world.runGate) await world.runGate;
     return fake.run(command, args, options);
@@ -146,7 +158,7 @@ export function setupControl(world = new ControlWorld(), root = harnessRoot()) {
   const control = createControl(deps);
   const argv = () => fake.calls.map((c) => c.args);
   const ran = (verb: string) => fake.calls.filter((c) => c.args[0] === verb);
-  return { control, service: createService(deps), archive: createArchive(deps), calls: fake.calls, argv, ran, root, world, deps };
+  return { control, service: createService(deps), archive: createArchive(deps), calls: fake.calls, argv, ran, sent, root, world, deps };
 }
 
 export const markerPath = (root: string, agentId: string) => join(root, "_workspace/relay/pause", `${agentId}.json`);
