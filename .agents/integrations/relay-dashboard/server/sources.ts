@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { open, readdir } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { AGENT_ID, REPO, TASK } from "../shared/patterns";
 import { EPIC_LABEL, type ExecOutcome } from "./executor";
-import type { FileOps } from "./file-guard";
+import { fileOps, openGuarded, type FileOps } from "./file-guard";
 import { redactPrivate, type GhIssue, type GhPr, type InspectInfo, type LsAgent, type Marker, type Read, type Source } from "./model";
 
 // Adapters: CLI output and harness record files in, validated and redacted values out (spec R4, R11, R22).
@@ -92,11 +92,12 @@ const MAX_RECORD_BYTES = 16 * 1024;
 const NOT_BOUNDED = "ENOTBOUNDED";
 
 /**
- * A harness record file's bytes: never follows a symlink or blocks on a FIFO (security review T8b S2). Anything but a
- * regular file of at most `MAX_RECORD_BYTES` throws with code ELOOP (a symlink) or ENOTBOUNDED; ENOENT passes through.
+ * A harness record file's bytes: never follows a symlink or blocks on a FIFO (security review T8b S2, R119). Anything
+ * but a regular file of at most `MAX_RECORD_BYTES` throws with code ELOOP (a symlink), ENOTREG (refused by the lstat
+ * check) or ENOTBOUNDED; ENOENT passes through.
  */
-async function readRecordFile(path: string): Promise<Buffer> {
-  const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+async function readRecordFile(path: string, files: FileOps): Promise<Buffer> {
+  const file = await openGuarded(path, constants.O_RDONLY, files);
   try {
     const info = await file.stat();
     if (!info.isFile() || info.size > MAX_RECORD_BYTES) throw Object.assign(new Error("not a bounded regular file"), { code: NOT_BOUNDED });
@@ -115,11 +116,11 @@ const unreadable = (checkedAt: number, detail: string): Read<never> => ({ ok: fa
 const code = (e: unknown) => (e as { code?: unknown }).code;
 
 /** Pause marker `_workspace/relay/pause/<agentId>.json` (R10), judged like session-handoff.py `paused`. */
-export async function readPause(root: string, agentId: string, checkedAt: number, files?: FileOps): Promise<Read<Marker | null>> {
+export async function readPause(root: string, agentId: string, checkedAt: number, files: FileOps = fileOps): Promise<Read<Marker | null>> {
   const dir = join(root, "_workspace/relay/pause");
   let bytes: Buffer;
   try {
-    bytes = await readRecordFile(join(dir, `${agentId}.json`));
+    bytes = await readRecordFile(join(dir, `${agentId}.json`), files);
   } catch (e) {
     if (code(e) !== "ENOENT") return unreadable(checkedAt, "멈춤 표지 읽기 실패");
     try {
@@ -185,7 +186,7 @@ const pendingSchema = z.union([
 export type PendingRecord = z.infer<typeof pendingSchema> & { fingerprint: string };
 
 /** Every pending record under `_workspace/relay/pending/<agentId>/`; dot-prefixed temp files are skipped, bad ones counted. */
-export async function readPending(root: string, checkedAt: number, files?: FileOps): Promise<Read<{ records: PendingRecord[]; malformed: number }>> {
+export async function readPending(root: string, checkedAt: number, files: FileOps = fileOps): Promise<Read<{ records: PendingRecord[]; malformed: number }>> {
   const base = join(root, "_workspace/relay/pending");
   const records: PendingRecord[] = [];
   let malformed = 0;
@@ -205,7 +206,7 @@ export async function readPending(root: string, checkedAt: number, files?: FileO
       }
       for (const file of await readdir(join(base, owner.name))) {
         if (file.startsWith(".")) continue;
-        const bytes = AGENT_ID.test(owner.name) && /^[0-9a-f]{12}\.json$/.test(file) ? await boundedOrNull(join(base, owner.name, file)) : null;
+        const bytes = AGENT_ID.test(owner.name) && /^[0-9a-f]{12}\.json$/.test(file) ? await boundedOrNull(join(base, owner.name, file), files) : null;
         const rec = bytes ? parseRecord(bytes) : null;
         if (rec && rec.agentId === owner.name && `${rec.id}.json` === file) {
           records.push({ ...rec, fingerprint: createHash("sha256").update(bytes!).digest("hex").slice(0, 16) });
@@ -219,11 +220,11 @@ export async function readPending(root: string, checkedAt: number, files?: FileO
 }
 
 /** A symlink, FIFO, device or oversize file is one malformed record; any other read error makes the whole inbox unreadable. */
-async function boundedOrNull(path: string): Promise<Buffer | null> {
+async function boundedOrNull(path: string, files: FileOps): Promise<Buffer | null> {
   try {
-    return await readRecordFile(path);
+    return await readRecordFile(path, files);
   } catch (e) {
-    if (code(e) === "ELOOP" || code(e) === NOT_BOUNDED) return null;
+    if (code(e) === "ELOOP" || code(e) === "ENOTREG" || code(e) === NOT_BOUNDED) return null;
     throw e;
   }
 }

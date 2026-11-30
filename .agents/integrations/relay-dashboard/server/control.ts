@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { mkdir, open, unlink } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { join, win32 } from "node:path";
 import { z } from "zod";
 import {
@@ -12,6 +12,7 @@ import { impactAge } from "../shared/impact";
 import { AGENT_ID } from "../shared/patterns";
 import { validateConfig, type Config } from "./config";
 import { epicLabel } from "./epic-label";
+import { fileOps, openGuarded, retrying } from "./file-guard";
 import { EPIC_LABEL, sendableText, type ExecOutcome, type Executor, type ReadCommand, type Tools } from "./executor";
 import { NOT_FOUND_STDERR, registerFingerprint, registerVerdict } from "./issue-register";
 import {
@@ -158,7 +159,7 @@ function accepted(fields: { steps: StepOutcome[]; warnings?: string[]; notice?: 
   };
 }
 
-export function createControl({ exec, readSettings, now = Date.now }: ServiceDeps): Control {
+export function createControl({ exec, readSettings, now = Date.now, files = fileOps }: ServiceDeps): Control {
   /** Targets (agent ids, `epic:`/`parallel:`/`register:` keys) with a change in flight (R21). */
   const busy = new Set<string>();
   /** (record id, fingerprint) of approvals, rejections and answers the daemon accepted (R21); memory only (R5). */
@@ -203,7 +204,7 @@ export function createControl({ exec, readSettings, now = Date.now }: ServiceDep
 
   /** The record as it is on disk now (R19: re-read right before sending); undefined when the records cannot be read. */
   async function currentRecord(root: string, agentId: string, recordId: string): Promise<PendingRecord | null | undefined> {
-    const records = await readPending(root, now());
+    const records = await readPending(root, now(), files);
     if (!records.ok) return undefined;
     return records.value.records.find((r) => r.agentId === agentId && r.id === recordId) ?? null;
   }
@@ -212,11 +213,12 @@ export function createControl({ exec, readSettings, now = Date.now }: ServiceDep
     // Written in place, no temp file (R5); agentId passed the AGENT_ID contract, so it cannot leave pause/.
     // O_NOFOLLOW: a symlink planted at the marker path fails the write instead of clobbering its target.
     // O_NONBLOCK: a FIFO there fails at once (ENXIO) instead of blocking stop-now before stop/send (R16).
+    // Without those flags, or on win32, an lstat refuses both before the open (R119).
     const dir = join(root, "_workspace/relay/pause");
     try {
       await mkdir(dir, { recursive: true });
       const marker = { version: 1, agentId, reason, requestedAt: new Date(now()).toISOString() };
-      const file = await open(join(dir, `${agentId}.json`), constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o644);
+      const file = await openGuarded(join(dir, `${agentId}.json`), constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC, files, 0o644);
       try {
         await file.writeFile(`${JSON.stringify(marker)}\n`);
       } finally {
@@ -279,7 +281,7 @@ export function createControl({ exec, readSettings, now = Date.now }: ServiceDep
       return { known: true, last, info, blocked: "has-successor" };
     }
     if (last.alive) {
-      const marker = await readPause(root, last.agentId, now());
+      const marker = await readPause(root, last.agentId, now(), files);
       // An unreadable marker is no end evidence.
       if (!marker.ok || marker.value === null) return { known: true, last, info, blocked: "not-ended" };
       if (!marker.value.honored) return { known: true, last, info, blocked: "before-log" };
@@ -607,7 +609,7 @@ export function createControl({ exec, readSettings, now = Date.now }: ServiceDep
     const { config, tools } = await setup();
     if (!config.harnessRoot.ok) return rejected("settings");
     // Never downgrade a stop, and never overwrite a marker that could not be read (D28).
-    const existing = await readPause(tools.harnessRoot, agentId, now());
+    const existing = await readPause(tools.harnessRoot, agentId, now(), files);
     if (!existing.ok || existing.value !== null) return rejected("marker-exists");
     if (!(await writeMarker(tools.harnessRoot, agentId, "after-task"))) return failed([{ step: "marker", ok: false }], [MARKER_WARNING], "멈춤 표지 쓰기 실패");
     const successors = await read({ kind: "paseo-successors", agentId }, tools, lsAgents, "paseo");
@@ -622,10 +624,10 @@ export function createControl({ exec, readSettings, now = Date.now }: ServiceDep
   const cancelPause = change(cancelPauseRpc.input, (i) => i.agentId, async ({ agentId }) => {
     const { config, tools } = await setup();
     if (!config.harnessRoot.ok) return rejected("settings");
-    const existing = await readPause(tools.harnessRoot, agentId, now());
+    const existing = await readPause(tools.harnessRoot, agentId, now(), files);
     if (!existing.ok || existing.value?.reason !== "after-task" || existing.value.honored) return rejected("not-cancellable");
     try {
-      await unlink(join(tools.harnessRoot, "_workspace/relay/pause", `${agentId}.json`));
+      await retrying(() => files.unlink(join(tools.harnessRoot, "_workspace/relay/pause", `${agentId}.json`)));
     } catch {
       return failed([{ step: "marker", ok: false }], [], "멈춤 표지 지우기 실패 — 다시 읽기");
     }
@@ -725,7 +727,7 @@ export function createControl({ exec, readSettings, now = Date.now }: ServiceDep
     if (owner === "unknown") return rejected("owner-unknown");
     if (owner === "alive") return rejected("owner-alive");
     try {
-      await unlink(join(tools.harnessRoot, "_workspace/relay/pending", agentId, `${recordId}.json`));
+      await retrying(() => files.unlink(join(tools.harnessRoot, "_workspace/relay/pending", agentId, `${recordId}.json`)));
     } catch {
       return failed([], [], "기록 지우기 실패 — 다시 읽기");
     }

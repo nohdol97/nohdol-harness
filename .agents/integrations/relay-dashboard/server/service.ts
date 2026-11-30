@@ -4,7 +4,7 @@ import { diskCache, type EndedEntry } from "./cache";
 import { validateConfig, type Check, type Config } from "./config";
 import { epicLabel } from "./epic-label";
 import { PR_LIMIT, type ExecOutcome, type Executor, type ReadCommand, type Tools } from "./executor";
-import type { FileOps } from "./file-guard";
+import { fileOps, type FileOps } from "./file-guard";
 import {
   buildLanes,
   chainMembers,
@@ -109,7 +109,7 @@ export function trustFingerprint(config: Config, repos: string[]): string | null
   return JSON.stringify(lists);
 }
 
-export function createService({ exec, readSettings, now = Date.now }: ServiceDeps) {
+export function createService({ exec, readSettings, now = Date.now, files = fileOps }: ServiceDeps) {
   // GitHub answers are reused (R43); failures are not cached. Identical concurrent reads share one run (R43).
   const ghCache = new Map<string, { checkedAt: number; stdout: string }>();
   const ghInFlight = new Map<string, { checkedAt: number; run: Promise<{ checkedAt: number; outcome: ExecOutcome }> }>();
@@ -217,10 +217,10 @@ export function createService({ exec, readSettings, now = Date.now }: ServiceDep
       const checkedAt = now();
       return config.harnessRoot.ok ? load(config.harnessRoot.value, checkedAt) : Promise.resolve(needsSetting("harness", checkedAt, config.harnessRoot));
     }
-    const pending = () => once("pending", () => harness(readPending));
+    const pending = () => once("pending", () => harness((root, at) => readPending(root, at, files)));
     const lastMarker = (nodes: ChainNode[]): Promise<Read<Marker | null>> => {
       const last = nodes.at(-1);
-      return last ? harness((root, at) => readPause(root, last.agentId, at)) : Promise.resolve({ ok: true, source: "harness", checkedAt: now(), value: null });
+      return last ? harness((root, at) => readPause(root, last.agentId, at, files)) : Promise.resolve({ ok: true, source: "harness", checkedAt: now(), value: null });
     };
 
     async function context(agentId: string): Promise<Read<Context>> {

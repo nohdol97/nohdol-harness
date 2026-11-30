@@ -1,18 +1,21 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
-import { rename as fsRename, unlink as fsUnlink } from "node:fs/promises";
+import { constants, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import fsp, { rename as fsRename, unlink as fsUnlink } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { createArchive } from "../server/archive";
 import { writeAtomic } from "../server/atomic";
 import { createControl } from "../server/control";
 import { createExecutor } from "../server/executor";
+import { createService } from "../server/service";
 import { fileOps, type FileOps } from "../server/file-guard";
 import { readPause, readPending } from "../server/sources";
-import { ControlWorld, LAST, NOW, OWNER, REPO, markerPath, writeMarker, writeRecord } from "./control-world";
-import { expectedFailure, fakeRunner, fakeWindows, harnessRoot, onWindows, until, viaRegistry, withPlatform } from "./helpers";
+import { ControlWorld, ISSUE, LAST, NOW, OWNER, PREV, REPO, markerPath, writeMarker, writeRecord } from "./control-world";
+import { ServiceWorld, epicIssue } from "./service-world";
+import { fakeRunner, fakeWindows, harnessRoot, onWindows, until, viaRegistry, withPlatform } from "./helpers";
 
 // #48 R119 file guard (C209): the open flags and rename/unlink are injected (`FileOps`, 「#48 Windows 지원 접점」).
 // Without O_NOFOLLOW·O_NONBLOCK (or on win32) an lstat check must refuse a symlink or a non-regular file exactly as the
@@ -102,7 +105,7 @@ async function refusesPlantedReads(root: string, files: FileOps) {
   assert.deepEqual(await promptly(archive.set({ repo: REPO, issue: 1, archived: true }), "archive set"), ARCHIVE_REFUSED);
 }
 
-expectedFailure("C209 (R119): with injected open flags lacking O_NOFOLLOW·O_NONBLOCK, symlinked or FIFO pending records, pause markers and the archive list are refused as today — on win32 and on macOS, where the injected flags are what decides", async () => {
+test("C209 (R119): with injected open flags lacking O_NOFOLLOW·O_NONBLOCK, symlinked or FIFO pending records, pause markers and the archive list are refused as today — on win32 and on macOS, where the injected flags are what decides", async () => {
   const winRoot = planted();
   await onWindows(async () => {
     const { files } = injected();
@@ -116,7 +119,7 @@ expectedFailure("C209 (R119): with injected open flags lacking O_NOFOLLOW·O_NON
   });
 });
 
-expectedFailure("C209 (R119): with injected open flags lacking O_NOFOLLOW, the pause-marker write never follows a planted symlink — on win32 and on macOS", async () => {
+test("C209 (R119): with injected open flags lacking O_NOFOLLOW, the pause-marker write never follows a planted symlink — on win32 and on macOS", async () => {
   for (const platform of ["win32", "darwin"]) {
     await onWindows(() => withPlatform(platform, async () => {
       const { files, log } = injected();
@@ -135,7 +138,7 @@ expectedFailure("C209 (R119): with injected open flags lacking O_NOFOLLOW, the p
   }
 });
 
-expectedFailure("C209 (R119): on win32 writeAtomic's rename retries — EPERM twice then success writes the file; EBUSY then EACCES then success too; four failures are today's false with no temp file left", () =>
+test("C209 (R119): on win32 writeAtomic's rename retries — EPERM twice then success writes the file; EBUSY then EACCES then success too; four failures are today's false with no temp file left", () =>
   onWindows(async () => {
     for (const fails of [["EPERM", "EPERM"], ["EBUSY", "EACCES"]]) {
       const dir = mkdtempSync(join(tmpdir(), "relay-guard-atomic-"));
@@ -151,7 +154,7 @@ expectedFailure("C209 (R119): on win32 writeAtomic's rename retries — EPERM tw
     assert.deepEqual(readdirSync(dir), [], "no temp file, no target");
   }));
 
-expectedFailure("C209 (R119): on win32 the unlink of cancel-pause and close-record retries — EPERM twice then success removes the file; four failures are today's failure and the file stays", () =>
+test("C209 (R119): on win32 the unlink of cancel-pause and close-record retries — EPERM twice then success removes the file; four failures are today's failure and the file stays", () =>
   onWindows(async () => {
     for (const [fails, removed] of [[["EPERM", "EPERM"], true], [["EPERM", "EPERM", "EPERM", "EPERM"], false]] as const) {
       const root = harnessRoot();
@@ -173,7 +176,7 @@ expectedFailure("C209 (R119): on win32 the unlink of cancel-pause and close-reco
     }
   }));
 
-expectedFailure("C209 (R119): macOS never retries — one EPERM from rename makes writeAtomic false, one from unlink fails cancel-pause, each tried once", () =>
+test("C209 (R119): macOS never retries — one EPERM from rename makes writeAtomic false, one from unlink fails cancel-pause, each tried once", () =>
   withPlatform("darwin", async () => {
     const dir = mkdtempSync(join(tmpdir(), "relay-guard-atomic-"));
     const renaming = injected({ rename: ["EPERM"] });
@@ -186,6 +189,93 @@ expectedFailure("C209 (R119): macOS never retries — one EPERM from rename make
     assert.equal(cancel.status, "failed", JSON.stringify(cancel));
     assert.equal(unlinking.log.unlinks, 1);
     assert.equal(existsSync(markerPath(root, OWNER)), true);
+  }));
+
+/**
+ * `body`'s value and the flags of every `fs/promises` open of a path under `root` while it runs: the spy replaces the
+ * module's `open` and `syncBuiltinESMExports` makes the server modules' named imports see it (review focus F6 — a
+ * fallback to `fs.constants` is otherwise invisible on macOS, where the real flags refuse a link the same way).
+ */
+async function openFlags<T>(root: string, body: () => Promise<T>): Promise<{ value: T; flags: number[] }> {
+  const flags: number[] = [];
+  const real = fsp.open;
+  const spy = mock.method(fsp, "open", (path: Parameters<typeof real>[0], f?: Parameters<typeof real>[1], mode?: Parameters<typeof real>[2]) => {
+    if (String(path).startsWith(root)) flags.push(typeof f === "number" ? f : -1);
+    return real(path, f, mode);
+  });
+  syncBuiltinESMExports();
+  try {
+    return { value: await body(), flags };
+  } finally {
+    spy.mock.restore();
+    syncBuiltinESMExports();
+  }
+}
+
+test("C209 (R119): with injected open flags lacking O_NOFOLLOW·O_NONBLOCK, regular records, markers and the archive list are still read and written, and no open carries fs.constants' O_NOFOLLOW·O_NONBLOCK — on win32 and on macOS", async () => {
+  for (const platform of ["win32", "darwin"]) {
+    await onWindows(() => withPlatform(platform, async () => {
+      const { files, log } = injected();
+      const root = harnessRoot();
+      writeRecord(root, OWNER, "question");
+      writeMarker(root, OWNER, "after-task");
+      const closing = writeRecord(root, LAST, "question");
+      writeFileSync(join(root, "_workspace/relay/archive.json"), JSON.stringify({ version: 1, items: [] }));
+      const archive = createArchive({ readSettings: async () => ({ harnessRoot: root, paseoCli: "paseo" }), now: () => NOW, files });
+      const { flags } = await openFlags(root, async () => {
+        const pending = await readPending(root, NOW, files);
+        assert.ok(pending.ok && pending.value.records.length === 2 && pending.value.malformed === 0, `${platform}: ${JSON.stringify(pending)}`);
+        const pause = await readPause(root, OWNER, NOW, files);
+        assert.ok(pause.ok && pause.value?.reason === "after-task", `${platform}: ${JSON.stringify(pause)}`);
+        const list = await archive.list();
+        assert.equal(list.state, "fresh", `${platform}: ${JSON.stringify(list)}`);
+        assert.equal((await archive.set({ repo: REPO, issue: 1, archived: true })).ok, true, platform);
+        assert.equal(log.renames, 1, `${platform}: the archive write renames through the injected FileOps`);
+        const controls = control(root, files);
+        const out = await controls.stopNow({ agentId: LAST });
+        assert.ok(out.status === "accepted" && out.steps.some((x) => x.step === "marker" && x.ok), `${platform}: ${JSON.stringify(out)}`);
+        assert.equal((await controls.pauseAfterTask({ agentId: PREV })).status, "accepted", `${platform}: pause-after-task reads the absent marker, then writes it`);
+        assert.equal((await controls.cancelPause({ agentId: OWNER })).status, "accepted", `${platform}: cancel-pause reads the marker`);
+        assert.equal((await controls.closeRecord({ agentId: LAST, recordId: closing.rid })).status, "accepted", `${platform}: close-record re-reads the record`);
+        assert.equal(log.unlinks, 2, `${platform}: both removals unlink through the injected FileOps`);
+      });
+      assert.equal(JSON.parse(readFileSync(markerPath(root, LAST), "utf8")).reason, "stop", platform);
+      assert.ok(flags.length >= 8, `${platform}: the reads and the two marker writes open through fs/promises (${flags.length})`);
+      const constantBits = (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+      assert.deepEqual(flags.filter((f) => f < 0 || (f & constantBits) !== 0), [], `${platform}: opens use the injected flags, not fs.constants`);
+    }));
+  }
+});
+
+test("C209 (R119): createService's pending-record and pause-marker reads and createControl's resume gate use the injected FileOps", () =>
+  withPlatform("darwin", async () => {
+    const { files } = injected();
+    const root = harnessRoot();
+    const world = new ServiceWorld();
+    world.issues = [epicIssue(1, "- [ ] T1 하나\n")];
+    world.sessions = [{ id: OWNER, epic: `${REPO}#1`, alive: true, created: NOW - 60_000 }];
+    writeRecord(root, OWNER, "question");
+    writeMarker(root, OWNER, "after-task");
+    const service = createService({
+      exec: createExecutor(fakeRunner(world.route).run),
+      readSettings: async () => viaRegistry({ harnessRoot: root, repositories: [REPO], paseoCli: "paseo" }),
+      now: () => NOW,
+      files,
+    });
+    const alive = new ControlWorld();
+    alive.sessions.find((x) => x.id === LAST)!.alive = true;
+    writeMarker(root, LAST, "after-task");
+    const { value, flags } = await openFlags(root, async () => ({
+      epic: await service.epic({ repo: REPO, issue: 1 }),
+      approvals: await service.approvals(),
+      resume: await control(root, files, alive).resumePreview({ repo: REPO, issue: ISSUE }),
+    }));
+    assert.equal(value.resume.blocked, "before-log", "the resume gate read the unhonored marker");
+    assert.ok(value.epic.pause.state === "fresh" && value.epic.pause.value?.reason === "after-task", JSON.stringify(value.epic.pause));
+    assert.ok(value.approvals.inbox.state === "fresh" && value.approvals.inbox.value.question.length === 1 && value.approvals.inbox.value.malformed === 0, JSON.stringify(value.approvals.inbox));
+    assert.ok(flags.length >= 3, `markers and record opened (${flags.length})`);
+    const constantBits = (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+    assert.deepEqual(flags.filter((f) => f < 0 || (f & constantBits) !== 0), [], "the service's reads use the injected flags");
   }));
 
 test("C209 (R119): with the default fileOps a symlinked or FIFO record, marker and archive list are refused on macOS (today's guard, kept)", () =>
