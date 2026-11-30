@@ -398,7 +398,7 @@ export function createControl({ exec, readSettings, now = Date.now }: ServiceDep
       return rejected("lane-busy");
     }
     const { result, held } = await launch(tools, input, g.info, {
-      epic, handoffFrom: g.last?.agentId ?? null, workspaceName: workspaceTitle(input.issue, view.value.issue.title),
+      epic, handoffFrom: g.last?.agentId ?? null, workspaceName: workspaceTitle(input.repo, config.projects, input.issue, view.value.issue.title),
     });
     if (held && input.lastAgentId === null) recordRoot(exec, epic, now());
     return result;
@@ -457,7 +457,7 @@ export function createControl({ exec, readSettings, now = Date.now }: ServiceDep
     const epic = `${input.repo}#${input.issue}`;
     const info = s.chain.ok ? lastOf(s.chain.value).info : null;
     const { result } = await launch(tools, input, info, {
-      epic, handoffFrom: null, task: input.task, workspaceName: workspaceTitle(input.issue, s.issue.title, input.task),
+      epic, handoffFrom: null, task: input.task, workspaceName: workspaceTitle(input.repo, config.projects, input.issue, s.issue.title, input.task),
     });
     // A run that succeeded holds the lane whether or not its output named the new session.
     if (result.status !== "rejected" && result.steps.some((st) => st.step === "run" && st.ok)) {
@@ -562,7 +562,7 @@ export function createControl({ exec, readSettings, now = Date.now }: ServiceDep
       steps.push({ step: "label", ok: true });
     }
     const epic = `${input.repo}#${input.issue}`;
-    const { result, held } = await start(tools, launchInput, { epic, handoffFrom: null, workspaceName: workspaceTitle(input.issue, trusted?.title ?? null) });
+    const { result, held } = await start(tools, launchInput, { epic, handoffFrom: null, workspaceName: workspaceTitle(input.repo, config.projects, input.issue, trusted?.title ?? null) });
     if (held) recordRoot(exec, epic, now());
     if (result.status === "rejected") return result;
     if (result.status === "accepted") return { ...result, steps: [...steps, ...result.steps], notice: skip ? LABEL_SKIPPED : null };

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { epicLabel } from "../server/epic-label";
 import { workspaceTitle } from "../server/model";
 import { approvalsRpc, epicRpc, type ApprovalsOutput, type EpicOutput } from "../shared/contracts";
@@ -13,7 +13,7 @@ import {
   markerPath, setupControl, writeMarker, writeRecord,
 } from "./control-world";
 import { test } from "node:test";
-import { MIN, ago } from "./helpers";
+import { MIN, ago, harnessRoot } from "./helpers";
 import { parallelPreviewOutput } from "../shared/control-contracts";
 
 // T7 control service (spec R14–R17, R19–R21, R20a; C24–C27, C43).
@@ -923,7 +923,7 @@ test("C166 (R96·R20): resume reads workspace ls, runs, detaches, reads again, t
   world.created = [{ workspaceId: WKS_NEW }];
   const { control, argv } = setupControl(world);
   const out = accept(await control.resume(resumeInput()));
-  assert.deepEqual(launchCalls(argv()), [WS_LS, ["run"], ["agent", "detach", NEW], WS_LS, ["workspace", "rename", WKS_NEW, `#${ISSUE} ${TITLE}`]]);
+  assert.deepEqual(launchCalls(argv()), [WS_LS, ["run"], ["agent", "detach", NEW], WS_LS, ["workspace", "rename", WKS_NEW, `r #${ISSUE} ${TITLE}`]]);
   assert.deepEqual(out.steps, [{ step: "run", ok: true }, { step: "detach", ok: true }, { step: "workspace", ok: true }]);
   assert.deepEqual(out.warnings, []);
 });
@@ -1004,19 +1004,50 @@ test("C166 (R96·R97): a parallel run names the workspace with the task id", asy
   world.created = [{ workspaceId: WKS_NEW }];
   const { control, argv } = setupControl(world);
   accept(await control.parallel(parallelInput()));
-  assert.deepEqual(launchCalls(argv()), [WS_LS, ["run"], ["agent", "detach", NEW], WS_LS, ["workspace", "rename", WKS_NEW, `#${ISSUE} T3 ${TITLE}`]]);
+  assert.deepEqual(launchCalls(argv()), [WS_LS, ["run"], ["agent", "detach", NEW], WS_LS, ["workspace", "rename", WKS_NEW, `r #${ISSUE} T3 ${TITLE}`]]);
 });
 
-test("C167 (R97): workspaceTitle forms, control characters, whitespace and the 80-code-point cut", () => {
-  assert.equal(workspaceTitle(47, "기존 이슈 등록"), "#47 기존 이슈 등록");
-  assert.equal(workspaceTitle(47, "기존 이슈 등록", "T3"), "#47 T3 기존 이슈 등록");
-  assert.equal(workspaceTitle(47, null), "#47");
-  assert.equal(workspaceTitle(47, null, "T3"), "#47 T3");
-  assert.equal(workspaceTitle(47, "  a\tb\n\n c\u0007d  "), "#47 a b c d");
-  const exact = "가".repeat(80 - "#47 ".length);
-  assert.equal(workspaceTitle(47, exact), `#47 ${exact}`);
-  const cut = workspaceTitle(47, `${exact}가`);
+/** A harness root whose `project/<dir>` is a clone of `o/r`, so config.projects maps `o/r` to `dir` (R59). */
+function rootWithProject(dir: string) {
+  const root = harnessRoot();
+  mkdirSync(join(root, "project", dir, ".git"), { recursive: true });
+  writeFileSync(join(root, "project", dir, ".git", "config"), `[remote "origin"]\n\turl = https://github.com/${REPO}.git\n`);
+  return root;
+}
+
+test("C166 (R96·R97): a configured project name leads the title; a repository without one uses the name after its last slash", async () => {
+  const world = new ControlWorld();
+  world.created = [{ workspaceId: WKS_NEW }];
+  const s = setupControl(world, rootWithProject("PKI"));
+  accept(await s.control.resume(resumeInput()));
+  assert.deepEqual(renames(s.argv()), [["workspace", "rename", WKS_NEW, `PKI #${ISSUE} ${TITLE}`]]);
+});
+
+test("C166 (R96·R97): a title that starts with - (project directory name) is refused by the executor — warning, no rename, still accepted", async () => {
+  const world = new ControlWorld();
+  world.created = [{ workspaceId: WKS_NEW }];
+  const s = setupControl(world, rootWithProject("-dash"));
+  const out = accept(await s.control.resume(resumeInput()));
+  assert.deepEqual(renames(s.argv()), []);
+  assert.deepEqual(out.steps, [{ step: "run", ok: true }, { step: "detach", ok: true }, { step: "workspace", ok: false }]);
+  assert.deepEqual(out.warnings, [WS_WARNING]);
+  assert.equal(out.newAgentId, NEW);
+});
+
+test("C167 (R97): workspaceTitle forms, project fallback, control characters, whitespace and the 80-code-point cut", () => {
+  const PKI = new Map([["o/r", "PKI"]]);
+  assert.equal(workspaceTitle("o/r", new Map([["o/r", "a\tb  c"]]), 47, null), "a b c #47");
+  assert.equal(workspaceTitle("o/r", PKI, 47, "기존 이슈 등록"), "PKI #47 기존 이슈 등록");
+  assert.equal(workspaceTitle("o/r", PKI, 47, "기존 이슈 등록", "T3"), "PKI #47 T3 기존 이슈 등록");
+  assert.equal(workspaceTitle("o/r", PKI, 47, null), "PKI #47");
+  assert.equal(workspaceTitle("o/r", PKI, 47, null, "T3"), "PKI #47 T3");
+  assert.equal(workspaceTitle("nohdol97/nohdol-harness", new Map(), 47, "기존 이슈 등록"), "nohdol-harness #47 기존 이슈 등록");
+  assert.equal(workspaceTitle("ghe.example.com/o/name", new Map(), 47, null), "name #47");
+  assert.equal(workspaceTitle("o/r", PKI, 47, "  a\tb\n\n c\u0007d  "), "PKI #47 a b c d");
+  const exact = "가".repeat(80 - "PKI #47 ".length);
+  assert.equal(workspaceTitle("o/r", PKI, 47, exact), `PKI #47 ${exact}`);
+  const cut = workspaceTitle("o/r", PKI, 47, `${exact}가`);
   assert.equal([...cut].length, 80);
-  assert.equal(cut, `#47 ${"가".repeat(80 - "#47 ".length - 1)}…`);
-  assert.equal([...workspaceTitle(47, "😀".repeat(100))].length, 80);
+  assert.equal(cut, `PKI #47 ${"가".repeat(80 - "PKI #47 ".length - 1)}…`);
+  assert.equal([...workspaceTitle("o/r", PKI, 47, "😀".repeat(100))].length, 80);
 });

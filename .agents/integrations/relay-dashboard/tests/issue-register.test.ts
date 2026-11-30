@@ -891,6 +891,6 @@ test("C114 (R63): a label create that succeeds while the label edit fails leaves
 test("C166 (R96·R20): a register's first session renames the one new workspace to the issue title", async () => {
   const { s, result } = await registerAfter(() => {}, {}, (w) => (w.created = [{ workspaceId: "wks_aaaaaaaaaaaaaaaa" }]));
   const done = accepted(result);
-  assert.deepEqual(s.calls.map((c) => c.args).filter((a) => a[0] === "workspace"), [["workspace", "ls", "--json"], ["workspace", "ls", "--json"], ["workspace", "rename", "wks_aaaaaaaaaaaaaaaa", `#${ISSUE} ${TITLE}`]]);
+  assert.deepEqual(s.calls.map((c) => c.args).filter((a) => a[0] === "workspace"), [["workspace", "ls", "--json"], ["workspace", "ls", "--json"], ["workspace", "rename", "wks_aaaaaaaaaaaaaaaa", `r #${ISSUE} ${TITLE}`]]);
   assert.ok(done.steps.some((st) => st.step === "workspace" && st.ok));
 });
