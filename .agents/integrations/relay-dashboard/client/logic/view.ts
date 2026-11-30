@@ -60,11 +60,6 @@ export function shown<T>(value: Sourced<T>, now: number): Shown<T> {
   return { known: true, value: value.value, dim: stateAt(value, now).state === "stale", caption };
 }
 
-/** `prs.unlinked` is a string inside a fresh value; the truncated case is an unknown, not a fact (T5 DW4). */
-export function unlinkedView(unlinked: "연결된 PR 없음" | "확인 안 됨 — 목록 잘림"): { text: string; unknown: boolean } {
-  return { text: unlinked, unknown: unlinked !== "연결된 PR 없음" };
-}
-
 type PrLinks = Extract<EpicOutput["prs"], { state: "fresh" | "stale" }>["value"]["links"];
 
 /** PRs whose title names the task, and PRs tied to the epic without naming any task. */
@@ -211,7 +206,7 @@ const REJECTED: Record<RejectReason, string> = {
 
 const STEP: Record<StepOutcome["step"], string> = {
   marker: "멈춤 표지 쓰기", stop: "paseo stop", send: "메시지 전송", run: "새 세션 띄우기", detach: "탭 분리", successors: "후속 세션 확인",
-  "label-create": "epic 라벨 만들기", label: "epic 라벨 추가",
+  "label-create": "epic 라벨 만들기", label: "epic 라벨 추가", workspace: "워크스페이스 이름",
 };
 
 export const PAUSE_RECORDED = "예약 기록됨 — 세션이 태스크 경계에서 읽습니다";
@@ -470,6 +465,52 @@ export function taskStatus(epic: EpicOutput, approvals: ApprovalsOutput | undefi
     if (i === blocked) return { status: "blocked", note: i === named && pending ? `확인 대기 · ${pending.waited}` : null };
     return { status: i === current ? "current" : "wait", note: null };
   });
+}
+
+type EpicTask = Extract<EpicOutput["epic"], { state: "fresh" | "stale" }>["value"]["tasks"][number];
+type EpicLog = Extract<EpicOutput["epic"], { state: "fresh" | "stale" }>["value"]["logs"][number];
+type Verdict = Extract<EpicOutput["parallel"], { state: "fresh" | "stale" }>["value"][number];
+
+/** A task row's title (R91): the text before the first 「 — 」 without trailing 「(선행…)」 and commit-hash groups; the whole title when that is empty. */
+export function taskHead(title: string): string {
+  const cut = title.indexOf(" — ");
+  const head = (cut < 0 ? title : title.slice(0, cut)).replace(/(\s*\((선행[^)]*|[0-9a-f]{7,40})\))+\s*$/, "").trim();
+  return head === "" ? title : head;
+}
+
+/**
+ * The task rows to draw (R92·R93): done tasks dropped while `remainingOnly`, parallel candidates first, each in its
+ * original order; every row carries its own status, note and verdict (none for a done task or unread verdicts).
+ */
+export function taskRows(epic: EpicOutput, approvals: ApprovalsOutput | undefined, now: number, remainingOnly: boolean): {
+  task: EpicTask; status: "done" | "current" | "blocked" | "wait"; note: string | null; verdict: Verdict | undefined;
+}[] {
+  if (epic.epic.state === "unknown") return [];
+  const statuses = taskStatus(epic, approvals, now);
+  const verdicts = shown(epic.parallel, now);
+  const rows = epic.epic.value.tasks.map((task, i) => ({
+    task, ...statuses[i], verdict: task.done || !verdicts.known ? undefined : verdicts.value.find((v) => v.id === task.id),
+  }));
+  const open = remainingOnly ? rows.filter((r) => r.status !== "done") : rows;
+  return [...open.filter((r) => r.verdict?.candidate), ...open.filter((r) => !r.verdict?.candidate)];
+}
+
+/** The open-item set with `key` added, or removed when present (R94); the argument is left alone. */
+export function toggleOpen(set: ReadonlySet<string>, key: string): Set<string> {
+  const next = new Set(set);
+  if (!next.delete(key)) next.add(key);
+  return next;
+}
+
+/** A fold button's visible text (R99) for a group of `count` lines, or null when the group is empty and draws nothing. */
+export function foldLabel(group: "task" | "untrusted" | "format", count: number): string | null {
+  if (count === 0) return null;
+  return group === "task" ? `형식 밖 줄 ${count}개` : group === "untrusted" ? `신뢰 안 됨 ${count}건` : `형식 밖 기록 ${count}건`;
+}
+
+/** A collapsed progress-log item's summary (R94): 「완료」, else 「다음」, else the extra text; null when all are empty. */
+export function logSummary(log: EpicLog): string | null {
+  return [log.done, log.next, log.extra].find((t): t is string => t !== null && t.trim() !== "") ?? null;
 }
 
 const PLANNED: Record<ChainState, string | null> = {

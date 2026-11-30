@@ -27,6 +27,7 @@ export const PROVIDERS = [{ provider: "claude", modes: "Plan Mode, Always Ask" }
 
 const [ALIVE, ARCHIVED] = Object.values(fixture<Record<string, any>>("paseo-inspect.json"));
 const [LS_SHAPE] = fixture<any[]>("paseo-ls.json");
+const [WS_SHAPE] = fixture<any[]>("paseo-workspace-ls.json");
 const CONTEXT = fixture<any>("session-handoff-context.json");
 
 export interface Session { id: string; alive: boolean; from?: string; epic?: string; created: number; provider?: string; task?: string }
@@ -51,6 +52,12 @@ export class ControlWorld {
   /** #46 SF1: what `paseo run` prints instead of the new session's JSON (a run that succeeds but cannot be parsed). */
   runReply: Reply | null = null;
   failing = new Set<string>();
+  /** R96: workspaces `paseo workspace ls` shows; a `run` adds each of `created` (cwd defaults to the run's `--cwd`). */
+  workspaces: { workspaceId: string; cwd: string }[] = [{ workspaceId: WS_SHAPE.workspaceId, cwd: WS_SHAPE.cwd }];
+  created: { workspaceId: string; cwd?: string }[] = [];
+  /** 1-based `workspace ls` calls that fail (1 = before the run, 2 = after the detach). */
+  wsLsFail = new Set<number>();
+  wsLsCalls = 0;
   sendReply: Reply = "";
   /** Awaited before a `send` answers (C27 concurrency). */
   gate: Promise<void> | null = null;
@@ -90,6 +97,8 @@ export class ControlWorld {
     }
     if (tool === "python3") return { ...CONTEXT, agentId: args[3] };
     const joined = args.join(" ");
+    if (args[0] === "workspace" && args[1] === "ls") return this.wsLsFail.has(++this.wsLsCalls) ? { exitCode: 1 } : this.workspaces.map((w) => ({ ...WS_SHAPE, ...w }));
+    if (args[0] === "workspace" && args[1] === "rename") return this.failing.has("workspace-rename") ? { exitCode: 1 } : "";
     if (args[0] === "ls") {
       const from = args.find((a) => a.startsWith("handoff-from="))?.slice("handoff-from=".length);
       const list = from ? this.sessions.filter((s) => s.from === from) : this.sessions;
@@ -105,7 +114,11 @@ export class ControlWorld {
       };
     }
     if (joined === "provider ls --json") return PROVIDERS;
-    if (args[0] === "run") return this.runReply ?? { agentId: NEW, status: "running" };
+    if (args[0] === "run") {
+      const cwd = args[args.indexOf("--cwd") + 1];
+      this.workspaces.push(...this.created.map((w) => ({ cwd, ...w })));
+      return this.runReply ?? { agentId: NEW, status: "running" };
+    }
     if (args[0] === "agent" && args[1] === "detach") return "";
     if (args[0] === "stop") {
       this.onStop(args[1]);

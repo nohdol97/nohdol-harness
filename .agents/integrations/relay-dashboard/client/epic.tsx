@@ -6,10 +6,10 @@ import type { ApprovalsOutput, EpicOutput } from "../shared/contracts";
 import { AgentLink } from "./agent-link";
 import { Controls, Message } from "./controls";
 import { useApprovals, useEpic } from "./query";
-import { ACTION_ICON, type IconEntry, NODE_ICON, PARALLEL_ICON, PR_ICON, REASON_ICON, TASK_ICON, toneColor } from "./logic/icons";
+import { ACTION_ICON, type IconEntry, NODE_ICON, OVERVIEW_ICON, PARALLEL_ICON, PR_ICON, REASON_ICON, TASK_ICON, toneColor } from "./logic/icons";
 import {
-  doneStats, epicWidePrs, githubUrl, heroView, isBlocked, parallelView, pendingFor, plannedNode, prsByTask, requestErrorText, shown, taskStatus,
-  timeRange, unlinkedView, type Sourced as SourcedValue,
+  doneStats, epicWidePrs, githubUrl, foldLabel, heroView, isBlocked, logSummary, parallelView, pendingFor, plannedNode, prsByTask, requestErrorText, shown, taskHead,
+  taskRows, timeRange, toggleOpen, type Sourced as SourcedValue,
 } from "./logic/view";
 import { Button, Data, Freshness, Gauge, Muted, PendingCallout, ProgressBar, Row, StateBadge, Tag, ToneIcon, Warn, type Colors } from "./ui";
 
@@ -22,6 +22,9 @@ interface Props {
   onOpenApprovals(): void;
   /** A candidate task's 「병렬」 (R48): the screen opens the parallel panel for it. */
   onParallel(task: string): void;
+  /** The 「남은 것만」 checkbox (R92): the screen holds the one value every epic shares. */
+  remainingOnly: boolean;
+  onRemainingOnly(on: boolean): void;
   /** The open parallel panel, drawn above the message panel (beside the tasks; under them when compact). */
   children?: ReactNode;
 }
@@ -46,11 +49,11 @@ export function EpicDetail(props: Props) {
       </Row>
       <Chain {...pass} compact={compact} navigation={props.navigation} />
       <Row compact={compact}>
-        <Tasks {...pass} wide={!compact} approvals={approvals} onParallel={props.onParallel} />
+        <Tasks key={`${repo}#${issue}`} {...pass} wide={!compact} approvals={approvals} onParallel={props.onParallel} remainingOnly={props.remainingOnly} onRemainingOnly={props.onRemainingOnly} />
         <View style={{ gap: 12, ...(compact ? {} : { flex: 1, minWidth: 320 }) }}>
           {props.children}
           <Message epic={query.data} colors={colors} compact={compact} />
-          <Logs {...pass} />
+          <Logs key={`${repo}#${issue}`} {...pass} />
         </View>
       </Row>
     </View>
@@ -272,24 +275,42 @@ function PrChip({ pr, colors }: { pr: PrLink; colors: Colors }) {
  * 태스크 (F-D13–F-D15, D53): a status icon per row, the blocked row's 「확인 대기 · N분째」, PR chips by state;
  * per open task its parallel verdict (R48) — 「병렬」 for a candidate, else the reason's icon and short phrase.
  */
-function Tasks({ epic, colors, now, wide, approvals, onParallel }: Pass & { wide: boolean; approvals: ApprovalsOutput | undefined; onParallel(task: string): void }) {
+function Tasks({ epic, colors, now, wide, approvals, onParallel, remainingOnly, onRemainingOnly }: Pass & {
+  wide: boolean; approvals: ApprovalsOutput | undefined; onParallel(task: string): void; remainingOnly: boolean; onRemainingOnly(on: boolean): void;
+}) {
   const e = shown(epic.epic, now);
   const prs = shown(epic.prs, now);
-  const verdicts = shown(epic.parallel, now);
-  const statuses = taskStatus(epic, approvals, now);
-  const unlinked = prs.known ? unlinkedView(prs.value.unlinked) : null;
+  const rows = taskRows(epic, approvals, now, remainingOnly);
+  const [foldOpen, setFoldOpen] = useState(false);
+  // T5 DW4: a truncated PR list is an unknown, not 「연결된 PR 없음」.
+  const truncated = prs.known && prs.value.unlinked !== "연결된 PR 없음";
   const wideLinks = prs.known ? epicWidePrs(prs.value.links) : [];
   return (
     <Pane title="태스크" values={[epic.epic, epic.prs, epic.state]} colors={colors} now={now} wide={wide}>
+      {e.known ? (
+        <Pressable
+          accessibilityRole="checkbox"
+          accessibilityLabel="남은 것만 보기"
+          accessibilityState={{ checked: remainingOnly }}
+          aria-checked={remainingOnly}
+          onPress={() => onRemainingOnly(!remainingOnly)}
+          style={({ pressed }) => ({ minHeight: 44, flexDirection: "row", alignItems: "center", gap: 8, opacity: pressed ? 0.7 : 1 })}
+        >
+          <ToneIcon entry={remainingOnly ? TASK_ICON.done : TASK_ICON.wait} colors={colors} />
+          <Text style={{ color: colors.foreground, fontSize: 13 }}>남은 것만</Text>
+        </Pressable>
+      ) : null}
       {!e.known ? <Data colors={colors} testID="warn" color={colors.foregroundMuted}>{e.text}</Data> : null}
       {!prs.known ? <Data colors={colors} testID="warn" color={colors.foregroundMuted}>{`PR ${prs.text}`}</Data> : null}
+      {e.known && truncated && prs.known && rows.some((r) => prsByTask(prs.value.links, r.task.id).length === 0) ? (
+        <Data colors={colors} testID="warn" color={colors.foregroundMuted}>PR 확인 안 됨 — 목록 잘림</Data>
+      ) : null}
       {e.known ? (
         <View style={{ gap: 8, opacity: e.dim ? 0.5 : 1 }}>
-          {e.value.tasks.map((t, i) => {
-            const s = statuses[i];
-            const entry = TASK_ICON[s.status];
+          {remainingOnly && rows.length === 0 ? <Muted colors={colors}>남은 태스크 없음</Muted> : null}
+          {rows.map(({ task: t, status, note, verdict }) => {
+            const entry = TASK_ICON[status];
             const links = prs.known ? prsByTask(prs.value.links, t.id) : [];
-            const verdict = t.done || !verdicts.known ? undefined : verdicts.value.find((v) => v.id === t.id);
             const reason = verdict ? parallelView(verdict) : null;
             return (
               <View key={t.ordinal} testID="task" style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
@@ -297,18 +318,19 @@ function Tasks({ epic, colors, now, wide, approvals, onParallel }: Pass & { wide
                 <View style={{ flex: 1, gap: 2 }}>
                   <View style={ROW}>
                     <Data colors={colors} bold>{t.id ?? `#${t.ordinal}`}</Data>
-                    <Data colors={colors} lines={2} color={s.status === "wait" ? colors.foregroundMuted : colors.foreground}>{t.title}</Data>
+                    <Data colors={colors} lines={1} color={status === "wait" ? colors.foregroundMuted : colors.foreground}>{taskHead(t.title)}</Data>
                   </View>
-                  {s.note ? <Data colors={colors} testID="warn" color={colors.statusWarning} size={12}>{s.note}</Data> : null}
+                  {note ? <Data colors={colors} testID="warn" color={colors.statusWarning} size={12}>{note}</Data> : null}
                 </View>
                 {verdict?.candidate ? <Button label={PARALLEL_ICON.parallel.label} icon={PARALLEL_ICON.parallel} onPress={() => onParallel(verdict.id)} colors={colors} /> : null}
                 {reason ? <Tag entry={reason} colors={colors} /> : null}
                 {links.map((l) => <PrChip key={l.number} pr={l} colors={colors} />)}
-                {links.length === 0 && unlinked?.unknown ? <Data colors={colors} testID="warn" color={colors.foregroundMuted} size={12}>{unlinked.text}</Data> : null}
               </View>
             );
           })}
-          {e.value.taskOutOfFormat.map((line, i) => <Data key={`oof${i}`} colors={colors} testID="warn" color={colors.foregroundMuted} size={12}>{`형식 밖 · ${line}`}</Data>)}
+          <Fold label={foldLabel("task", e.value.taskOutOfFormat.length)} open={foldOpen} onToggle={() => setFoldOpen(!foldOpen)} colors={colors}>
+            {e.value.taskOutOfFormat.map((line, i) => <Data key={`oof${i}`} colors={colors} testID="warn" color={colors.foregroundMuted} size={12}>{`형식 밖 · ${line}`}</Data>)}
+          </Fold>
         </View>
       ) : null}
       {wideLinks.length ? (
@@ -321,11 +343,35 @@ function Tasks({ epic, colors, now, wide, approvals, onParallel }: Pass & { wide
   );
 }
 
-const SHOWN_LOGS = 3;
+/** A group of 「형식 밖」·「신뢰 안 됨」 lines folded behind one count button (R99); nothing when the group is empty. */
+export function Fold({ label, open, onToggle, colors, children }: { label: string | null; open: boolean; onToggle(): void; colors: Colors; children: ReactNode }) {
+  if (label === null) return null;
+  return (
+    <View style={{ gap: 4 }}>
+      <Pressable
+        testID="fold"
+        accessibilityRole="button"
+        accessibilityLabel={`${label} ${open ? "접기" : "펼치기"}`}
+        accessibilityState={{ expanded: open }}
+        onPress={onToggle}
+        style={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: 8 }}
+      >
+        <ToneIcon entry={open ? OVERVIEW_ICON.expanded : OVERVIEW_ICON.collapsed} colors={colors} />
+        <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>{label}</Text>
+      </Pressable>
+      {open ? children : null}
+    </View>
+  );
+}
 
-/** 진행 로그 (F-D18, B7): the latest three, the rest behind 「더 보기 N」. */
+const SHOWN_LOGS = 3;
+type Log = Extract<EpicOutput["epic"], { state: "fresh" | "stale" }>["value"]["logs"][number];
+
+/** 진행 로그 (F-D18, B7): the latest three, the rest behind 「더 보기 N」; each item folded to date + summary + a real block (R94). */
 function Logs({ epic, colors, now }: Pass) {
   const [all, setAll] = useState(false);
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const [folds, setFolds] = useState<Set<string>>(new Set());
   const e = shown(epic.epic, now);
   if (!e.known) return null;
   const logs = all ? e.value.logs : e.value.logs.slice(0, SHOWN_LOGS);
@@ -334,29 +380,59 @@ function Logs({ epic, colors, now }: Pass) {
     <Pane title="진행 로그" values={[epic.epic]} colors={colors} now={now} wide={false}>
       {e.value.logs.length === 0 ? <Muted colors={colors}>진행 로그 없음</Muted> : null}
       <View style={{ gap: 10, opacity: e.dim ? 0.5 : 1 }}>
-        {logs.map((l) => (
-          <View key={l.createdAt + l.author} testID="log" style={{ gap: 2 }}>
-            <View style={ROW}>
-              <Data colors={colors} testID="value" color={colors.foregroundMuted} size={12}>{l.date}</Data>
-              <Data colors={colors} color={colors.foregroundMuted} size={12}>{l.author}</Data>
-            </View>
-            {([["완료", l.done], ["다음", l.next], ["막힘", l.blocked]] as const).map(([field, text]) => text === null ? null : (
-              <View key={field} style={{ flexDirection: "row", gap: 6 }}>
-                <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>{field}</Text>
-                <Data colors={colors} lines={3} color={field === "막힘" && isBlocked(text) ? colors.statusWarning : colors.foreground}>{text}</Data>
-              </View>
-            ))}
-            {l.extra ? <Data colors={colors} lines={3}>{l.extra}</Data> : null}
-          </View>
-        ))}
+        {logs.map((l) => {
+          const key = l.createdAt + l.author;
+          return <LogItem key={key} log={l} open={open.has(key)} onToggle={() => setOpen((prev) => toggleOpen(prev, key))} colors={colors} />;
+        })}
       </View>
       {hidden > 0 ? (
         <Pressable testID="more" accessibilityRole="button" onPress={() => setAll(true)} style={{ minHeight: 44, justifyContent: "center" }}>
           <Text style={{ color: colors.accent, fontSize: 13, fontWeight: "600" }}>{`더 보기 ${hidden}`}</Text>
         </Pressable>
       ) : null}
-      {e.value.untrusted.map((c, i) => <Data key={`u${i}`} colors={colors} testID="warn" color={colors.foregroundMuted} size={12}>{`신뢰 안 됨 · ${c.author} · ${c.text}`}</Data>)}
-      {e.value.outOfFormat.map((c, i) => <Data key={`o${i}`} colors={colors} testID="warn" color={colors.foregroundMuted} size={12}>{`형식 밖 · ${c.author} · ${c.text}`}</Data>)}
+      <Fold label={foldLabel("untrusted", e.value.untrusted.length)} open={folds.has("untrusted")} onToggle={() => setFolds((prev) => toggleOpen(prev, "untrusted"))} colors={colors}>
+        {e.value.untrusted.map((c, i) => <Data key={`u${i}`} colors={colors} testID="warn" color={colors.foregroundMuted} size={12}>{`신뢰 안 됨 · ${c.author} · ${c.text}`}</Data>)}
+      </Fold>
+      <Fold label={foldLabel("format", e.value.outOfFormat.length)} open={folds.has("format")} onToggle={() => setFolds((prev) => toggleOpen(prev, "format"))} colors={colors}>
+        {e.value.outOfFormat.map((c, i) => <Data key={`o${i}`} colors={colors} testID="warn" color={colors.foregroundMuted} size={12}>{`형식 밖 · ${c.author} · ${c.text}`}</Data>)}
+      </Fold>
     </Pane>
+  );
+}
+
+/** One progress-log item (R94): only the first row (chevron + date) presses open; the text sits beside it so its name never hides it. */
+export function LogItem({ log: l, open, onToggle, colors }: { log: Log; open: boolean; onToggle(): void; colors: Colors }) {
+  const summary = logSummary(l);
+  return (
+    <View testID="log" style={{ gap: 2 }}>
+      <Pressable
+        testID="log-toggle"
+        accessibilityRole="button"
+        accessibilityLabel={`${l.date} 진행 로그 ${open ? "접기" : "펼치기"}`}
+        accessibilityState={{ expanded: open }}
+        onPress={onToggle}
+        style={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: 8 }}
+      >
+        <ToneIcon entry={open ? OVERVIEW_ICON.expanded : OVERVIEW_ICON.collapsed} colors={colors} />
+        <Data colors={colors} testID="value" color={colors.foregroundMuted} size={12}>{l.date}</Data>
+      </Pressable>
+      {open ? (
+        <>
+          <Data colors={colors} color={colors.foregroundMuted} size={12}>{l.author}</Data>
+          {([["완료", l.done], ["다음", l.next], ["막힘", l.blocked]] as const).map(([field, text]) => text === null ? null : (
+            <View key={field} style={{ flexDirection: "row", gap: 6 }}>
+              <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>{field}</Text>
+              <Data colors={colors} color={field === "막힘" && isBlocked(text) ? colors.statusWarning : colors.foreground}>{text}</Data>
+            </View>
+          ))}
+          {l.extra ? <Data colors={colors}>{l.extra}</Data> : null}
+        </>
+      ) : (
+        <>
+          {summary ? <Data colors={colors} lines={2}>{summary}</Data> : null}
+          {isBlocked(l.blocked) ? <Data colors={colors} testID="warn" lines={2} color={colors.statusWarning}>{`막힘 · ${l.blocked}`}</Data> : null}
+        </>
+      )}
+    </View>
   );
 }

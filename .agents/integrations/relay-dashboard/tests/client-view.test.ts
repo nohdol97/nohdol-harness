@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { answerChoice, confirmView, ownerText, questionView, type ConfirmRecord, type QuestionRecord } from "../client/logic/approval";
 import { canSendMessage } from "../client/logic/message";
 import { resumeBlockedText, resumeDrift, resumeModelFor, resumeRequest } from "../client/logic/resume";
-import { PAUSE_RECORDED, ago, chainControls, contextView, controlResultView, githubUrl, parallelBlockedText, parallelDrift, parallelRequest, pauseView, prsByTask, shown, stopTargetOpen, unlinkedView } from "../client/logic/view";
+import { PAUSE_RECORDED, ago, chainControls, contextView, controlResultView, githubUrl, parallelBlockedText, parallelDrift, parallelRequest, pauseView, prsByTask, shown, stopTargetOpen } from "../client/logic/view";
 import { epicRpc, type EpicOutput } from "../shared/contracts";
 import { parallelPreviewRpc, resumePreviewRpc } from "../shared/control-contracts";
 import { fixture } from "./helpers";
@@ -36,9 +36,7 @@ test("T6 view: unknown never shows a value, stale is dimmed, chain unknown reads
   assert.deepEqual(stale, { known: true, value: 3, dim: true, caption: "GitHub · 26분 전 확인" });
 });
 
-test("T6 view: a truncated PR list is an unknown, not 연결된 PR 없음", () => {
-  assert.deepEqual(unlinkedView("확인 안 됨 — 목록 잘림"), { text: "확인 안 됨 — 목록 잘림", unknown: true });
-  assert.deepEqual(unlinkedView("연결된 PR 없음"), { text: "연결된 PR 없음", unknown: false });
+test("T6 view: PRs by task id and the GitHub-only URL check", () => {
   const epic = mock();
   assert.ok(epic.prs.state !== "unknown");
   assert.deepEqual(prsByTask(epic.prs.value.links, "T3").map((l) => l.number), [307]);

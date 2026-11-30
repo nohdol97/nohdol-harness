@@ -73,6 +73,7 @@ export function Pressable(p: Props) {
   return createElement("div", {
     ...common("Pressable", p, toCss(style)), "data-k": k,
     "aria-disabled": disabled ? "true" : undefined, "aria-selected": flag(state.selected), "aria-expanded": flag(state.expanded),
+    "data-checked": flag(state.checked), "aria-checked": p["aria-checked"] === undefined ? undefined : String(p["aria-checked"]),
   }, p.children);
 }
 

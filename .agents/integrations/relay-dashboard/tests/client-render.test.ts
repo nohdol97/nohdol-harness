@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { confirmView, nextStage } from "../client/logic/approval";
-import { contextView, OVERVIEW_UI, toggleSection, type Sourced } from "../client/logic/view";
+import { TASK_ICON } from "../client/logic/icons";
+import { contextView, foldLabel, logSummary, OVERVIEW_UI, taskHead, taskRows, taskStatus, toggleOpen, toggleSection, type Sourced } from "../client/logic/view";
 import { approvalsRpc, chainStates, epicRpc, overviewRpc, type ApprovalsOutput, type EpicOutput, type OverviewOutput } from "../shared/contracts";
 import { resumePreviewOutput, type ResumePreviewOutput } from "../shared/control-contracts";
 import { fixture, HERE, MIN, PLUGIN_DIR } from "./helpers";
@@ -33,8 +34,8 @@ const CONFIRM = UI.data.approvals.inbox.state === "unknown" ? (undefined as neve
 
 const clone = <T>(v: T): T => structuredClone(v);
 const render = (input: Omit<RenderInput, "now"> & { now?: string }) => renderScreen({ now: NOW, ...input });
-const renderEpic = (n: number, extra: Partial<RenderInput["data"]> = {}) =>
-  renderScreen({ screen: "epic", data: { epic: epics[n], ...(n === 12 ? { approvals: UI.data.approvals } : {}), ...extra }, now: nowOf(n) });
+const renderEpic = (n: number, extra: Partial<RenderInput["data"]> = {}, remainingOnly = false) =>
+  renderScreen({ screen: "epic", data: { epic: epics[n], ...(n === 12 ? { approvals: UI.data.approvals } : {}), ...extra }, now: nowOf(n), remainingOnly });
 const component = (name: string, props: Record<string, unknown>, data: RenderInput["data"] = {}, now = NOW) =>
   renderScreen({ screen: { component: name, props }, data, now });
 const controls = (n: number) => component("Controls", { repo: epics[n].repo, issue: epics[n].number, epic: epics[n] }, { epic: epics[n], ...(n === 30 ? { preview: UI.data.preview30 } : {}) }, nowOf(n));
@@ -688,7 +689,7 @@ test("C59 (R33): task rows show done / current / blocked / wait icons and tones,
   const closed = clone(epics[41]);
   assert.ok(closed.prs.state !== "unknown");
   closed.prs.value.links.push({ number: 230, title: "C6 환불 API 어댑터 이전", url: "https://github.com/example/web/pull/230", state: "CLOSED", taskIds: ["C6"] });
-  const withClosed = await render({ screen: "epic", data: { epic: closed } });
+  const withClosed = await render({ screen: "epic", data: { epic: closed }, remainingOnly: false });
   const chip = (r: Rendered, n: number) => r.byTestID("pr").find((p) => p.text.includes(`#${n}`));
   for (const [n, icon, color] of [[212, "GitMerge", C.foreground], [226, "GitPullRequest", C.accent], [230, "GitPullRequestClosed", C.foregroundMuted]] as const) {
     const pr = chip(withClosed, n);
@@ -931,7 +932,7 @@ const panel = (props: Record<string, unknown>) =>
   component("ParallelPanel", { preview: PREVIEW_T6, result: null, busy: false, onRun() {}, onClose() {}, onOpenTab() {}, ...props });
 const gitForks = (n: RNode) => icons(n).filter((i) => i.attrs["data-icon"] === "GitFork");
 const rowOf = (r: Rendered, title: string) => {
-  const rows = r.byTestID("task").filter((row) => row.text.includes(title));
+  const rows = r.byTestID("task").filter((row) => row.text.includes(taskHead(title)));
   assert.equal(rows.length, 1, `one task row for 「${title}」`);
   return rows[0];
 };
@@ -991,7 +992,7 @@ test("C84 (R48): a card with two candidates shows GitFork and 「2」; cards wit
 test("C84 (R48): epic rows — one 「병렬」 per candidate, the reason icon and phrase per other open task, neither on done rows; 「병렬」 calls onParallel", async () => {
   const epic = parallelEpic41();
   epicRpc.output.parse(epic);
-  const r = await render({ screen: "epic", data: { epic } });
+  const r = await render({ screen: "epic", data: { epic }, remainingOnly: false });
   const tasks = epic.epic.state === "unknown" ? [] : epic.epic.value.tasks;
   const reasons = Object.fromEntries((epic.parallel!.state === "unknown" ? [] : epic.parallel!.value).map((v) => [v.id, v]));
   const phrases = Object.values(REASON_TABLE).map(([, p]) => p);
@@ -1673,4 +1674,287 @@ test("C156 (R90·R28): the text budget, the icon pairing and the icon list hold 
     for (const name of iconNames(r.root)) assert.ok(ICON_NAMES.includes(name), `${where}: Icon ${name} is in ICON_NAMES`);
     for (const data of r.byTestID("data").filter((d) => d.attrs["data-lines"] !== undefined)) assert.ok(Number(data.attrs["data-lines"]) <= 2, `${where}: B4`);
   }
+});
+
+// ---- 2026-11-30 에픽 상세 핵심 보기 (R91~R95, C159~C163) ----
+
+const bodyOf = (e: EpicOutput) => {
+  if (e.epic.state === "unknown") throw new Error("fixture: epic body is known");
+  return e.epic.value;
+};
+const unknownOf = (source: "github" | "paseo", checkedAt: string) => ({ state: "unknown", source, checkedAt, reason: "확인 안 됨", detail: "" }) as const;
+const taskIds = (r: Rendered) => r.byTestID("task").map((row) => within(row, "data")[0].text);
+const checkboxOf = (r: Rendered) => r.byType("Pressable").filter((p) => p.role === "checkbox" && p.label === "남은 것만 보기");
+
+test("C159 (R91·B4): taskHead keeps the part before the first 「 — 」 without a trailing 「(선행…)」 group, and a task row draws it on one line", async () => {
+  assert.equal(taskHead("A — B (선행: T0)"), "A");
+  assert.equal(taskHead("A (선행: T0, **#45 T0 머지**)"), "A");
+  assert.equal(taskHead("A(서버) — B"), "A(서버)");
+  assert.equal(taskHead("A"), "A");
+  assert.equal(taskHead("A (선행: T0) (e00d9ff)"), "A");
+  assert.equal(taskHead("A (e00d9ff)"), "A");
+  assert.equal(taskHead("A (설명)"), "A (설명)", "other trailing groups stay");
+  assert.equal(taskHead(" — B"), " — B", "an empty head returns the original");
+  assert.equal(taskHead("(선행: T0) — B"), "(선행: T0) — B", "a head that is only a prerequisite group returns the original");
+  const epic = clone(epics[41]);
+  const tasks = bodyOf(epic).tasks;
+  tasks[4].title = "환불 어댑터 — 범위 설명이 아주 길다 (선행: C4)";
+  const r = await render({ screen: "epic", data: { epic }, remainingOnly: false });
+  const row = r.byTestID("task")[4];
+  const title = within(row, "data").find((d) => d.text === "환불 어댑터");
+  assert.ok(title, "the row's title is the head");
+  assert.equal(title.attrs["data-lines"], "1");
+  assert.ok(!row.text.includes("범위 설명"), "the scope text stays on GitHub");
+  for (const t of r.byTestID("task")) assert.ok(within(t, "data").every((d) => d.attrs["data-lines"] === undefined || Number(d.attrs["data-lines"]) <= 1), "B4: task titles take one line");
+});
+
+test("C160 (R92·D123·D126): 「남은 것만」 checkbox is on by default, hides done rows, reads as checked in both attributes, and lives in the screen", async () => {
+  const r = await render({ screen: "epic", data: { epic: epics[12], approvals: UI.data.approvals } });
+  assert.equal(r.byTestID("task").length, 2, "3 done + 2 open: two rows by default");
+  const [box, ...extra] = checkboxOf(r);
+  assert.ok(box && extra.length === 0, "one checkbox");
+  assert.equal(box.attrs["aria-checked"], "true");
+  assert.equal(box.attrs["data-checked"], "true");
+  assert.equal(iconNames(box)[0], "SquareCheck");
+  assert.ok(parseFloat(box.style["min-height"]) >= 44);
+  assert.ok(box.text.includes("남은 것만"));
+  r.press(box);
+  assert.deepEqual(r.calls.remainingOnly, [false], "pressing asks the screen to turn it off");
+  const off = await render({ screen: "epic", data: { epic: epics[12], approvals: UI.data.approvals }, remainingOnly: false });
+  assert.equal(off.byTestID("task").length, 5);
+  const [offBox] = checkboxOf(off);
+  assert.deepEqual([offBox.attrs["aria-checked"], offBox.attrs["data-checked"], iconNames(offBox)[0]], ["false", "false", "Square"]);
+  off.press(offBox);
+  assert.deepEqual(off.calls.remainingOnly, [true]);
+
+  const finished = clone(epics[12]);
+  for (const t of bodyOf(finished).tasks) t.done = true;
+  const none = await render({ screen: "epic", data: { epic: finished } });
+  assert.equal(none.byTestID("task").length, 0);
+  assert.ok(texts(none.root).some((t) => t.text === "남은 태스크 없음"), "the muted empty line");
+  const oof = clone(epics[12]);
+  bodyOf(oof).taskOutOfFormat = ["내용 없는 줄"];
+  const oofView = await render({ screen: "epic", data: { epic: oof } });
+  assert.deepEqual(oofView.byTestID("fold").map((f) => f.text), ["형식 밖 줄 1개"], "the 형식 밖 group stays (folded) with the checkbox on");
+
+  const noPr = clone(epics[12]);
+  noPr.prs = unknownOf("github", noPr.prs.checkedAt);
+  const withWarn = await render({ screen: "epic", data: { epic: noPr } });
+  const [warnBox] = checkboxOf(withWarn);
+  const body = parentOf(withWarn.root, warnBox)!;
+  assert.equal(body.children[1], warnBox, "the checkbox is the pane body's first child (after the header)");
+  assert.equal(body.children[2].testID, "warn", "the 「PR …」 warn line comes below it");
+  assert.equal(box.label, "남은 것만 보기");
+  const blind = clone(epics[12]);
+  blind.epic = unknownOf("github", blind.epic.checkedAt);
+  assert.equal(checkboxOf(await render({ screen: "epic", data: { epic: blind } })).length, 0, "an unread body has no checkbox");
+
+  const screen = readFileSync(join(PLUGIN_DIR, "client", "screen.tsx"), "utf8");
+  const relay = screen.slice(screen.indexOf("function RelayScreen"), screen.indexOf("function overviewValues"));
+  assert.match(relay, /const \[remainingOnly, setRemainingOnly\] = useState\(true\)/, "one boolean, on first, held by RelayScreen (outside the tab switch)");
+  assert.match(relay, /<EpicDetail[^]*?remainingOnly=\{remainingOnly\} onRemainingOnly=\{setRemainingOnly\}/);
+  const epicSource = readFileSync(join(PLUGIN_DIR, "client", "epic.tsx"), "utf8");
+  assert.doesNotMatch(epicSource.slice(epicSource.indexOf("function Tasks"), epicSource.indexOf("const SHOWN_LOGS")), /const \[remaining/, "the task pane keeps no copy of the value");
+});
+
+/** #41's eight T-tasks all open, candidates at the 3rd and 5th place (T3, T5), every other verdict a plain reason. */
+function candidateEpic(): EpicOutput {
+  const e = parallelEpic41();
+  const body = bodyOf(e);
+  for (const t of body.tasks) t.done = false;
+  e.parallel = {
+    state: "fresh", source: "github", checkedAt: body.logs[0].createdAt,
+    value: body.tasks.map((t) => ({ id: t.id!, candidate: t.id === "T3" || t.id === "T5", reason: t.id === "T3" || t.id === "T5" ? null : "deps-pending" })),
+  };
+  return e;
+}
+
+test("C161 (R93·D124): candidates first in original order, then the rest; each row keeps its own status and PR chips; unread verdicts keep the original order", async () => {
+  const epic = candidateEpic();
+  const r = await render({ screen: "epic", data: { epic }, remainingOnly: false });
+  assert.deepEqual(taskIds(r), ["T3", "T5", "T1", "T2", "T4", "T6", "T7", "T8"]);
+  const rows = r.byTestID("task");
+  assert.deepEqual(rows.map((row) => buttons(row).some((b) => b.text === "병렬")), [true, true, false, false, false, false, false, false]);
+  const status = taskStatus(epic, undefined, nowMs);
+  const ids = bodyOf(epic).tasks.map((t) => t.id);
+  rows.forEach((row, i) => {
+    const id = taskIds(r)[i];
+    assert.equal(iconNames(row)[0], TASK_ICON[status[ids.indexOf(id)].status].icon, `${id}: its own status icon`);
+  });
+  assert.equal(iconNames(rows[2])[0], "SquareDot", "T1 is current although it is drawn third");
+  const links = epic.prs.state === "unknown" ? [] : epic.prs.value.links;
+  assert.ok(links.length > 0);
+  for (const link of links) {
+    const chips = r.byTestID("task").filter((row) => row.text.includes(`#${link.number}`)).map((row) => taskIds(r)[rows.indexOf(row)]);
+    assert.deepEqual(chips, link.taskIds, `PR #${link.number} stays on its own task`);
+  }
+  const blind = candidateEpic();
+  blind.parallel = unknownOf("github", bodyOf(blind).logs[0].createdAt);
+  const original = await render({ screen: "epic", data: { epic: blind }, remainingOnly: false });
+  assert.deepEqual(taskIds(original), ["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8"]);
+  assert.equal(original.byTestID("task").filter((row) => buttons(row).some((b) => b.text === "병렬")).length, 0);
+  const idsOf = (rs: ReturnType<typeof taskRows>) => rs.map((x) => x.task.id);
+  assert.deepEqual(idsOf(taskRows(epic, undefined, nowMs, false)), ["T3", "T5", "T1", "T2", "T4", "T6", "T7", "T8"]);
+  const mixed = parallelEpic41();
+  assert.deepEqual(idsOf(taskRows(mixed, undefined, nowMs, false)), ["T6", "T1", "T2", "T3", "T4", "T5", "T7", "T8"]);
+  assert.deepEqual(idsOf(taskRows(mixed, undefined, nowMs, true)), ["T6", "T5", "T7", "T8"], "done tasks dropped, order kept");
+  assert.deepEqual(taskRows(mixed, undefined, nowMs, true).map((x) => [x.task.id, x.status, x.verdict?.candidate]), [["T6", "wait", true], ["T5", "current", false], ["T7", "wait", false], ["T8", "wait", false]]);
+});
+
+test("C162 (R94·B7·D125): log items fold to date + summary + a real 「막힘」; pressing one names and draws the open state with the full text", async () => {
+  const log = (over: Partial<ReturnType<typeof bodyOf>["logs"][number]>) => ({ ...bodyOf(epics[12]).logs[0], ...over });
+  assert.equal(logSummary(log({ done: "D", next: "N", extra: "E" })), "D");
+  assert.equal(logSummary(log({ done: null, next: "N", extra: "E" })), "N");
+  assert.equal(logSummary(log({ done: null, next: null, extra: "E" })), "E");
+  assert.equal(logSummary(log({ done: null, next: null, extra: null })), null);
+
+  const r = await renderEpic(12);
+  const [first, second] = r.byTestID("log");
+  const l = bodyOf(epics[12]).logs;
+  const insideButton = (root: RNode, n: RNode) => (pathTo(root, n) ?? []).some((p) => p.role === "button");
+  for (const [item, entry] of [[first, l[0]], [second, l[1]]] as const) {
+    const [toggle, ...more] = within(item, "log-toggle");
+    assert.ok(toggle && more.length === 0, "one toggle per item");
+    assert.equal(toggle.role, "button");
+    assert.equal(toggle.label, `${entry.date} 진행 로그 펼치기`);
+    assert.equal(toggle.attrs["aria-expanded"], "false");
+    assert.equal(iconNames(toggle)[0], "ChevronRight");
+    assert.ok(parseFloat(toggle.style["min-height"]) >= 44);
+    assert.equal(toggle.text, entry.date, "the button holds the date only");
+    assert.ok(!item.text.includes(entry.author), "the author is only in the open item");
+    assert.ok(!item.text.includes("다음"), "no 다음 label while folded");
+    const summary = within(item, "data").find((d) => d.text === entry.done);
+    assert.equal(summary?.attrs["data-lines"], "2");
+    assert.ok(summary && !insideButton(r.root, summary), "the summary is not under a button, whose name would hide it");
+  }
+  assert.equal(within(first, "warn").map((w) => w.text).join(), `막힘 · ${l[0].blocked}`, "a real 막힘 shows its warning line");
+  assert.equal(within(first, "warn")[0].attrs["data-lines"], "2");
+  assert.ok(!insideButton(r.root, within(first, "warn")[0]), "the 막힘 line is not under a button");
+  assert.equal(within(second, "warn").length, 0, "「없음…」 is not a block");
+
+  const empty = new Set<string>();
+  const one = toggleOpen(empty, "a");
+  assert.deepEqual([...one], ["a"]);
+  assert.equal(empty.size, 0, "the argument is not changed");
+  assert.deepEqual([...toggleOpen(one, "a")], [], "toggling again removes");
+  assert.deepEqual([...toggleOpen(one, "b")].sort(), ["a", "b"]);
+  const src = readFileSync(join(PLUGIN_DIR, "client", "epic.tsx"), "utf8");
+  assert.match(src, /<LogItem[^]*?open=\{open\.has\(key\)\}/, "each item's open comes from the Logs set");
+  assert.match(src, /setOpen\(\(prev\) => toggleOpen\(prev, key\)\)/, "an item's press toggles its key in the set");
+  assert.match(src, /<Logs key=\{`\$\{repo\}#\$\{issue\}`\}/, "another epic starts the Logs pane afresh");
+
+  let pressed = 0;
+  const closed = await component("LogItem", { log: l[0], open: false, onToggle: () => void pressed++ });
+  closed.press(closed.byTestID("log-toggle")[0]);
+  assert.equal(pressed, 1);
+  const open = await component("LogItem", { log: l[0], open: true, onToggle() {} });
+  const [item] = open.byTestID("log");
+  const [toggle] = within(item, "log-toggle");
+  assert.equal(toggle.label, `${l[0].date} 진행 로그 접기`);
+  assert.equal(toggle.attrs["aria-expanded"], "true");
+  assert.equal(iconNames(toggle)[0], "ChevronDown");
+  assert.equal(toggle.text, l[0].date);
+  for (const text of [l[0].author, "완료", l[0].done, "다음", l[0].next, "막힘", l[0].blocked]) assert.ok(item.text.includes(text!), `open: ${text}`);
+  for (const d of within(item, "data").filter((x) => x.text !== l[0].date)) assert.ok(!insideButton(open.root, d), `open: 「${d.text}」 is not under a button`);
+  assert.deepEqual(all(item).filter((n) => n.attrs["data-lines"] !== undefined), [], "the open item cuts no line");
+  const extra = await component("LogItem", { log: log({ extra: "그 밖 글" }), open: true, onToggle() {} });
+  assert.ok(extra.root.text.includes("그 밖 글"));
+});
+
+test("C163 (R95·R28): the new checkbox and log states keep the fixed-text budget and the common assertions, with no new icon name", async () => {
+  const { ICON_NAMES } = await import("../client/logic/icons");
+  const before = [...ICON_NAMES];
+  for (const remainingOnly of [true, false]) {
+    for (const n of [41, 12]) {
+      const r = await renderScreen({ screen: "epic", data: { epic: epics[n], ...(n === 12 ? { approvals: UI.data.approvals } : {}) }, now: nowOf(n), remainingOnly });
+      assertChunksShort(r, `C163 #${n} ${remainingOnly}`);
+      assertScreenCommon(r, `C163 #${n} ${remainingOnly}`);
+      for (const row of r.byTestID("task")) assert.ok(fixedLength(row) <= 16);
+    }
+  }
+  const finished = clone(epics[12]);
+  for (const t of bodyOf(finished).tasks) t.done = true;
+  assertChunksShort(await render({ screen: "epic", data: { epic: finished } }), "C163 empty");
+  const open = await component("LogItem", { log: bodyOf(epics[12]).logs[0], open: true, onToggle() {} });
+  assertChunksShort(open, "C163 open log");
+  assertScreenCommon(open, "C163 open log");
+  assert.deepEqual(ICON_NAMES, before);
+  for (const name of ["Square", "SquareCheck", "ChevronRight", "ChevronDown"]) assert.ok(ICON_NAMES.includes(name));
+});
+
+const trio = (): EpicOutput => {
+  const e = clone(epics[12]);
+  const body = bodyOf(e);
+  body.taskOutOfFormat = ["하나", "둘", "셋"];
+  const raw = (author: string, text: string) => ({ author, createdAt: body.logs[0].createdAt, text });
+  body.untrusted = [raw("stranger", "낯선 글")];
+  body.outOfFormat = [raw("dev", "옛 양식"), raw("dev", "다른 양식")];
+  return e;
+};
+
+test("C172 (R99·D130): 형식 밖 / 신뢰 안 됨 lines fold per group behind one count button each, closed by default", async () => {
+  assert.equal(foldLabel("task", 3), "형식 밖 줄 3개");
+  assert.equal(foldLabel("untrusted", 1), "신뢰 안 됨 1건");
+  assert.equal(foldLabel("format", 2), "형식 밖 기록 2건");
+  for (const g of ["task", "untrusted", "format"] as const) assert.equal(foldLabel(g, 0), null, `${g}: no button for an empty group`);
+
+  const r = await render({ screen: "epic", data: { epic: trio(), approvals: UI.data.approvals } });
+  const folds = r.byTestID("fold");
+  assert.deepEqual(folds.map((f) => f.text), ["형식 밖 줄 3개", "신뢰 안 됨 1건", "형식 밖 기록 2건"]);
+  for (const f of folds) {
+    assert.equal(f.role, "button");
+    assert.equal(f.label, `${f.text} 펼치기`);
+    assert.ok(!f.text.includes("펼치기") && !f.text.includes("접기"));
+    assert.equal(iconNames(f)[0], "ChevronRight");
+    assert.ok(parseFloat(f.style["min-height"]) >= 44);
+    assert.equal(f.attrs["aria-expanded"], "false");
+  }
+  assert.ok(r.byTestID("warn").every((w) => !/^(형식 밖|신뢰 안 됨) ·/.test(w.text)), "no group's lines are drawn while folded");
+  const calm = await render({ screen: "epic", data: { epic: epics[12], approvals: UI.data.approvals } });
+  assert.equal(calm.byTestID("fold").length, 0, "no lines, no button");
+
+  let pressed = 0;
+  const closed = await component("Fold", { label: "형식 밖 줄 3개", open: false, onToggle: () => void pressed++, children: "본문 줄" });
+  closed.press(closed.byTestID("fold")[0]);
+  assert.equal(pressed, 1);
+  assert.ok(!closed.root.text.includes("본문 줄"));
+  const open = await component("Fold", { label: "형식 밖 줄 3개", open: true, onToggle() {}, children: "본문 줄" });
+  assert.equal(open.byTestID("fold")[0].label, "형식 밖 줄 3개 접기");
+  assert.equal(iconNames(open.byTestID("fold")[0])[0], "ChevronDown");
+  assert.ok(open.root.text.includes("본문 줄"));
+
+  const src = readFileSync(join(PLUGIN_DIR, "client", "epic.tsx"), "utf8");
+  assert.match(src, /<Fold label=\{foldLabel\("task"[^]*?open=\{foldOpen\}[^]*?onToggle=\{\(\) => setFoldOpen\(!foldOpen\)\}/, "the task lines fold on the pane's own state");
+  assert.match(src, /<Fold label=\{foldLabel\("untrusted"[^]*?open=\{folds\.has\("untrusted"\)\}[^]*?setFolds\(\(prev\) => toggleOpen\(prev, "untrusted"\)\)/, "untrusted folds on its own key");
+  assert.match(src, /<Fold label=\{foldLabel\("format"[^]*?open=\{folds\.has\("format"\)\}[^]*?setFolds\(\(prev\) => toggleOpen\(prev, "format"\)\)/, "format folds on its own key");
+  assert.match(src, /<Tasks key=\{`\$\{repo\}#\$\{issue\}`\}/, "another epic folds the task lines again");
+});
+
+test("C173 (R100·D131): a truncated PR list is one pane-level warn, not one per row, and only while a shown row lacks a PR", async () => {
+  const cut = clone(epics[41]);
+  if (cut.prs.state === "unknown") throw new Error("fixture");
+  cut.prs.value.unlinked = "확인 안 됨 — 목록 잘림";
+  const r = await render({ screen: "epic", data: { epic: cut } });
+  const rows = r.byTestID("task");
+  assert.ok(rows.some((row) => within(row, "pr").length === 0), "a shown row has no PR");
+  for (const row of rows) assert.ok(!row.text.includes("목록 잘림"), "no per-row 목록 잘림");
+  const warns = r.byTestID("warn").filter((w) => w.text.includes("목록 잘림"));
+  assert.deepEqual(warns.map((w) => w.text), ["PR 확인 안 됨 — 목록 잘림"]);
+  const order = all(r.root);
+  assert.ok(order.indexOf(checkboxOf(r)[0]) < order.indexOf(warns[0]) && order.indexOf(warns[0]) < order.indexOf(rows[0]), "below the checkbox, above the rows");
+  const hiddenOnly = clone(epics[41]);
+  if (hiddenOnly.prs.state === "unknown") throw new Error("fixture");
+  hiddenOnly.prs.value.unlinked = "확인 안 됨 — 목록 잘림";
+  const openIds = new Set(bodyOf(hiddenOnly).tasks.filter((t) => !t.done).map((t) => t.id));
+  hiddenOnly.prs.value.links = [{ number: 998, title: "open ones", url: "https://github.com/example/web/pull/998", state: "OPEN", taskIds: [...openIds] as string[] }];
+  const hidden = await render({ screen: "epic", data: { epic: hiddenOnly } });
+  assert.ok(hidden.byTestID("task").every((row) => within(row, "pr").length === 1), "every shown row has a PR");
+  assert.equal(hidden.byTestID("warn").filter((w) => w.text.includes("목록 잘림")).length, 0, "done rows without a PR are hidden: no line");
+  const shownToo = await render({ screen: "epic", data: { epic: hiddenOnly }, remainingOnly: false });
+  assert.equal(shownToo.byTestID("warn").filter((w) => w.text.includes("목록 잘림")).length, 1, "the same rows drawn: the line returns");
+  const linked = clone(cut);
+  if (linked.prs.state === "unknown") throw new Error("fixture");
+  linked.prs.value.links.push({ number: 999, title: "all", url: "https://github.com/example/web/pull/999", state: "OPEN", taskIds: bodyOf(linked).tasks.map((t) => t.id!) });
+  const full = await render({ screen: "epic", data: { epic: linked } });
+  assert.equal(full.byTestID("warn").filter((w) => w.text.includes("목록 잘림")).length, 0, "every shown row has a PR: no line");
 });

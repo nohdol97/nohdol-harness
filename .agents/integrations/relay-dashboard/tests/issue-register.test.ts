@@ -60,6 +60,7 @@ const READ_SAMPLES: Record<ReadCommand["kind"], ReadCommand> = {
   "paseo-inspect": { kind: "paseo-inspect", agentId: LAST },
   "paseo-provider-ls": { kind: "paseo-provider-ls" },
   "paseo-successors": { kind: "paseo-successors", agentId: LAST },
+  "paseo-workspace-ls": { kind: "paseo-workspace-ls" },
   context: { kind: "context", agentId: LAST },
 };
 const CONTROL_SAMPLES: Record<ControlCommand["kind"], ControlCommand> = {
@@ -67,6 +68,7 @@ const CONTROL_SAMPLES: Record<ControlCommand["kind"], ControlCommand> = {
   "paseo-send": { kind: "paseo-send", agentId: LAST, behavior: "steer", message: "m" },
   "paseo-stop": { kind: "paseo-stop", agentId: LAST },
   "paseo-detach": { kind: "paseo-detach", agentId: LAST },
+  "paseo-workspace-rename": { kind: "paseo-workspace-rename", workspaceId: "wks_0123456789abcdef", title: "#47" },
   "gh-add-epic-label": { kind: "gh-add-epic-label", repo: "o/r", issue: 47 },
   "gh-create-epic-label": { kind: "gh-create-epic-label", repo: "o/r" },
 };
@@ -882,4 +884,13 @@ test("C114 (R63): a label create that succeeds while the label edit fails leaves
   const ok = await registerAfter(() => {}, {}, (w) => (w.labelDefs = []));
   accepted(ok.result);
   assert.notEqual(labeledAt(ok.s.exec, REPO), null);
+});
+
+// ---- C166 (R96): the first session names a new workspace too ----
+
+test("C166 (R96·R20): a register's first session renames the one new workspace to the issue title", async () => {
+  const { s, result } = await registerAfter(() => {}, {}, (w) => (w.created = [{ workspaceId: "wks_aaaaaaaaaaaaaaaa" }]));
+  const done = accepted(result);
+  assert.deepEqual(s.calls.map((c) => c.args).filter((a) => a[0] === "workspace"), [["workspace", "ls", "--json"], ["workspace", "ls", "--json"], ["workspace", "rename", "wks_aaaaaaaaaaaaaaaa", `#${ISSUE} ${TITLE}`]]);
+  assert.ok(done.steps.some((st) => st.step === "workspace" && st.ok));
 });

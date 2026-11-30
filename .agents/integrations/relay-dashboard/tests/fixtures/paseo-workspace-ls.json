@@ -1,0 +1,17 @@
+{
+  "_source": {
+    "command": "paseo workspace ls --json",
+    "measuredAt": "2026-11-30",
+    "note": "Paseo 0.18.1; one item's shape, sample values replaced; cwd is absolute (unlike inspect's ~-abbreviated Cwd)"
+  },
+  "data": [
+    {
+      "workspaceId": "wks_0123456789abcdef",
+      "project": "sample-project",
+      "name": "main",
+      "isolation": "local",
+      "cwd": "/home/user/sample-project",
+      "background": false
+    }
+  ]
+}

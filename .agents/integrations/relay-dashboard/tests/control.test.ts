@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { epicLabel } from "../server/epic-label";
+import { workspaceTitle } from "../server/model";
 import { approvalsRpc, epicRpc, type ApprovalsOutput, type EpicOutput } from "../shared/contracts";
 import { approveRpc, controlResult, type ControlResult } from "../shared/control-contracts";
 import { delivery } from "../shared/delivery";
@@ -100,7 +101,7 @@ test("C24 resume runs the fixed argv then detaches the new id", async () => {
     "run", "--no-wait", "--json", "--provider", "claude/claude-opus-5-5", "--mode", "auto", "--thinking", "medium",
     "--cwd", root, "--label", `handoff-from=${LAST}`, "--label", `relay-epic=${epicLabel(EPIC)}`, prompt,
   ]);
-  assert.deepEqual(all.slice(at + 1), [["agent", "detach", NEW]]);
+  assert.deepEqual(all.slice(at + 1), [["agent", "detach", NEW], WS_LS]);
   // A provider outside `provider ls` is refused before run (C24 「검증된 --provider」).
   const other = setupControl();
   rejected(await other.control.resume(resumeInput({ provider: "codex" })), "provider-invalid");
@@ -780,7 +781,7 @@ test("C83 (R47·R20): an accepted run is the exact paseo run argv with relay-tas
     "--label", `relay-epic=${epicLabel(EPIC)}`, "--label", "relay-task=T3", parallelPrompt(T3_LINE),
   ]);
   assert.ok(!all[at].some((a) => a.startsWith("handoff-from=")), "no handoff-from");
-  assert.deepEqual(all.slice(at + 1), [["agent", "detach", NEW]]);
+  assert.deepEqual(all.slice(at + 1), [["agent", "detach", NEW], WS_LS]);
 });
 
 /** The main chain PREV→LAST has ended; the latest 「다음」 names T3, whose lane holds a live session created after LAST. */
@@ -902,4 +903,120 @@ test("C81 (R47): a task without a verdict (done or absent) closes the preview as
     const preview = parallelPreviewOutput.parse(await s.control.parallelPreview({ repo: REPO, issue: ISSUE, task }));
     assert.deepEqual([preview.open, preview.blocked, preview.prompt, preview.expectedTask], [false, "not-candidate", "", task === "T1" ? "T1 스펙" : null], task);
   }
+});
+
+// ---- R96·R97 new workspace name (C166–C167) ----
+
+const WKS_NEW = "wks_aaaaaaaaaaaaaaaa";
+const WKS_TWO = "wks_bbbbbbbbbbbbbbbb";
+const WS_LS = ["workspace", "ls", "--json"];
+const WS_WARNING = "워크스페이스 이름 확인 안 됨 — Paseo에서 바꾸세요";
+const launchCalls = (all: string[][]) => all.filter((a) => a[0] === "workspace" || a[0] === "run" || (a[0] === "agent" && a[1] === "detach")).map((a) => (a[0] === "run" ? ["run"] : a));
+const accept = (r: ControlResult) => {
+  assert.equal(parsed(r).status, "accepted", JSON.stringify(r));
+  return r as Extract<ControlResult, { status: "accepted" }>;
+};
+const renames = (all: string[][]) => all.filter((a) => a[0] === "workspace" && a[1] === "rename");
+
+test("C166 (R96·R20): resume reads workspace ls, runs, detaches, reads again, then renames the one new workspace to the epic title", async () => {
+  const world = new ControlWorld();
+  world.created = [{ workspaceId: WKS_NEW }];
+  const { control, argv } = setupControl(world);
+  const out = accept(await control.resume(resumeInput()));
+  assert.deepEqual(launchCalls(argv()), [WS_LS, ["run"], ["agent", "detach", NEW], WS_LS, ["workspace", "rename", WKS_NEW, `#${ISSUE} ${TITLE}`]]);
+  assert.deepEqual(out.steps, [{ step: "run", ok: true }, { step: "detach", ok: true }, { step: "workspace", ok: true }]);
+  assert.deepEqual(out.warnings, []);
+});
+
+test("C166 (R96): no new workspace after the run — no rename, no warning, no workspace step", async () => {
+  const { control, argv } = setupControl();
+  const out = accept(await control.resume(resumeInput()));
+  assert.deepEqual(launchCalls(argv()), [WS_LS, ["run"], ["agent", "detach", NEW], WS_LS]);
+  assert.deepEqual(out.steps, [{ step: "run", ok: true }, { step: "detach", ok: true }]);
+  assert.deepEqual(out.warnings, []);
+});
+
+test("C166 (R96): an existing workspace with the run's cwd is never renamed (only a new id counts)", async () => {
+  const world = new ControlWorld();
+  const s = setupControl(world);
+  world.workspaces[0].cwd = s.root;
+  const out = accept(await s.control.resume(resumeInput()));
+  assert.deepEqual(renames(s.argv()), []);
+  assert.deepEqual(out.warnings, []);
+});
+
+test("C166 (R96): two new workspaces — no rename, warning, still accepted", async () => {
+  const world = new ControlWorld();
+  world.created = [{ workspaceId: WKS_NEW }, { workspaceId: WKS_TWO }];
+  const { control, argv } = setupControl(world);
+  const out = accept(await control.resume(resumeInput()));
+  assert.deepEqual(renames(argv()), []);
+  assert.deepEqual(out.warnings, [WS_WARNING]);
+  assert.equal(out.steps.some((s) => s.step === "workspace"), false);
+});
+
+test("C166 (R96): the new workspace's cwd differs from the run's --cwd — no rename, warning, still accepted", async () => {
+  const world = new ControlWorld();
+  world.created = [{ workspaceId: WKS_NEW, cwd: "/elsewhere" }];
+  const { control, argv } = setupControl(world);
+  const out = accept(await control.resume(resumeInput()));
+  assert.deepEqual(renames(argv()), []);
+  assert.deepEqual(out.warnings, [WS_WARNING]);
+});
+
+for (const [which, call] of [["before", 1], ["after", 2]] as const) {
+  test(`C166 (R96): the ${which} workspace read failing — no rename, warning, still accepted`, async () => {
+    const world = new ControlWorld();
+    // Only the run's own workspace exists, so a missing guard would see exactly one new id and rename it.
+    world.workspaces = [];
+    world.created = [{ workspaceId: WKS_NEW }];
+    world.wsLsFail.add(call);
+    const { control, argv } = setupControl(world);
+    const out = accept(await control.resume(resumeInput()));
+    assert.deepEqual(renames(argv()), []);
+    assert.deepEqual(out.warnings, [WS_WARNING]);
+  });
+}
+
+test("C166 (R96): a failed before read while Paseo reuses the root's workspace never renames that workspace", async () => {
+  const world = new ControlWorld();
+  const s = setupControl(world);
+  world.workspaces[0].cwd = s.root;
+  world.wsLsFail.add(1);
+  const out = accept(await s.control.resume(resumeInput()));
+  assert.deepEqual(renames(s.argv()), []);
+  assert.deepEqual(out.warnings, [WS_WARNING]);
+});
+
+test("C166 (R96): a failed rename is step workspace false plus the warning, still accepted with the new session", async () => {
+  const world = new ControlWorld();
+  world.created = [{ workspaceId: WKS_NEW }];
+  world.failing.add("workspace-rename");
+  const { control } = setupControl(world);
+  const out = accept(await control.resume(resumeInput()));
+  assert.deepEqual(out.steps, [{ step: "run", ok: true }, { step: "detach", ok: true }, { step: "workspace", ok: false }]);
+  assert.deepEqual(out.warnings, [WS_WARNING]);
+  assert.equal(out.newAgentId, NEW);
+});
+
+test("C166 (R96·R97): a parallel run names the workspace with the task id", async () => {
+  const world = parallelWorld();
+  world.created = [{ workspaceId: WKS_NEW }];
+  const { control, argv } = setupControl(world);
+  accept(await control.parallel(parallelInput()));
+  assert.deepEqual(launchCalls(argv()), [WS_LS, ["run"], ["agent", "detach", NEW], WS_LS, ["workspace", "rename", WKS_NEW, `#${ISSUE} T3 ${TITLE}`]]);
+});
+
+test("C167 (R97): workspaceTitle forms, control characters, whitespace and the 80-code-point cut", () => {
+  assert.equal(workspaceTitle(47, "기존 이슈 등록"), "#47 기존 이슈 등록");
+  assert.equal(workspaceTitle(47, "기존 이슈 등록", "T3"), "#47 T3 기존 이슈 등록");
+  assert.equal(workspaceTitle(47, null), "#47");
+  assert.equal(workspaceTitle(47, null, "T3"), "#47 T3");
+  assert.equal(workspaceTitle(47, "  a\tb\n\n c\u0007d  "), "#47 a b c d");
+  const exact = "가".repeat(80 - "#47 ".length);
+  assert.equal(workspaceTitle(47, exact), `#47 ${exact}`);
+  const cut = workspaceTitle(47, `${exact}가`);
+  assert.equal([...cut].length, 80);
+  assert.equal(cut, `#47 ${"가".repeat(80 - "#47 ".length - 1)}…`);
+  assert.equal([...workspaceTitle(47, "😀".repeat(100))].length, 80);
 });

@@ -259,3 +259,19 @@ test("C18: <private> spans become 「비공개 N줄 숨김」; an unclosed tag h
   assert.equal(redactPrivate("keep\n<private>\nsecret one\nsecret two"), "keep\n「비공개 2줄 숨김」");
   assert.equal(redactPrivate("plain"), "plain");
 });
+
+test("C171 (R98·R7): 「(YYYY-MM-DD, 덧붙임)」 heading is a log dated by the first value; no-comma and reversed forms stay 형식 밖; untrusted stays 신뢰 안 됨", () => {
+  const body = (head: string) => `${head}\n- 완료: 하나\n- 다음: 둘`;
+  const digest = parseComments([
+    comment("### 진행 로그 (2026-11-21)\n- 다음: 옛 다음", "2026-11-21T00:00:00Z"),
+    comment(body("### 진행 로그 (2026-11-23, 세션 pki-phase2h 종료)"), "2026-11-23T00:00:00Z"),
+    comment(body("### 진행 로그 (2026-11-24，전각 쉼표)"), "2026-11-24T00:00:00Z", "MEMBER", "full"),
+    comment(body("### 진행 로그 (2026-11-25 세션)"), "2026-11-25T00:00:00Z", "OWNER", "nocomma"),
+    comment(body("### 진행 로그 (세션, 2026-11-26)"), "2026-11-26T00:00:00Z", "OWNER", "reversed"),
+    comment(body("### 진행 로그 (2026-11-27, 낯선 사람)"), "2026-11-27T00:00:00Z", "NONE", "stranger"),
+  ]);
+  assert.deepEqual(digest.logs.map((l) => [l.date, l.done, l.next]), [["2026-11-24", "하나", "둘"], ["2026-11-23", "하나", "둘"], ["2026-11-21", null, "옛 다음"]]);
+  assert.equal(digest.latestNext, "둘", "the newest accepted log decides the latest 다음");
+  assert.deepEqual(digest.outOfFormat.map((c) => c.author).sort(), ["nocomma", "reversed"]);
+  assert.deepEqual(digest.untrusted.map((c) => c.author), ["stranger"]);
+});

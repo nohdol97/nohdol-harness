@@ -31,6 +31,8 @@ export interface RenderInput {
   epicKey?: { repo: string; issue: number };
   /** The 「overview」 screen's `ui` over `OVERVIEW_UI` (the screen's own first value); its presses go nowhere. */
   overviewUi?: Partial<OverviewUi>;
+  /** The epic detail's 「남은 것만」 value (R92); the screen's own first value, `true`, when absent. */
+  remainingOnly?: boolean;
 }
 export interface RNode {
   type: string;
@@ -53,6 +55,8 @@ export interface Rendered {
     openApprovals: number; openEpic: { repo: string; issue: number }[]; openAgent: string[]; openExternalUrl: string[];
     /** #46: the epic detail's `onParallel(task)` calls. */
     parallel: { repo: string; issue: number; task: string }[];
+    /** The epic detail's `onRemainingOnly(on)` calls. */
+    remainingOnly: boolean[];
     /** Every RPC a component sent during or after this render, refused by the seam. */
     rpc: { name: string; input: unknown }[];
   };
@@ -95,7 +99,7 @@ export async function renderScreen(input: RenderInput): Promise<Rendered> {
   const { data } = input;
   const nowMs = Date.parse(input.now);
   const compact = input.compact ?? false;
-  const calls: Rendered["calls"] = { openApprovals: 0, openEpic: [], openAgent: [], openExternalUrl: [], parallel: [], rpc: [] };
+  const calls: Rendered["calls"] = { openApprovals: 0, openEpic: [], openAgent: [], openExternalUrl: [], parallel: [], remainingOnly: [], rpc: [] };
   const epicKey = data.epic ? { repo: data.epic.repo, issue: data.epic.number } : input.epicKey;
   b.hostState.reset();
   calls.openExternalUrl = b.hostState.externalUrls;
@@ -137,6 +141,8 @@ export async function renderScreen(input: RenderInput): Promise<Rendered> {
     onOpen: (repo: string, issue: number) => void calls.openEpic.push({ repo, issue }),
     onOpenEpic: (repo: string, issue: number) => void calls.openEpic.push({ repo, issue }),
     onOpenApprovals: () => void calls.openApprovals++,
+    remainingOnly: input.remainingOnly ?? true,
+    onRemainingOnly: (on: boolean) => void calls.remainingOnly.push(on),
     onParallel: (task: string) => {
       if (!epicKey) throw new Error("render seam: onParallel needs data.epic or epicKey");
       calls.parallel.push({ ...epicKey, task });

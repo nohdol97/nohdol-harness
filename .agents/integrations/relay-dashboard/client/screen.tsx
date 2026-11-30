@@ -33,6 +33,8 @@ function RelayScreen({ theme, layout, navigation }: PluginScreenProps) {
   const [parallel, setParallel] = useState<{ repo: string; issue: number; task: string } | null>(null);
   // D116: the overview's grouping, presses, query and archive toggle last while the screen is up, across inner tabs.
   const [overviewUi, setOverviewUi] = useState<OverviewUi>(OVERVIEW_UI);
+  // D123: the 「남은 것만」 checkbox (R92) is one value for every epic, kept across inner tabs, not saved (R5).
+  const [remainingOnly, setRemainingOnly] = useState(true);
   const refresh = useRefresh(selected);
   const badge = pendingBadge(useApprovals().data);
   const overview = useOverview().data;
@@ -64,7 +66,7 @@ function RelayScreen({ theme, layout, navigation }: PluginScreenProps) {
       </View>
       {tab === "overview" ? <Overview {...common} ui={overviewUi} onUi={setOverviewUi} onOpen={(repo, issue) => { setSelected({ repo, issue }); setTab("epic"); }} onOpenApprovals={() => setTab("approvals")} /> : null}
       {tab === "epic" && selected ? (
-        <EpicDetail {...common} repo={selected.repo} issue={selected.issue} onOpenApprovals={() => setTab("approvals")} onParallel={(task) => setParallel({ ...selected, task })}>
+        <EpicDetail {...common} repo={selected.repo} issue={selected.issue} onOpenApprovals={() => setTab("approvals")} onParallel={(task) => setParallel({ ...selected, task })} remainingOnly={remainingOnly} onRemainingOnly={setRemainingOnly}>
           {parallel && parallel.repo === selected.repo && parallel.issue === selected.issue ? (
             <ParallelSession key={parallel.task} {...common} {...parallel} onClose={() => setParallel(null)} />
           ) : null}

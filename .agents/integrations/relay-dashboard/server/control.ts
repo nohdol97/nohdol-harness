@@ -15,7 +15,7 @@ import { epicLabel } from "./epic-label";
 import { EPIC_LABEL, sendableText, type ExecOutcome, type Executor, type ReadCommand, type Tools } from "./executor";
 import { NOT_FOUND_STDERR, registerFingerprint, registerVerdict } from "./issue-register";
 import {
-  buildLanes, chainMembers, isAlive, parseChecklist, parseComments, resumePrompt, sameLogin, taskLine, type ChainNode, type GhIssue, type Read,
+  buildLanes, chainMembers, isAlive, parseChecklist, parseComments, resumePrompt, sameLogin, taskLine, workspaceTitle, type ChainNode, type GhIssue, type Read,
 } from "./model";
 import { epicVerdict, nextHeadTask, type Verdict } from "./parallel";
 import type { ServiceDeps } from "./service";
@@ -78,6 +78,8 @@ const inspectSettings = inspectInfo.extend({
 });
 type InspectSettings = z.infer<typeof inspectSettings>;
 const providerList = z.array(z.object({ provider: z.string(), modes: z.string().nullable().optional() }));
+const workspaceList = z.array(z.object({ workspaceId: z.string(), cwd: z.string() }));
+const WORKSPACE_WARNING = "워크스페이스 이름 확인 안 됨 — Paseo에서 바꾸세요";
 const runOutput = z.object({ agentId: z.string().regex(AGENT_ID) });
 
 type Blocked = NonNullable<ResumePreviewOutput["blocked"]>;
@@ -295,7 +297,8 @@ export function createControl({ exec, readSettings, now = Date.now }: ServiceDep
   }
 
   type LaunchInput = { provider: string; model: string | null; mode: string | null; thinking: string | null; prompt: string };
-  type LaunchTarget = { epic: string; handoffFrom: string | null; task?: string };
+  /** `workspaceName`: R97's title for a workspace this run creates; the rest goes to `paseo run`. */
+  type LaunchTarget = { epic: string; handoffFrom: string | null; task?: string; workspaceName: string };
 
   /** R14's provider and mode checks, before anything is written (D90): the mode to pass, or the result that ends the change. */
   async function providerCheck(tools: Tools, input: LaunchInput, info: InspectSettings | null): Promise<{ mode: string | null } | { result: ControlResult }> {
@@ -308,10 +311,26 @@ export function createControl({ exec, readSettings, now = Date.now }: ServiceDep
   }
 
   /**
-   * `paseo run` and the detach of the new id (R14, R47, D41). `held`: the daemon may have the new session — `run`
-   * exited 0 (with or without a readable id) or timed out (R55).
+   * R96: rename the workspace `run` created — the one id in the list after that was not in the list before, with the
+   * run's cwd. None new (Paseo reused one) changes nothing; anything unclear warns and renames nothing.
    */
-  async function start(tools: Tools, input: LaunchInput, target: LaunchTarget): Promise<{ result: ControlResult; held: boolean }> {
+  async function nameWorkspace(tools: Tools, before: Read<{ workspaceId: string; cwd: string }[]>, title: string) {
+    const after = before.ok ? await read({ kind: "paseo-workspace-ls" }, tools, workspaceList, "paseo") : before;
+    if (!before.ok || !after.ok) return { steps: [], warnings: [WORKSPACE_WARNING] };
+    const known = new Set(before.value.map((w) => w.workspaceId));
+    const fresh = after.value.filter((w) => !known.has(w.workspaceId));
+    if (fresh.length === 0) return { steps: [], warnings: [] };
+    if (fresh.length > 1 || fresh[0].cwd !== tools.harnessRoot) return { steps: [], warnings: [WORKSPACE_WARNING] };
+    const renamed = await exec({ kind: "paseo-workspace-rename", workspaceId: fresh[0].workspaceId, title }, tools);
+    return { steps: [{ step: "workspace" as const, ok: renamed.ok }], warnings: renamed.ok ? [] : [WORKSPACE_WARNING] };
+  }
+
+  /**
+   * `paseo run` and the detach of the new id (R14, R47, D41), then the new workspace's name (R96). `held`: the daemon
+   * may have the new session — `run` exited 0 (with or without a readable id) or timed out (R55).
+   */
+  async function start(tools: Tools, input: LaunchInput, { workspaceName, ...target }: LaunchTarget): Promise<{ result: ControlResult; held: boolean }> {
+    const before = await read({ kind: "paseo-workspace-ls" }, tools, workspaceList, "paseo");
     const run = await exec({
       kind: "paseo-run", provider: input.provider, model: input.model, mode: input.mode, thinking: input.thinking,
       cwd: tools.harnessRoot, ...target, prompt: input.prompt,
@@ -324,7 +343,8 @@ export function createControl({ exec, readSettings, now = Date.now }: ServiceDep
     if (!started.ok) return { result: failed([{ step: "run", ok: true }], [], "새 세션 id 확인 안 됨 — Paseo에서 확인"), held: true };
     const newAgentId = started.value.agentId;
     const detach = await exec({ kind: "paseo-detach", agentId: newAgentId }, tools);
-    return { result: accepted({ steps: [{ step: "run", ok: true }, { step: "detach", ok: detach.ok }], newAgentId }), held: true };
+    const named = await nameWorkspace(tools, before, workspaceName);
+    return { result: accepted({ steps: [{ step: "run", ok: true }, { step: "detach", ok: detach.ok }, ...named.steps], warnings: named.warnings, newAgentId }), held: true };
   }
 
   async function launch(tools: Tools, input: LaunchInput, info: InspectSettings | null, target: LaunchTarget): Promise<{ result: ControlResult; held: boolean }> {
@@ -377,7 +397,9 @@ export function createControl({ exec, readSettings, now = Date.now }: ServiceDep
     if (head !== null && (c.value.lanes.some((l) => l.task === head && l.nodes.some((n) => n.alive)) || launchedTasks(exec, epic, now()).includes(head))) {
       return rejected("lane-busy");
     }
-    const { result, held } = await launch(tools, input, g.info, { epic, handoffFrom: g.last?.agentId ?? null });
+    const { result, held } = await launch(tools, input, g.info, {
+      epic, handoffFrom: g.last?.agentId ?? null, workspaceName: workspaceTitle(input.issue, view.value.issue.title),
+    });
     if (held && input.lastAgentId === null) recordRoot(exec, epic, now());
     return result;
   });
@@ -434,7 +456,9 @@ export function createControl({ exec, readSettings, now = Date.now }: ServiceDep
     if (taskLine(s.issue.body, input.task) !== input.expectedTask) return rejected("task-changed");
     const epic = `${input.repo}#${input.issue}`;
     const info = s.chain.ok ? lastOf(s.chain.value).info : null;
-    const { result } = await launch(tools, input, info, { epic, handoffFrom: null, task: input.task });
+    const { result } = await launch(tools, input, info, {
+      epic, handoffFrom: null, task: input.task, workspaceName: workspaceTitle(input.issue, s.issue.title, input.task),
+    });
     // A run that succeeded holds the lane whether or not its output named the new session.
     if (result.status !== "rejected" && result.steps.some((st) => st.step === "run" && st.ok)) {
       recordLaunch(exec, { epic, task: input.task, agentId: result.status === "accepted" ? result.newAgentId : null, at: now() });
@@ -511,7 +535,7 @@ export function createControl({ exec, readSettings, now = Date.now }: ServiceDep
     if (!sendableText(input.prompt) || !input.prompt.trim()) return rejected("invalid-input");
     const { config, tools } = await setup();
     // The preview is not trusted: every row is applied again to fresh reads (R53). The lock above is row 9.
-    const { facts, labeled, labelReady, fingerprint } = await registerFacts(config, tools, input.repo, input.issue);
+    const { facts, labeled, labelReady, fingerprint, trusted } = await registerFacts(config, tools, input.repo, input.issue);
     const blocked = registerVerdict({ ...facts, busy: false });
     if (blocked === "github-unknown") return failed([], [], "GitHub 이슈 확인 안 됨 — 실행하지 않음, 다시 읽기");
     if (blocked === "paseo-unknown") return failed([], [], "Paseo 확인 안 됨 — 실행하지 않음, 다시 읽기");
@@ -538,7 +562,7 @@ export function createControl({ exec, readSettings, now = Date.now }: ServiceDep
       steps.push({ step: "label", ok: true });
     }
     const epic = `${input.repo}#${input.issue}`;
-    const { result, held } = await start(tools, launchInput, { epic, handoffFrom: null });
+    const { result, held } = await start(tools, launchInput, { epic, handoffFrom: null, workspaceName: workspaceTitle(input.issue, trusted?.title ?? null) });
     if (held) recordRoot(exec, epic, now());
     if (result.status === "rejected") return result;
     if (result.status === "accepted") return { ...result, steps: [...steps, ...result.steps], notice: skip ? LABEL_SKIPPED : null };

@@ -50,7 +50,7 @@ export const rejectReasons = [
 ] as const;
 
 export const stepOutcome = z.strictObject({
-  step: z.enum(["marker", "stop", "send", "run", "detach", "successors", "label-create", "label"]),
+  step: z.enum(["marker", "stop", "send", "run", "detach", "successors", "label-create", "label", "workspace"]),
   ok: z.boolean(),
 });
 

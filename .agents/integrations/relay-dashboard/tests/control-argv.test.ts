@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { epicLabel } from "../server/epic-label";
-import { MAX_OUTPUT_BYTES, RUN_TIMEOUT_MS, TIMEOUT_MS, controlArgv, createExecutor, type ControlCommand } from "../server/executor";
+import { MAX_OUTPUT_BYTES, RUN_TIMEOUT_MS, TIMEOUT_MS, controlArgv, createExecutor, readArgv, type ControlCommand } from "../server/executor";
 import { test } from "node:test";
 import { fakeRunner } from "./helpers";
 
@@ -152,4 +152,18 @@ test("C83 (R47·R20): a paseo-run task outside ^T\\d+[a-z]?$ is refused without 
   assert.deepEqual(controlArgv({ ...RUN, mode: null, thinking: null, handoffFrom: null, task: "T8a" }, TOOLS).args.slice(-5), [
     "--label", `relay-epic=${LABEL}`, "--label", "relay-task=T8a", "이어서 하자 — #43 제목. 첫 행동: T4",
   ]);
+});
+
+test("C168 (R20) workspace ls and rename argv; ids outside wks_ form and bad titles are refused", async () => {
+  assert.deepEqual(readArgv({ kind: "paseo-workspace-ls" }, TOOLS), { command: "paseo", args: ["workspace", "ls", "--json"] });
+  assert.deepEqual(controlArgv({ kind: "paseo-workspace-rename", workspaceId: "wks_0123456789abcdef", title: "#47 T3 제목" }, TOOLS), {
+    command: "paseo",
+    args: ["workspace", "rename", "wks_0123456789abcdef", "#47 T3 제목"],
+  });
+  const { run, calls } = fakeRunner(() => "");
+  const exec = createExecutor(run);
+  for (const [workspaceId, title] of [["wks_0123456789ABCDEF", "#1"], ["wks_0123456789abcde", "#1"], ["--all", "#1"], ["wks_0123456789abcdef", ""], ["wks_0123456789abcdef", "-x"]]) {
+    assert.deepEqual(await exec({ kind: "paseo-workspace-rename", workspaceId, title }, TOOLS), { ok: false, error: "rejected", exitCode: null, stdout: "" }, `${workspaceId} ${title}`);
+  }
+  assert.equal(calls.length, 0);
 });

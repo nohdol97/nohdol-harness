@@ -28,6 +28,7 @@ export type ReadCommand =
   | { kind: "paseo-inspect"; agentId: string }
   | { kind: "paseo-provider-ls" }
   | { kind: "paseo-successors"; agentId: string }
+  | { kind: "paseo-workspace-ls" }
   | { kind: "context"; agentId: string };
 
 /** Control commands (spec R14–R17, R19; 「시험 접점 (T0)」); argv built by `controlArgv`. */
@@ -36,15 +37,16 @@ export type ControlCommand =
   | { kind: "paseo-send"; agentId: string; behavior: "interrupt" | "steer"; message: string }
   | { kind: "paseo-stop"; agentId: string }
   | { kind: "paseo-detach"; agentId: string }
+  | { kind: "paseo-workspace-rename"; workspaceId: string; title: string }
   | { kind: "gh-add-epic-label"; repo: string; issue: number }
   | { kind: "gh-create-epic-label"; repo: string };
 
 export type Command = ReadCommand | ControlCommand;
 
 export const READ_KINDS = [
-  "gh-issue-list", "gh-issue-view", "gh-issue-labels", "gh-pr-list", "gh-repo-owner", "gh-label-list", "paseo-ls", "paseo-inspect", "paseo-provider-ls", "paseo-successors", "context",
+  "gh-issue-list", "gh-issue-view", "gh-issue-labels", "gh-pr-list", "gh-repo-owner", "gh-label-list", "paseo-ls", "paseo-inspect", "paseo-provider-ls", "paseo-successors", "paseo-workspace-ls", "context",
 ] as const;
-export const CONTROL_KINDS = ["paseo-run", "paseo-send", "paseo-stop", "paseo-detach", "gh-add-epic-label", "gh-create-epic-label"] as const;
+export const CONTROL_KINDS = ["paseo-run", "paseo-send", "paseo-stop", "paseo-detach", "paseo-workspace-rename", "gh-add-epic-label", "gh-create-epic-label"] as const;
 const controlKinds = new Set<string>(CONTROL_KINDS);
 const isControl = (cmd: Command): cmd is ControlCommand => controlKinds.has(cmd.kind);
 
@@ -77,6 +79,11 @@ const agent = (value: string) => {
 const issue = (value: number) => {
   if (!Number.isSafeInteger(value) || value < 1) throw new Refused("issue number");
   return String(value);
+};
+const WORKSPACE_ID = /^wks_[0-9a-f]{16}$/;
+const workspace = (value: string) => {
+  if (!WORKSPACE_ID.test(value)) throw new Refused("workspace id");
+  return value;
 };
 const FLAG_VALUE = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,39}$/;
 const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/;
@@ -143,6 +150,8 @@ export function readArgv(cmd: ReadCommand, tools: Tools): { command: string; arg
       return paseoArgv(tools, ["provider", "ls", "--json"]);
     case "paseo-successors":
       return paseoArgv(tools, ["ls", "-a", "-g", "--label", `handoff-from=${agent(cmd.agentId)}`, "--json"]);
+    case "paseo-workspace-ls":
+      return paseoArgv(tools, ["workspace", "ls", "--json"]);
     case "context":
       if (!isAbsolute(tools.harnessRoot)) throw new Refused("harnessRoot");
       return {
@@ -174,6 +183,8 @@ export function controlArgv(cmd: ControlCommand, tools: Tools): { command: strin
       return paseoArgv(tools, ["stop", agent(cmd.agentId)]);
     case "paseo-detach":
       return paseoArgv(tools, ["agent", "detach", agent(cmd.agentId)]);
+    case "paseo-workspace-rename":
+      return paseoArgv(tools, ["workspace", "rename", workspace(cmd.workspaceId), text(cmd.title)]);
     // The plugin's two GitHub writes (R56, R63, D80): the label name is this constant, never an input.
     case "gh-add-epic-label":
       return { command: "gh", args: ["issue", "edit", issue(cmd.issue), "--repo", repo(cmd.repo), "--add-label", EPIC_LABEL] };
