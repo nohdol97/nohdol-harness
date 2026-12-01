@@ -13,7 +13,7 @@ import { AGENT_ID } from "../shared/patterns";
 import { validateConfig, type Config } from "./config";
 import { epicLabel } from "./epic-label";
 import { fileOps, openGuarded, retrying } from "./file-guard";
-import { EPIC_LABEL, sendableText, type ExecOutcome, type Executor, type ReadCommand, type Tools } from "./executor";
+import { EPIC_LABEL, WORKSPACE_ID, sendableText, type ExecOutcome, type Executor, type ReadCommand, type Tools } from "./executor";
 import { NOT_FOUND_STDERR, registerFingerprint, registerVerdict } from "./issue-register";
 import {
   buildLanes, chainMembers, isAlive, parseChecklist, parseComments, resumePrompt, sameLogin, taskLine, workspaceTitle, type ChainNode, type GhIssue, type Read,
@@ -79,8 +79,10 @@ const inspectSettings = inspectInfo.extend({
 });
 type InspectSettings = z.infer<typeof inspectSettings>;
 const providerList = z.array(z.object({ provider: z.string(), modes: z.string().nullable().optional() }));
-const workspaceList = z.array(z.object({ workspaceId: z.string(), cwd: z.string() }));
+const workspaceList = z.array(z.object({ workspaceId: z.string(), name: z.string(), cwd: z.string() }));
+const agentWorkspaces = z.array(z.object({ id: z.string(), labels: z.record(z.string(), z.string()).default({}), workspaceId: z.string().optional() }));
 const WORKSPACE_WARNING = "워크스페이스 이름 확인 안 됨 — Paseo에서 바꾸세요";
+const REUSE_WARNING = "에픽 워크스페이스 확인 안 됨 — 새 워크스페이스로 열었음";
 const runOutput = z.object({ agentId: z.string().regex(AGENT_ID) });
 
 type Blocked = NonNullable<ResumePreviewOutput["blocked"]>;
@@ -325,7 +327,7 @@ export function createControl({ exec, readSettings, now = Date.now, files = file
    * R96: rename the workspace `run` created — the one id in the list after that was not in the list before, with the
    * run's cwd. None new (Paseo reused one) changes nothing; anything unclear warns and renames nothing.
    */
-  async function nameWorkspace(tools: Tools, before: Read<{ workspaceId: string; cwd: string }[]>, title: string) {
+  async function nameWorkspace(tools: Tools, before: Read<z.infer<typeof workspaceList>>, title: string) {
     const after = before.ok ? await read({ kind: "paseo-workspace-ls" }, tools, workspaceList, "paseo") : before;
     if (!before.ok || !after.ok) return { steps: [], warnings: [WORKSPACE_WARNING] };
     const known = new Set(before.value.map((w) => w.workspaceId));
@@ -337,14 +339,33 @@ export function createControl({ exec, readSettings, now = Date.now, files = file
   }
 
   /**
-   * `paseo run` and the detach of the new id (R14, R47, D41), then the new workspace's name (R96). `held`: the daemon
-   * may have the new session — `run` exited 0 (with or without a readable id) or timed out (R55).
+   * R125: the id of the epic's workspace, mirroring session-handoff.py `epic_workspace` (HW-R2·HW-R4) — a workspace named
+   * `<project> #<n>` whose id has Paseo's form and whose cwd is the run's `--cwd`, holding a session labelled with the epic.
+   * One with a non-lane session comes first (the first such session in `ls` order — Paseo lists live ones first); failing that,
+   * one holding only the epic's lanes, so lanes in a row share a workspace (a departure from HW-R4 for dashboard launches).
+   * None when nothing fits.
+   */
+  function epicWorkspace(workspaces: z.infer<typeof workspaceList>, agents: z.infer<typeof agentWorkspaces>, epic: string, cwd: string): string | null {
+    const label = epicLabel(epic);
+    const named = new RegExp(`^\\S+ #${epic.slice(epic.lastIndexOf("#") + 1)}(\\s|$)`);
+    const ours = agents.filter((a) => a.labels["relay-epic"] === label);
+    const fits = new Set(workspaces.filter((w) => WORKSPACE_ID.test(w.workspaceId) && named.test(w.name) && sameDir(w.cwd, cwd)).map((w) => w.workspaceId));
+    const inFits = (a: (typeof ours)[number]) => a.workspaceId !== undefined && fits.has(a.workspaceId);
+    return (ours.find((a) => a.labels["relay-task"] === undefined && inFits(a)) ?? ours.find(inFits))?.workspaceId ?? null;
+  }
+
+  /**
+   * `paseo run` in the epic's existing workspace when it has one (R125), else a new one; the detach of the new id (R14, R47,
+   * D41), then a new workspace's name (R96). `held`: the daemon may have the new session — `run` exited 0 (with or without
+   * a readable id) or timed out (R55).
    */
   async function start(tools: Tools, input: LaunchInput, { workspaceName, ...target }: LaunchTarget): Promise<{ result: ControlResult; held: boolean }> {
     const before = await read({ kind: "paseo-workspace-ls" }, tools, workspaceList, "paseo");
+    const agents = await read({ kind: "paseo-ls" }, tools, agentWorkspaces, "paseo");
+    const reuse = before.ok && agents.ok ? epicWorkspace(before.value, agents.value, target.epic, tools.harnessRoot) : null;
     const run = await exec({
       kind: "paseo-run", provider: input.provider, model: input.model, mode: input.mode, thinking: input.thinking,
-      cwd: tools.harnessRoot, ...target, prompt: input.prompt,
+      cwd: tools.harnessRoot, ...target, ...(reuse ? { workspace: reuse } : {}), prompt: input.prompt,
     }, tools);
     if (!run.ok) {
       const result = run.error === "rejected" ? rejected("invalid-input") : failed([{ step: "run", ok: false }], [], `paseo run: ${run.error}`);
@@ -354,8 +375,9 @@ export function createControl({ exec, readSettings, now = Date.now, files = file
     if (!started.ok) return { result: failed([{ step: "run", ok: true }], [], "새 세션 id 확인 안 됨 — Paseo에서 확인"), held: true };
     const newAgentId = started.value.agentId;
     const detach = await exec({ kind: "paseo-detach", agentId: newAgentId }, tools);
-    const named = await nameWorkspace(tools, before, workspaceName);
-    return { result: accepted({ steps: [{ step: "run", ok: true }, { step: "detach", ok: detach.ok }, ...named.steps], warnings: named.warnings, newAgentId }), held: true };
+    const named = reuse ? { steps: [], warnings: [] } : await nameWorkspace(tools, before, workspaceName);
+    const warnings = before.ok && !agents.ok ? [REUSE_WARNING, ...named.warnings] : named.warnings;
+    return { result: accepted({ steps: [{ step: "run", ok: true }, { step: "detach", ok: detach.ok }, ...named.steps], warnings, newAgentId }), held: true };
   }
 
   async function launch(tools: Tools, input: LaunchInput, info: InspectSettings | null, target: LaunchTarget): Promise<{ result: ControlResult; held: boolean }> {

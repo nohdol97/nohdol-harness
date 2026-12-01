@@ -31,7 +31,7 @@ const [LS_SHAPE] = fixture<any[]>("paseo-ls.json");
 const [WS_SHAPE] = fixture<any[]>("paseo-workspace-ls.json");
 const CONTEXT = fixture<any>("session-handoff-context.json");
 
-export interface Session { id: string; alive: boolean; from?: string; epic?: string; created: number; provider?: string; task?: string }
+export interface Session { id: string; alive: boolean; from?: string; epic?: string; created: number; provider?: string; task?: string; workspaceId?: string }
 
 export class ControlWorld {
   sessions: Session[] = [
@@ -54,11 +54,13 @@ export class ControlWorld {
   runReply: Reply | null = null;
   failing = new Set<string>();
   /** R96: workspaces `paseo workspace ls` shows; a `run` adds each of `created` (cwd defaults to the run's `--cwd`). */
-  workspaces: { workspaceId: string; cwd: string }[] = [{ workspaceId: WS_SHAPE.workspaceId, cwd: WS_SHAPE.cwd }];
+  workspaces: { workspaceId: string; cwd: string; name?: string }[] = [{ workspaceId: WS_SHAPE.workspaceId, cwd: WS_SHAPE.cwd }];
   created: { workspaceId: string; cwd?: string }[] = [];
   /** 1-based `workspace ls` calls that fail (1 = before the run, 2 = after the detach). */
   wsLsFail = new Set<number>();
   wsLsCalls = 0;
+  /** R125: once `workspace ls` has been read, `paseo ls` fails — only the launch's own agent-list read comes after it. */
+  lsDownAfterWsLs = false;
   sendReply: Reply = "";
   /** Awaited before a `send` answers (C27 concurrency). */
   gate: Promise<void> | null = null;
@@ -79,6 +81,7 @@ export class ControlWorld {
   lsItem(s: Session) {
     return {
       ...LS_SHAPE, id: s.id, shortId: s.id.slice(0, 7), name: "세션", status: s.alive ? "idle" : "closed",
+      ...(s.workspaceId ? { workspaceId: s.workspaceId } : {}),
       labels: {
         ...(s.epic ? { "relay-epic": epicLabel(s.epic) } : {}), ...(s.from ? { "handoff-from": s.from } : {}), ...(s.task ? { "relay-task": s.task } : {}),
       },
@@ -101,6 +104,7 @@ export class ControlWorld {
     if (args[0] === "workspace" && args[1] === "ls") return this.wsLsFail.has(++this.wsLsCalls) ? { exitCode: 1 } : this.workspaces.map((w) => ({ ...WS_SHAPE, ...w }));
     if (args[0] === "workspace" && args[1] === "rename") return this.failing.has("workspace-rename") ? { exitCode: 1 } : "";
     if (args[0] === "ls") {
+      if (this.lsDownAfterWsLs && this.wsLsCalls > 0 && !args.includes("--label")) return { exitCode: 1 };
       const from = args.find((a) => a.startsWith("handoff-from="))?.slice("handoff-from=".length);
       const list = from ? this.sessions.filter((s) => s.from === from) : this.sessions;
       return list.map((s) => this.lsItem(s));

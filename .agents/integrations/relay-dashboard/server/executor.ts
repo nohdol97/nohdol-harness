@@ -51,7 +51,7 @@ export type ReadCommand =
 
 /** Control commands (spec R14–R17, R19; 「시험 접점 (T0)」); argv built by `controlArgv`. */
 export type ControlCommand =
-  | { kind: "paseo-run"; provider: string; model: string | null; mode: string | null; thinking: string | null; cwd: string; handoffFrom: string | null; epic: string; task?: string; prompt: string }
+  | { kind: "paseo-run"; provider: string; model: string | null; mode: string | null; thinking: string | null; cwd: string; workspace?: string; handoffFrom: string | null; epic: string; task?: string; prompt: string }
   | { kind: "paseo-send"; agentId: string; behavior: "interrupt" | "steer"; message: string }
   | { kind: "paseo-stop"; agentId: string }
   | { kind: "paseo-detach"; agentId: string }
@@ -98,7 +98,7 @@ const issue = (value: number) => {
   if (!Number.isSafeInteger(value) || value < 1) throw new Refused("issue number");
   return String(value);
 };
-const WORKSPACE_ID = /^wks_[0-9a-f]{16}$/;
+export const WORKSPACE_ID = /^wks_[0-9a-f]{16}$/;
 const workspace = (value: string) => {
   if (!WORKSPACE_ID.test(value)) throw new Refused("workspace id");
   return value;
@@ -203,6 +203,7 @@ export function controlArgv(cmd: ControlCommand, tools: Tools): { command: strin
       if (cmd.mode !== null) args.push("--mode", flagValue(cmd.mode));
       if (cmd.thinking !== null) args.push("--thinking", flagValue(cmd.thinking));
       args.push("--cwd", absolute(cmd.cwd));
+      if (cmd.workspace !== undefined) args.push("--workspace", workspace(cmd.workspace));
       if (cmd.handoffFrom !== null) args.push("--label", `handoff-from=${agent(cmd.handoffFrom)}`);
       args.push("--label", `relay-epic=${epic(cmd.epic)}`);
       if (cmd.task !== undefined) args.push("--label", `relay-task=${laneTask(cmd.task)}`);
