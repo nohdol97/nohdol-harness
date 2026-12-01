@@ -67,6 +67,8 @@ export class ControlWorld {
   sendReply: Reply = "";
   /** Awaited before a `send` answers (C27 concurrency). */
   gate: Promise<void> | null = null;
+  /** R135·R137 (C257~C263): awaited before any command answers — a delay, or a promise that never settles. */
+  hold: ((command: string, args: string[]) => Promise<void> | null) | null = null;
   onStop: (agentId: string) => void = () => {};
 
   issue() {
@@ -147,7 +149,12 @@ interface Sent {
 export function setupControl(world = new ControlWorld(), root = harnessRoot()) {
   const fake = fakeRunner(world.route);
   const sent: Sent[] = [];
+  /** Every command's argv in launch order, recorded before `hold` (a held command is not in `calls` until it answers). */
+  const started: string[][] = [];
   const run: Runner = async (command, args, options) => {
+    started.push([...args]);
+    const held = world.hold?.(command, args);
+    if (held) await held;
     if (args[0] === "send") {
       const i = args.indexOf("--prompt-file");
       sent.push({ args: args.map((a, n) => (i >= 0 && n === i + 1 ? "<file>" : a)), text: i >= 0 ? readFileSync(args[i + 1], "utf8") : null });
@@ -166,7 +173,7 @@ export function setupControl(world = new ControlWorld(), root = harnessRoot()) {
   const control = createControl(deps);
   const argv = () => fake.calls.map((c) => c.args);
   const ran = (verb: string) => fake.calls.filter((c) => c.args[0] === verb);
-  return { control, service: createService(deps), archive: createArchive(deps), calls: fake.calls, argv, ran, sent, root, world, deps };
+  return { control, service: createService(deps), archive: createArchive(deps), calls: fake.calls, argv, ran, sent, started, root, world, deps };
 }
 
 export const markerPath = (root: string, agentId: string) => join(root, "_workspace/relay/pause", `${agentId}.json`);

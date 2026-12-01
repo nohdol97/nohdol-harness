@@ -16,9 +16,10 @@ import { fileOps, openGuarded, retrying } from "./file-guard";
 import { EPIC_LABEL, WORKSPACE_ID, sendableText, type ExecOutcome, type Executor, type ReadCommand, type Tools } from "./executor";
 import { NOT_FOUND_STDERR, registerFingerprint, registerVerdict } from "./issue-register";
 import {
-  buildLanes, chainMembers, isAlive, parseChecklist, parseComments, resumePrompt, sameLogin, taskLine, workspaceTitle, type ChainNode, type GhIssue, type Read,
+  buildLanes, chainMembers, isAlive, parseChecklist, parseComments, resumePrompt, sameLogin, taskLine, workspaceTitle, type ChainNode, type GhIssue, type LsAgent, type Read,
 } from "./model";
 import { epicVerdict, nextHeadTask, type Verdict } from "./parallel";
+import { INSPECT_CONCURRENCY, OWNER_TTL_MS, limiter } from "./read-limits";
 import type { ServiceDeps } from "./service";
 import {
   epicLabelDefined, fromOutcome, ghIssue, ghIssueLabels, ghOwner, ghPr, inspectInfo, lsAgents, readPause, readPending, type GhIssueLabels, type PendingRecord,
@@ -163,6 +164,34 @@ export function labeledAt(exec: Executor, repo: string): number | null {
   return labeled.get(exec)?.get(repo) ?? null;
 }
 
+/**
+ * R137: the host drops a plugin call after 30 s without cancelling it, so a preview answers within PREVIEW_BUDGET_MS and a
+ * run starts `paseo run` only within RUN_BUDGET_MS of the request; past it, reads are no longer waited for (D165, D166).
+ */
+export const PREVIEW_BUDGET_MS = 25_000;
+export const RUN_BUDGET_MS = 15_000;
+/** A request's budget: `over` resolves, and `expired` turns true, when it is spent. */
+type Budget = { over: Promise<ExecOutcome>; expired: boolean };
+/** Tools carrying the request's budget to every read; none on paths without a host limit (register, the auto tick's survey). */
+type Scoped = Tools & { budget?: Budget };
+const OVER: ExecOutcome = { ok: false, error: "timeout", exitCode: null, stdout: "" };
+
+async function budgeted<T>(ms: number, body: (budget: Budget) => Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const budget = { expired: false } as Budget;
+  budget.over = new Promise((resolve) => {
+    timer = setTimeout(() => {
+      budget.expired = true;
+      resolve(OVER);
+    }, ms);
+  });
+  try {
+    return await body(budget);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 const rejected = (reason: RejectReason): ControlResult => ({ status: "rejected", reason });
 const failed = (steps: StepOutcome[], warnings: string[], detail: string): ControlResult => ({ status: "failed", steps, warnings, detail });
 function accepted(fields: { steps: StepOutcome[]; warnings?: string[]; notice?: string | null; newAgentId?: string | null; sent?: Sent | null }): ControlResult {
@@ -184,6 +213,12 @@ export function createControl({ exec, readSettings, now = Date.now, files = file
   /** (record id, fingerprint) of approvals, rejections and answers the daemon accepted (R21); memory only (R5). */
   const ledger = new Set<string>();
   const ledgerKey = (recordId: string, fingerprint: string) => `${recordId}:${fingerprint}`;
+  /** R134: an ended chain member's last inspect and the `ls` status it was read under; only ids `ls` still shows are kept. */
+  const endedInspects = new Map<string, { lsStatus: string; read: Extract<Read<InspectSettings>, { ok: true }> }>();
+  /** R135: chain-member inspects across every control request, at most INSPECT_CONCURRENCY at once. */
+  const inspectSlot = limiter(INSPECT_CONCURRENCY);
+  /** R136: each repository's owner login as last read, reused for OWNER_TTL_MS; failures are not kept. */
+  const owners = new Map<string, Extract<Read<string[]>, { ok: true }>>();
 
   /**
    * Parse, then claim the target(s) before the first await so a second change to any of them is refused
@@ -200,17 +235,22 @@ export function createControl({ exec, readSettings, now = Date.now, files = file
     };
   }
 
-  async function setup() {
+  async function setup(budget?: Budget) {
     const config = validateConfig(await readSettings());
-    const tools: Tools = {
+    const tools: Scoped = {
       paseoCli: config.paseoCli.ok ? config.paseoCli.value : "",
       harnessRoot: config.harnessRoot.ok ? config.harnessRoot.value : "",
+      ...(budget ? { budget } : {}),
     };
     return { config, tools };
   }
 
-  const read = async <T>(cmd: ReadCommand, tools: Tools, schema: z.ZodType<T>, source: "github" | "paseo"): Promise<Read<T>> =>
-    fromOutcome(await exec(cmd, tools), source, now(), schema, source === "github" ? "gh" : "paseo");
+  /** One read; within a budget it resolves as not known once the budget is spent, its process left to the executor's own limit (R137). */
+  async function read<T>(cmd: ReadCommand, tools: Scoped, schema: z.ZodType<T>, source: "github" | "paseo"): Promise<Read<T>> {
+    const { budget } = tools;
+    const outcome = budget?.expired ? OVER : await (budget ? Promise.race([exec(cmd, tools), budget.over]) : exec(cmd, tools));
+    return fromOutcome(outcome, source, now(), schema, source === "github" ? "gh" : "paseo");
+  }
 
   /** An executor outcome of a change: refused argv is the caller's input, anything else not ok is a failure. */
   const sendOutcome = (outcome: ExecOutcome) => (outcome.ok ? "ok" : outcome.error === "rejected" ? "refused" : "failed");
@@ -251,34 +291,60 @@ export function createControl({ exec, readSettings, now = Date.now, files = file
 
   // ---- resume (R14) and parallel sessions (R47) ----
 
-  /** The repository's trusted logins (R3): the configured list, or the owner read uncached when it is empty. */
+  /** The repository's trusted logins (R3): the configured list, or the owner when it is empty — reused for an hour (R136). */
   async function loginsOf(logins: string[], tools: Tools, repo: string): Promise<Read<string[]>> {
     if (logins.length) return { ok: true, source: "github", checkedAt: now(), value: logins };
+    const kept = owners.get(repo);
+    // A negative age (the clock went back) is not fresh.
+    const age = kept ? now() - kept.checkedAt : -1;
+    if (kept && age >= 0 && age < OWNER_TTL_MS) return kept;
     const owner = await read({ kind: "gh-repo-owner", repo }, tools, ghOwner, "github");
-    return owner.ok ? { ...owner, value: [owner.value.owner.login] } : owner;
+    if (!owner.ok) return owner;
+    const found = { ...owner, value: [owner.value.owner.login] };
+    owners.set(repo, found);
+    return found;
   }
 
   /** The epic issue read uncached (R14, R47), with the logins that trusted it; "untrusted" outside them. */
   async function trustedIssue(config: Config, tools: Tools, repo: string, issue: number): Promise<Read<{ issue: GhIssue; logins: string[] }> | "untrusted"> {
     const check = config.trustedLogins(repo);
     if (!check.ok) return "untrusted";
-    const logins = await loginsOf(check.value, tools, repo);
+    // Both reads at once (R135); trust is decided only once both are in.
+    const [logins, view] = await Promise.all([loginsOf(check.value, tools, repo), read({ kind: "gh-issue-view", repo, issue }, tools, ghIssue, "github")]);
     if (!logins.ok) return logins;
-    const view = await read({ kind: "gh-issue-view", repo, issue }, tools, ghIssue, "github");
     if (!view.ok) return view;
     return logins.value.some((l) => sameLogin(l, view.value.author.login)) ? { ...view, value: { issue: view.value, logins: logins.value } } : "untrusted";
   }
 
-  /** The epic's main chain and lanes as Paseo shows them now (R44), with each member's inspect. */
-  async function chain(tools: Tools, repo: string, issue: number): Promise<Read<Chain>> {
+  /**
+   * A chain member's inspect: an ended one is reused while its `ls` status is unchanged, a live one is read (R134). Within a
+   * budget the wait for a slot gives up when it is spent too; the queued read then starts nothing (R137).
+   */
+  async function memberInspect(tools: Scoped, { id, status }: LsAgent): Promise<Read<InspectSettings>> {
+    const kept = endedInspects.get(id);
+    if (kept && kept.lsStatus === status) return kept.read;
+    const slot = inspectSlot(() => read({ kind: "paseo-inspect", agentId: id }, tools, inspectSettings, "paseo"));
+    const { budget } = tools;
+    const info = await (budget ? Promise.race([slot, budget.over.then((o) => fromOutcome<InspectSettings>(o, "paseo", now(), inspectSettings, "paseo"))]) : slot);
+    endedInspects.delete(id);
+    if (info.ok && !isAlive(info.value.Status, info.value.Archived)) endedInspects.set(id, { lsStatus: status, read: info });
+    return info;
+  }
+
+  /** The epic's main chain and lanes as Paseo shows them now (R44), with each member's inspect — `ls` always read anew. */
+  async function chain(tools: Scoped, repo: string, issue: number): Promise<Read<Chain>> {
     const list = await read({ kind: "paseo-ls" }, tools, lsAgents, "paseo");
     if (!list.ok) return list;
+    // R134's bound: an id `ls` no longer shows is forgotten.
+    const listed = new Set(list.value.map((a) => a.id));
+    for (const id of endedInspects.keys()) if (!listed.has(id)) endedInspects.delete(id);
     const label = epicLabel(`${repo}#${issue}`);
+    const members = chainMembers(list.value, label);
+    const reads = await Promise.all(members.map((m) => memberInspect(tools, m)));
     const infos = new Map<string, InspectSettings>();
-    for (const member of chainMembers(list.value, label)) {
-      const info = await read({ kind: "paseo-inspect", agentId: member.id }, tools, inspectSettings, "paseo");
+    for (const [i, info] of reads.entries()) {
       if (!info.ok) return info;
-      infos.set(member.id, info.value);
+      infos.set(members[i].id, info.value);
     }
     return { ...list, value: { ...buildLanes(list.value, label, infos), infos } };
   }
@@ -398,9 +464,15 @@ export function createControl({ exec, readSettings, now = Date.now, files = file
    * D41), then a new workspace's name (R96). `held`: the daemon may have the new session — `run` exited 0 (with or without
    * a readable id) or timed out (R55).
    */
-  async function start(tools: Tools, input: LaunchInput, { workspaceName, ...target }: LaunchTarget): Promise<{ result: ControlResult; held: boolean }> {
-    const before = await read({ kind: "paseo-workspace-ls" }, tools, workspaceList, "paseo");
-    const agents = await read({ kind: "paseo-ls" }, tools, agentWorkspaces, "paseo");
+  async function start(scoped: Scoped, input: LaunchInput, { workspaceName, ...target }: LaunchTarget): Promise<{ result: ControlResult; held: boolean }> {
+    // Both reads at once (R135); `workspace ls` is launched first.
+    const [before, agents] = await Promise.all([
+      read({ kind: "paseo-workspace-ls" }, scoped, workspaceList, "paseo"),
+      read({ kind: "paseo-ls" }, scoped, agentWorkspaces, "paseo"),
+    ]);
+    // R137: a spent budget runs nothing; from `run` on nothing is cut, so the rest goes without it (D166).
+    if (scoped.budget?.expired) return { result: failed([], [], "Paseo 확인 안 됨 — 실행하지 않음, 다시 읽기"), held: false };
+    const tools: Tools = { paseoCli: scoped.paseoCli, harnessRoot: scoped.harnessRoot };
     const reuse = before.ok && agents.ok ? epicWorkspace(before.value, agents.value, target.epic, tools.harnessRoot) : null;
     const run = await exec({
       kind: "paseo-run", provider: input.provider, model: input.model, mode: input.mode, thinking: input.thinking,
@@ -426,12 +498,19 @@ export function createControl({ exec, readSettings, now = Date.now, files = file
 
   async function resumePreview(raw: unknown): Promise<ResumePreviewOutput> {
     const { repo, issue } = resumePreviewRpc.input.parse(raw);
+    return budgeted(PREVIEW_BUDGET_MS, (budget) => resumeView(repo, issue, budget));
+  }
+
+  async function resumeView(repo: string, issue: number, budget: Budget): Promise<ResumePreviewOutput> {
     const closed: ResumePreviewOutput = { open: false, blocked: null, lastAgentId: null, next: null, prompt: "", defaults: null, providers: [] };
-    const { config, tools } = await setup();
+    const { config, tools } = await setup(budget);
     if (!settingsReady(config, repo)) return closed;
-    const view = await trustedIssue(config, tools, repo, issue);
-    const out: ResumePreviewOutput = { ...closed, providers: await providerChoices(tools) };
-    const g = await gate(tools, tools.harnessRoot, await chain(tools, repo, issue));
+    const [view, g, providers] = await Promise.all([
+      trustedIssue(config, tools, repo, issue),
+      chain(tools, repo, issue).then((c) => gate(tools, tools.harnessRoot, c)),
+      providerChoices(tools),
+    ]);
+    const out: ResumePreviewOutput = { ...closed, providers };
     if (g.known) {
       out.lastAgentId = g.last?.agentId ?? null;
       out.blocked = g.blocked;
@@ -445,9 +524,9 @@ export function createControl({ exec, readSettings, now = Date.now, files = file
     return out;
   }
 
-  const resume = change(resumeRpc.input, (i) => i.lastAgentId ?? `epic:${i.repo}#${i.issue}`, async (input) => {
+  const resume = change(resumeRpc.input, (i) => i.lastAgentId ?? `epic:${i.repo}#${i.issue}`, (input) => budgeted(RUN_BUDGET_MS, async (budget) => {
     if (!sendableText(input.prompt)) return rejected("invalid-input");
-    const { config, tools } = await setup();
+    const { config, tools } = await setup(budget);
     if (!settingsReady(config, input.repo)) return rejected("settings");
     // Re-read the issue right before sending, uncached (R14).
     const view = await trustedIssue(config, tools, input.repo, input.issue);
@@ -474,15 +553,17 @@ export function createControl({ exec, readSettings, now = Date.now, files = file
     });
     if (held && input.lastAgentId === null) recordRoot(exec, epic, now());
     return result;
-  });
+  }));
 
-  /** The trusted issue, the chain and R45's verdict as they are now — the issue uncached, the chain re-read (R47). */
+  /** The trusted issue, the chain and R45's verdict as they are now — the issue uncached, the chain re-read (R47, R134), all at once (R135). */
   async function survey(config: Config, tools: Tools, repo: string, issue: number) {
-    const view = await trustedIssue(config, tools, repo, issue);
+    const [view, c, prs, list] = await Promise.all([
+      trustedIssue(config, tools, repo, issue),
+      chain(tools, repo, issue),
+      read({ kind: "gh-pr-list", repo }, tools, ghPr.array(), "github"),
+      read({ kind: "gh-issue-list", repo }, tools, ghIssue.array(), "github"),
+    ]);
     if (view === "untrusted" || !view.ok) return view;
-    const c = await chain(tools, repo, issue);
-    const prs = await read({ kind: "gh-pr-list", repo }, tools, ghPr.array(), "github");
-    const list = await read({ kind: "gh-issue-list", repo }, tools, ghIssue.array(), "github");
     const at = now();
     const verdicts = epicVerdict({
       repo, issue, view: { ...view, value: view.value.issue }, trusted: view.value.logins, now: at, lanes: c, prs, list,
@@ -493,12 +574,16 @@ export function createControl({ exec, readSettings, now = Date.now, files = file
 
   async function parallelPreview(raw: unknown): Promise<ParallelPreviewOutput> {
     const { repo, issue, task } = parallelPreviewRpc.input.parse(raw);
+    return budgeted(PREVIEW_BUDGET_MS, (budget) => parallelView(repo, issue, task, budget));
+  }
+
+  async function parallelView(repo: string, issue: number, task: string, budget: Budget): Promise<ParallelPreviewOutput> {
     const out: ParallelPreviewOutput = { open: false, blocked: "settings", task, expectedTask: null, prompt: "", defaults: null, providers: [] };
-    const { config, tools } = await setup();
+    const { config, tools } = await setup(budget);
     if (!settingsReady(config, repo)) return out;
-    const s = await survey(config, tools, repo, issue);
+    const [s, providers] = await Promise.all([survey(config, tools, repo, issue), providerChoices(tools)]);
     if (s === "untrusted") return out;
-    out.providers = await providerChoices(tools);
+    out.providers = providers;
     if (!s.ok) return { ...out, blocked: "github-unknown" };
     const line = taskLine(s.issue.body, task);
     out.expectedTask = line;
@@ -513,10 +598,10 @@ export function createControl({ exec, readSettings, now = Date.now, files = file
   }
 
   // Locked per epic (R21, R47): one parallel run of an epic at a time.
-  const parallel = change(parallelRpc.input, (i) => `parallel:${i.repo}#${i.issue}`, async (input) => {
+  const parallel = change(parallelRpc.input, (i) => `parallel:${i.repo}#${i.issue}`, (input) => budgeted(RUN_BUDGET_MS, async (budget) => {
     // R14's prompt check; a whitespace-only prompt is refused here too (C82 — the client alone blocks it for resume, D41).
     if (!sendableText(input.prompt) || !input.prompt.trim()) return rejected("invalid-input");
-    const { config, tools } = await setup();
+    const { config, tools } = await setup(budget);
     if (!settingsReady(config, input.repo)) return rejected("settings");
     const s = await survey(config, tools, input.repo, input.issue);
     if (s === "untrusted") return rejected("settings");
@@ -536,7 +621,7 @@ export function createControl({ exec, readSettings, now = Date.now, files = file
       recordLaunch(exec, { epic, task: input.task, agentId: result.status === "accepted" ? result.newAgentId : null, at: now() });
     }
     return result;
-  });
+  }));
 
   /**
    * R130: `ls` has no creation time, so each member's depth along `handoff-from` stands in for it — enough for buildLanes to
@@ -614,7 +699,8 @@ export function createControl({ exec, readSettings, now = Date.now, files = file
 
   /**
    * Everything the verdict table reads, as it is now (R51, R53): settings, trusted logins, the issue, the repository's
-   * epic label definition when the issue lacks the label (R61, R62) and `ls`, all uncached, plus the R55 hold.
+   * epic label definition when the issue lacks the label (R61, R62) and `ls` — all uncached except the owner lookup behind
+   * empty trusted logins, reused for an hour (R136) — plus the R55 hold.
    * `trusted` is the issue's text when the author is in the list (D86), else null.
    */
   async function registerFacts(config: Config, tools: Tools, repo: string, issue: number) {

@@ -3,7 +3,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { createControl } from "../server/control";
+import { PREVIEW_BUDGET_MS, RUN_BUDGET_MS, createControl } from "../server/control";
+import { OWNER_TTL_MS } from "../server/service";
 import { createExecutor, type WindowsProcess } from "../server/executor";
 import { epicLabel } from "../server/epic-label";
 import { workspaceTitle } from "../server/model";
@@ -1209,4 +1210,293 @@ test("C241 (R126·R47): a lane launched less than 2 minutes ago and not yet in `
   assert.deepEqual(await stateOf(), ["진행 중", "진행 중"], "the launch hold counts as a live lane");
   s.world.clock += 121_000;
   assert.deepEqual(await stateOf(), ["종료 · 원인 확인 안 됨", "종료 · 원인 확인 안 됨"], "after 2 minutes the hold is gone");
+});
+
+// ---- R134~R137 control request budget (C257~C263) ----
+
+/** A 7-member main chain M1→…→M7 of the epic: M1~M6 ended, M7 alive. */
+const MEMBERS = Array.from({ length: 7 }, (_, i) => `bbbbbbbb-0000-4000-8000-00000000000${i + 1}`);
+function longChainWorld() {
+  const world = parallelWorld();
+  world.sessions = [
+    ...MEMBERS.map((id, i) => ({ id, alive: i === 6, epic: EPIC, ...(i ? { from: MEMBERS[i - 1] } : {}), created: NOW - (70 - i * 10) * MIN })),
+    { id: OWNER, alive: true, created: NOW - 20 * MIN },
+  ];
+  return world;
+}
+const keyOf = (args: string[]) =>
+  args[0] === "ls" ? (args.includes("--label") ? "ls --label" : "ls") : args[0] === "inspect" ? "inspect" : `${args[0]} ${args[1]}`;
+const never = () => new Promise<void>(() => {});
+const inspected = (s: ReturnType<typeof setupControl>, from: number) => s.ran("inspect").slice(from).map((c) => c.args[1]);
+
+/** Every command answers after 20 ms; the start and end of each are logged in order. */
+function timedWorld(world: ControlWorld) {
+  const events: [kind: "start" | "end", key: string][] = [];
+  world.hold = async (_command, args) => {
+    events.push(["start", keyOf(args)]);
+    await new Promise((r) => setTimeout(r, 20));
+    events.push(["end", keyOf(args)]);
+  };
+  return events;
+}
+
+/** The keys started before the first command ended, and the most inspects in flight at once. */
+function overlap(events: [string, string][]) {
+  const firstEnd = events.findIndex(([kind]) => kind === "end");
+  const before = new Set(events.slice(0, firstEnd).map(([, key]) => key));
+  let now = 0;
+  let max = 0;
+  for (const [kind, key] of events) {
+    if (key !== "inspect") continue;
+    now += kind === "start" ? 1 : -1;
+    max = Math.max(max, now);
+  }
+  const lsEnd = events.findIndex(([kind, key]) => kind === "end" && key === "ls");
+  const firstInspect = events.findIndex(([kind, key]) => kind === "start" && key === "inspect");
+  return { before, max, inspectAfterLs: firstInspect > lsEnd };
+}
+
+test("C257 (R135): the parallel preview starts its independent reads together, and inspects run 2 to 4 at a time after `ls`", async () => {
+  const world = longChainWorld();
+  const events = timedWorld(world);
+  const s = setupControl(world);
+  const preview = parallelPreviewOutput.parse(await s.control.parallelPreview({ repo: REPO, issue: ISSUE, task: "T3" }));
+  assert.equal(preview.blocked, null, JSON.stringify(preview));
+  const { before, max, inspectAfterLs } = overlap(events);
+  for (const key of ["repo view", "issue view", "ls", "pr list", "issue list", "provider ls"]) assert.ok(before.has(key), `${key} starts before any command ends: ${[...before]}`);
+  assert.ok(inspectAfterLs, "inspects wait for `ls`");
+  assert.ok(max >= 2 && max <= 4, `inspects in flight at once: ${max}`);
+});
+
+test("C257 (R135): the resume preview starts the issue, the chain and the provider list together", async () => {
+  const world = longChainWorld();
+  const events = timedWorld(world);
+  const s = setupControl(world);
+  const preview = await s.control.resumePreview({ repo: REPO, issue: ISSUE });
+  assert.equal(preview.blocked, "not-ended", JSON.stringify(preview));
+  const { before, max, inspectAfterLs } = overlap(events);
+  for (const key of ["repo view", "issue view", "ls", "provider ls"]) assert.ok(before.has(key), `${key} starts before any command ends: ${[...before]}`);
+  assert.ok(inspectAfterLs, "inspects wait for `ls`");
+  assert.ok(max >= 2 && max <= 4, `inspects in flight at once: ${max}`);
+});
+
+for (const [name, call] of [
+  ["parallel", (s: ReturnType<typeof setupControl>) => s.control.parallelPreview({ repo: REPO, issue: ISSUE, task: "T3" })],
+  ["resume", (s: ReturnType<typeof setupControl>) => s.control.resumePreview({ repo: REPO, issue: ISSUE })],
+] as const) {
+  test(`C258 (R134): the ${name} preview re-inspects only the live member while the ended ones' \`ls\` status holds, and forgets an id \`ls\` no longer shows`, async () => {
+    const s = setupControl(longChainWorld());
+    const first = await call(s);
+    assert.deepEqual(inspected(s, 0).sort(), [...MEMBERS].sort(), "the first preview inspects all 7");
+    let seen = s.ran("inspect").length;
+    assert.deepEqual(await call(s), first, "the same answer");
+    assert.deepEqual(inspected(s, seen), [MEMBERS[6]], "only the live member again");
+    // M1 leaves `ls`, then comes back ended: forgotten, so read again.
+    const m1 = s.world.sessions.find((x) => x.id === MEMBERS[0])!;
+    s.world.sessions = s.world.sessions.filter((x) => x !== m1);
+    seen = s.ran("inspect").length;
+    await call(s);
+    assert.deepEqual(inspected(s, seen), [MEMBERS[6]]);
+    s.world.sessions.unshift(m1);
+    seen = s.ran("inspect").length;
+    assert.deepEqual(await call(s), first);
+    assert.deepEqual(inspected(s, seen).sort(), [MEMBERS[0], MEMBERS[6]].sort(), "an id that left `ls` is read again");
+    // M3's `ls` status changes (closed → idle): read again.
+    s.world.sessions.find((x) => x.id === MEMBERS[2])!.alive = true;
+    seen = s.ran("inspect").length;
+    await call(s);
+    assert.deepEqual(inspected(s, seen).sort(), [MEMBERS[2], MEMBERS[6]].sort(), "a changed `ls` status is read again");
+  });
+}
+
+test("C259 (R136): the owner is read once per hour across previews, a failed owner read is not reused, and a clock gone back reads again", async () => {
+  const s = setupControl(parallelWorld());
+  const preview = () => s.control.parallelPreview({ repo: REPO, issue: ISSUE, task: "T3" });
+  const owners = () => s.ran("repo").length;
+  await preview();
+  await s.control.resumePreview({ repo: REPO, issue: ISSUE });
+  assert.equal(owners(), 1, "one `gh repo view` within the hour");
+  s.world.clock = NOW + OWNER_TTL_MS - 1;
+  await preview();
+  assert.equal(owners(), 1);
+  s.world.clock = NOW + OWNER_TTL_MS;
+  await preview();
+  assert.equal(owners(), 2, "read again after an hour");
+  s.world.clock = NOW;
+  await preview();
+  assert.equal(owners(), 3, "a negative age is not fresh");
+
+  const world = parallelWorld();
+  const route = world.route;
+  let fails = 1;
+  world.route = (command, args) => (command === "gh" && args[0] === "repo" && fails-- > 0 ? { exitCode: 1 } : route(command, args));
+  const f = setupControl(world);
+  const out = parallelPreviewOutput.parse(await f.control.parallelPreview({ repo: REPO, issue: ISSUE, task: "T3" }));
+  assert.equal(out.blocked, "github-unknown");
+  const again = parallelPreviewOutput.parse(await f.control.parallelPreview({ repo: REPO, issue: ISSUE, task: "T3" }));
+  assert.equal(f.ran("repo").length, 2, "the failure was not reused");
+  assert.equal(again.open, true);
+});
+
+/**
+ * Calls `fire` under fake timers with commands matching `stall` never answering; returns the answer once `ms` have passed
+ * (not one tick earlier). `launched` tells when the stalled command has started (default: one matching `stall` did).
+ */
+async function stalled<T>(
+  world: ControlWorld, stall: (args: string[]) => boolean, ms: number, fire: (s: ReturnType<typeof setupControl>) => Promise<T>,
+  launched: (started: string[][]) => boolean = (started) => started.some(stall),
+) {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    world.hold = (_command, args) => (stall(args) ? never() : null);
+    const s = setupControl(world);
+    let out: T | undefined;
+    void fire(s).then((o) => (out = o));
+    await until(() => launched(s.started), "the stalled command's launch");
+    await flushAll();
+    mock.timers.tick(ms - 1);
+    await flushAll();
+    assert.equal(out, undefined, "no answer before the budget is spent");
+    mock.timers.tick(1);
+    await until(() => out !== undefined, "the answer at the budget");
+    return { out: out!, s };
+  } finally {
+    mock.timers.reset();
+  }
+}
+const ghPrList = (a: string[]) => a[0] === "pr" && a[1] === "list";
+const ghIssueList = (a: string[]) => a[0] === "issue" && a[1] === "list";
+const ghIssueView = (a: string[]) => a[0] === "issue" && a[1] === "view";
+const paseoLs = (a: string[]) => a[0] === "ls" && !a.includes("--label");
+
+test("C260 (R137): a parallel preview whose read never answers closes at 25 s as github-unknown or paseo-unknown, and a stalled issue list answers as a failed one", async () => {
+  assert.equal(PREVIEW_BUDGET_MS, 25_000);
+  const preview = (s: ReturnType<typeof setupControl>) => s.control.parallelPreview({ repo: REPO, issue: ISSUE, task: "T3" });
+  for (const [stall, blocked] of [[ghPrList, "github-unknown"], [paseoLs, "paseo-unknown"]] as const) {
+    const { out } = await stalled(parallelWorld(), stall, PREVIEW_BUDGET_MS, preview);
+    const p = parallelPreviewOutput.parse(out);
+    assert.deepEqual([p.open, p.blocked, p.prompt], [false, blocked, ""], blocked);
+  }
+  const failing = parallelWorld();
+  const route = failing.route;
+  failing.route = (command, args) => (command === "gh" && ghIssueList(args) ? { exitCode: 1 } : route(command, args));
+  const expected = await preview(setupControl(failing));
+  const { out } = await stalled(parallelWorld(), ghIssueList, PREVIEW_BUDGET_MS, preview);
+  assert.deepEqual(out, expected);
+});
+
+test("C261 (R137): a resume preview whose `ls` or issue never answers closes at 25 s", async () => {
+  const preview = (s: ReturnType<typeof setupControl>) => s.control.resumePreview({ repo: REPO, issue: ISSUE });
+  const ls = (await stalled(new ControlWorld(), paseoLs, PREVIEW_BUDGET_MS, preview)).out;
+  assert.deepEqual([ls.open, ls.blocked], [false, "paseo-unknown"]);
+  const view = (await stalled(new ControlWorld(), ghIssueView, PREVIEW_BUDGET_MS, preview)).out;
+  assert.deepEqual([view.open, view.prompt, view.next], [false, "", null]);
+});
+
+test("C262 (R137): a parallel or resume run whose pre-run read never answers fails at 15 s without `paseo run`", async () => {
+  assert.equal(RUN_BUDGET_MS, 15_000);
+  const wsLs = (a: string[]) => a[0] === "workspace" && a[1] === "ls";
+  const cases: [string, ControlWorld, (a: string[]) => boolean, (s: ReturnType<typeof setupControl>) => Promise<ControlResult>][] = [
+    ["parallel · pr list", parallelWorld(), ghPrList, (s) => s.control.parallel(parallelInput())],
+    ["parallel · workspace ls", parallelWorld(), wsLs, (s) => s.control.parallel(parallelInput())],
+    ["resume · ls", new ControlWorld(), paseoLs, (s) => s.control.resume(resumeInput())],
+  ];
+  // The launch's own `paseo ls` (the survey's is the first), read alongside `workspace ls` right before `run`.
+  let lsCalls = 0;
+  const launchLs = (a: string[]) => paseoLs(a) && ++lsCalls === 2;
+  const cases2: typeof cases = [["parallel · launch ls", parallelWorld(), launchLs, (s) => s.control.parallel(parallelInput())]];
+  for (const [name, world, stall, fire] of [...cases2, ...cases]) {
+    const launched = stall === launchLs ? (started: string[][]) => started.filter(paseoLs).length >= 2 : undefined;
+    const { out, s } = await stalled(world, stall, RUN_BUDGET_MS, fire, launched);
+    assert.equal(parsed(out).status, "failed", `${name}: ${JSON.stringify(out)}`);
+    assert.match(out.status === "failed" ? out.detail : "", /확인 안 됨 — 실행하지 않음, 다시 읽기$/, name);
+    assert.equal(s.started.filter((a) => a[0] === "run").length, 0, `${name}: no paseo run`);
+  }
+});
+
+test("C263 (R137·R47): a parallel run whose `paseo run` answers after 40 s is not cut — it detaches, names the workspace and holds the lane", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const world = parallelWorld();
+    world.created = [{ workspaceId: WKS_NEW }];
+    let release!: () => void;
+    world.runGate = new Promise<void>((r) => (release = r));
+    const s = setupControl(world);
+    let out: ControlResult | undefined;
+    void s.control.parallel(parallelInput()).then((o) => (out = o));
+    await until(() => s.started.some((a) => a[0] === "run"), "the run launch");
+    mock.timers.tick(40_000);
+    await flushAll();
+    assert.equal(out, undefined, "still waiting for run");
+    release();
+    await until(() => out !== undefined, "the run's answer");
+    const done = accept(out!);
+    assert.equal(done.newAgentId, NEW);
+    assert.deepEqual(launchCalls(s.argv()), [WS_LS, ["run"], ["agent", "detach", NEW], WS_LS, ["workspace", "rename", WKS_NEW, `r #${ISSUE} T3 ${TITLE}`]]);
+    assert.deepEqual(done.warnings, []);
+    rejected(await s.control.parallel(parallelInput()), "not-candidate");
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+/**
+ * R137 (review F1): an unbudgeted auto survey holds all 4 inspect slots with reads that do not answer; `fire` then queues its
+ * own inspects behind them. It must still answer at `ms`, and once the slots free its queued reads start nothing.
+ */
+async function behindAutoSurvey<T>(ms: number, fire: (s: ReturnType<typeof setupControl>) => Promise<T>) {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const world = longChainWorld();
+    let release!: () => void;
+    const slotsHeld = new Promise<void>((r) => (release = r));
+    let auto = true;
+    world.hold = (_command, args) => (auto && args[0] === "inspect" ? slotsHeld : null);
+    const s = setupControl(world);
+    const inspects = () => s.started.filter((a) => a[0] === "inspect").length;
+    void s.control.autoCandidates(REPO, ISSUE, []);
+    await until(() => inspects() === 4, "the auto survey's inspects in all 4 slots");
+    await flushAll();
+    assert.equal(inspects(), 4, "the other 3 wait for a slot");
+    auto = false;
+    let out: T | undefined;
+    void fire(s).then((o) => (out = o));
+    await flushAll();
+    mock.timers.tick(ms - 1);
+    await flushAll();
+    assert.equal(out, undefined, "no answer before the budget is spent");
+    mock.timers.tick(1);
+    await until(() => out !== undefined, "the answer at the budget, though no slot came free");
+    assert.equal(inspects(), 4, "the request's queued inspects started nothing");
+    release();
+    await until(() => inspects() >= 7, "the auto survey's own 3 queued inspects");
+    await flushAll();
+    assert.equal(inspects(), 7, "a budget-spent read that gets a slot later starts no process");
+    return { out: out!, s };
+  } finally {
+    mock.timers.reset();
+  }
+}
+
+test("C260 (R137): a parallel preview queued behind another request's 4 inspect slots still closes at 25 s as paseo-unknown, and its queued reads never start", async () => {
+  const { out } = await behindAutoSurvey(PREVIEW_BUDGET_MS, (s) => s.control.parallelPreview({ repo: REPO, issue: ISSUE, task: "T3" }));
+  const p = parallelPreviewOutput.parse(out);
+  assert.deepEqual([p.open, p.blocked, p.prompt], [false, "paseo-unknown", ""]);
+});
+
+test("C261 (R137): a resume preview queued behind another request's 4 inspect slots still closes at 25 s as paseo-unknown", async () => {
+  const { out } = await behindAutoSurvey(PREVIEW_BUDGET_MS, (s) => s.control.resumePreview({ repo: REPO, issue: ISSUE }));
+  assert.deepEqual([out.open, out.blocked], [false, "paseo-unknown"]);
+});
+
+test("C262 (R137): a parallel or resume run queued behind another request's 4 inspect slots fails at 15 s without `paseo run`", async () => {
+  for (const [name, fire] of [
+    ["parallel", (s: ReturnType<typeof setupControl>) => s.control.parallel(parallelInput())],
+    ["resume", (s: ReturnType<typeof setupControl>) => s.control.resume(resumeInput({ lastAgentId: MEMBERS[6], expectedNext: "T2 사전 로딩" }))],
+  ] as const) {
+    const { out, s } = await behindAutoSurvey(RUN_BUDGET_MS, fire);
+    assert.equal(parsed(out).status, "failed", `${name}: ${JSON.stringify(out)}`);
+    assert.match(out.status === "failed" ? out.detail : "", /확인 안 됨 — 실행하지 않음, 다시 읽기$/, name);
+    assert.equal(s.started.filter((a) => a[0] === "run").length, 0, `${name}: no paseo run`);
+  }
 });

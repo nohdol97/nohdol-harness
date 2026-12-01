@@ -5,6 +5,7 @@ import { validateConfig, type Check, type Config } from "./config";
 import { epicLabel } from "./epic-label";
 import { PR_LIMIT, type ExecOutcome, type Executor, type ReadCommand, type Tools } from "./executor";
 import { fileOps, type FileOps } from "./file-guard";
+import { INSPECT_CONCURRENCY, OWNER_TTL_MS, limiter } from "./read-limits";
 import {
   buildLanes,
   chainMembers,
@@ -39,30 +40,11 @@ import { contextOutput, fromOutcome, ghIssue, ghOwner, ghPr, inspectInfo, lsAgen
 // Read cost (spec R43, D68·D69): GitHub answers are reused for githubTtlMs(one cycle's reads), the owner lookup for an hour.
 export const GITHUB_TTL_MIN_MS = 15_000;
 export const GITHUB_BUDGET_PER_HOUR = 1000;
-export const OWNER_TTL_MS = 3_600_000;
-export const INSPECT_CONCURRENCY = 4;
+export { INSPECT_CONCURRENCY, OWNER_TTL_MS };
 
 /** GitHub reuse time for one cycle of `cost` reads: max(15 s, cost × 3600 s ÷ 1000). */
 export function githubTtlMs(cost: number): number {
   return Math.max(GITHUB_TTL_MIN_MS, (cost * 3_600_000) / GITHUB_BUDGET_PER_HOUR);
-}
-
-/** Runs at most `limit` tasks at once across every caller; the rest wait in order. */
-function limiter(limit: number) {
-  let active = 0;
-  const waiting: (() => void)[] = [];
-  return async <T>(task: () => Promise<T>): Promise<T> => {
-    if (active < limit) active++;
-    else await new Promise<void>((r) => waiting.push(r));
-    try {
-      return await task();
-    } finally {
-      // A waiting task takes the slot over; otherwise it is freed.
-      const next = waiting.shift();
-      if (next) next();
-      else active--;
-    }
-  };
 }
 
 export interface ServiceDeps {
