@@ -1777,7 +1777,7 @@ T0(#48)은 아래 이름만 부른다. 접점이 없는 동안은 같은 서명�
 - [x] C217 (R123): `server/`·`index.server.ts`의 소스가 따옴표로 적은 `@getpaseo/plugin*`·`@paseo/plugin*` 경로(정적 `from`·`export … from`·동적 `import()` 모두)는 서버 허용 목록 안이고, `shared/`의 것은 `@getpaseo/plugin`뿐이며, `client/`·`index.client.tsx`의 것은 클라이언트 허용 목록 안이다(`tests/`는 보지 않는다). esbuild(`minifyWhitespace`·`minifySyntax`·`legalComments: "none"`)로 바꾼 `server/windows-command.ts`와 SDK `dist/server/process-internal/windows-command.js`의 출력이 같다. `server/windows-command.ts`의 함수 다섯이 표본 — 임시 `PATH`의 맨 이름(`PATHEXT` 일치·불일치·대소문자 다른 키), `.cmd`·`.bat`·`.CMD`·`.exe`, `ComSpec` 있음·없음, 공백·`&()^%!`·`"`·빈 문자열 인자, `commandScript` 참·거짓, 줄바꿈 인자의 예외 문구 — 에서 SDK 내부 모듈과 같은 값을 낸다(`tests/sdk-imports.test.ts`).
 - [x] C213 (수동): 독립 리뷰 PASS, `integrity-check` fail 0.
 - [x] C214 (수동 — 이 기기): macOS 실제 앱 회귀 — `paseo plugin reload nohdol-relay-dashboard` 뒤 시험 에픽에 줄바꿈 든 메시지 `send`가 도착하고(R112가 macOS 경로도 바꿨다), 「시작/재개」 `run`이 지금처럼 위치 인자 프롬프트로 열린다.
-- [ ] C215 (수동 — 사내 설치처): ① `git pull` ② harness-install 이어달리기 단계 재실행(`py …\setup.py --paseo <paseo.cmd 전체 경로>`)이 0으로 끝나고 `paseo plugin ls --json`에 `nohdol-relay-dashboard`가 켜져 실행 중·적재 오류 없음 ③ 플러그인 설정에 `harnessRoot`·`paseoCli`(출력된 `paseo.cmd` 경로) 입력 ④ 전체 현황·에픽 상세가 「미지원 OS」 없이 읽힘 ⑤ 시험용 에픽에서 「시작/재개」가 열리고 새 세션이 넘김 파일을 읽어 따름 ⑥ 줄바꿈 든 메시지 `send` 도착 ⑦ 「중지」 ⑧ 컨텍스트 게이지가 숫자 또는 「확인 안 됨」. 걸린 시간을 적어 U50을 닫는다.
+- [x] C215 (수동 — 사내 설치처): ① `git pull` ② harness-install 이어달리기 단계 재실행(`py …\setup.py --paseo <paseo.cmd 전체 경로>`)이 0으로 끝나고 `paseo plugin ls --json`에 `nohdol-relay-dashboard`가 켜져 실행 중·적재 오류 없음 ③ 플러그인 설정에 `harnessRoot`·`paseoCli`(출력된 `paseo.cmd` 경로) 입력 ④ 전체 현황·에픽 상세가 「미지원 OS」 없이 읽힘 ⑤ 시험용 에픽에서 「시작/재개」가 열리고 새 세션이 넘김 파일을 읽어 따름 ⑥ 줄바꿈 든 메시지 `send` 도착 ⑦ 「중지」 ⑧ 컨텍스트 게이지가 숫자 또는 「확인 안 됨」. 걸린 시간을 적어 U50을 닫는다.
 
 ## 결정 사항
 
@@ -2032,12 +2032,12 @@ T0(#48)은 아래 이름만 부른다. 접점이 없는 동안은 같은 서명�
 - U39: 한글 IME 조합 중 `TextInput`의 `onChangeText`가 조합 글자마다 불리는지(검색 결과가 조합 도중에 바뀌는지)는 실제 앱의 웹·데스크톱에서 C157로만 볼 수 있다. 시험은 완성된 문자열만 넣는다.
 - U40: Paseo 웹 앱에서 구역 머리의 `accessibilityState.expanded`와 묶음·「보관함」 토글의 `selected`가 `aria-expanded`·`aria-selected`로 나오지 않는다(C157 관측 — 단추 속성은 `aria-label`·`role`·`tabindex`뿐). 펼침은 접근성 이름의 「펼치기」/「접기」로 전해지지만 토글의 선택 여부는 테두리 색으로만 보인다. 내부 탭 단추도 같은 방식이라 이 개정 밖의 공통 문제이며, `aria-*` 속성을 함께 주는 고침은 후속으로 남긴다.
 - U41: `paseo run --no-wait`가 돌아온 직후 `paseo workspace ls --json`에 새 워크스페이스가 이미 보이는지는 실측하지 않았다(생성 기록 `creations/`는 워크스페이스가 세션보다 먼저 완료됨을 보이지만 CLI 응답 시점과의 순서는 아니다). 보이지 않으면 R96은 아무것도 바꾸지 않는다(이름 없음 — 개정 전과 같음). C169가 첫 실측이다.
-- U50: 사내 EDR에서 `paseo`·`gh` 한 번 실행에 걸리는 시간 — R116 잠정값의 근거(C215에서 잰다).
-- U51: Windows `paseo.cmd`가 인자를 `%*`로 그대로 넘기는지. SDK는 `.cmd` 대상의 `"` 든 인자를 두 번 이스케이프해 `%*` 전달을 가정한다. 이 기기에는 Windows 배포본이 없어 확인하지 않았다(C215 ⑤⑥이 확인).
-- U52: Windows Paseo 데몬 프로세스의 `PATH`에 `gh`·`py`가 있는지. 없으면 그 읽기는 `not-found` → 「확인 안 됨」이다(C215 ④·⑧이 확인).
-- U53: Windows Paseo의 홈이 `%USERPROFILE%\.paseo`인지, `plugin ls`가 설치 경로를 어떤 모양(구분자·대소문자)으로 돌려주는지(C215 ②).
+- U50: 사내 EDR에서 `paseo`·`gh` 한 번 실행에 걸리는 시간 — R116 잠정값의 근거(C215에서 잰다). — 2026-12-01 사용자 보고: C215 사내 실측 완료. 걸린 시간은 기록받지 못해 R116 잠정값(30초·60초)을 그대로 둔다(시간을 재면 여기에 적는다).
+- U51: Windows `paseo.cmd`가 인자를 `%*`로 그대로 넘기는지. SDK는 `.cmd` 대상의 `"` 든 인자를 두 번 이스케이프해 `%*` 전달을 가정한다. 이 기기에는 Windows 배포본이 없어 확인하지 않았다(C215 ⑤⑥이 확인). — 2026-12-01 사용자 보고: C215 사내 실측 완료(이 항목을 확인하는 C215 단계 통과).
+- U52: Windows Paseo 데몬 프로세스의 `PATH`에 `gh`·`py`가 있는지. 없으면 그 읽기는 `not-found` → 「확인 안 됨」이다(C215 ④·⑧이 확인). — 2026-12-01 사용자 보고: C215 사내 실측 완료(이 항목을 확인하는 C215 단계 통과).
+- U53: Windows Paseo의 홈이 `%USERPROFILE%\.paseo`인지, `plugin ls`가 설치 경로를 어떤 모양(구분자·대소문자)으로 돌려주는지(C215 ②). — 2026-12-01 사용자 보고: C215 사내 실측 완료(이 항목을 확인하는 C215 단계 통과).
 - U54: Windows에서 Node `rename`이 열린 대상에 `EPERM`을 내는 빈도 — R119 재시도 횟수의 근거.
-- U55: Paseo가 플러그인 서버를 적재할 때 `@getpaseo/plugin/internal/windows-command` 하위 경로를 푸는지(C214가 macOS에서, C215가 Windows에서 확인 — 그 모듈은 모든 플랫폼에서 import된다). 2026-11-30 macOS 데몬 0.18.1에서 거부됨(Unknown SDK module) — R123·D154로 해소.
+- U55: Paseo가 플러그인 서버를 적재할 때 `@getpaseo/plugin/internal/windows-command` 하위 경로를 푸는지(C214가 macOS에서, C215가 Windows에서 확인 — 그 모듈은 모든 플랫폼에서 import된다). 2026-11-30 macOS 데몬 0.18.1에서 거부됨(Unknown SDK module) — R123·D154로 해소. Windows: 2026-12-01 사용자 보고: C215 사내 실측 완료(R123 사본으로 적재).
 
 ## 변경 이력
 
@@ -2111,3 +2111,4 @@ T0(#48)은 아래 이름만 부른다. 접점이 없는 동안은 같은 서명�
 | 2026-11-30 | 새 워크스페이스 이름에 프로젝트 접두 — R97·D127을 `<프로젝트> #<n> <에픽 제목>`으로 고침(프로젝트는 그 저장소의 `project` 디렉터리 이름, 없으면 저장소 이름의 마지막 `/` 뒤), C167·C169·시퀀스도 문구, `-`로 시작하는 제목은 경고로 끝남 | 이 스펙, 플러그인 `server/model.ts`·`server/control.ts`·시험 | 사용자 지시 2026-11-30 — 워크스페이스명 맨 앞에 프로젝트명. 독립 리뷰 델타 PASS(권장 4건 반영) |
 | 2026-11-30 | Windows 지원 — SDK 가져오기 허용 목록 개정: R123, C217, D154, U55 실측 결과, R111·D152·「#48 Windows 지원 접점」 표(`server/executor.ts` 행, 새 `server/windows-command.ts` 행)·시험 파일 목록·「Windows 지원」 절 범위 요약(R110~R123·C200~C217·D141~D154) | 이 스펙, 플러그인 `server/windows-command.ts`(새)·`server/executor.ts`·`tests/sdk-imports.test.ts`(새) | C214 실제 앱 다시 적재가 실패 — 데몬 0.18.1이 `@getpaseo/plugin/internal/windows-command`를 「Unknown SDK module」로 거부(U55 반증) |
 | 2026-11-30 | 기본 펼침 개정 — R84 ②를 「응답 대기 구역만」에서 「모든 구역 펼침」으로(D155, D115 대체), C150·D116 문구 | 이 스펙, 플러그인 `client/logic/view.ts`·`client/overview.tsx`·`tests/overview-grouping.test.ts`·`tests/client-render.test.ts` | 사용자 지시 2026-11-30 — 전체 현황 기본은 펼치기 |
+| 2026-12-01 | Windows 지원 마감 — C215 체크(사내 설치처 실측 완료, 사용자 보고), U50~U53·U55에 결과 기록(U50 시간 미기록 — R116 잠정값 유지, U54 미측정) | 이 스펙 | #48 T6 |
