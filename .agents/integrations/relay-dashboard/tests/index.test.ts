@@ -8,7 +8,7 @@ import { approvalsRpc, archiveListRpc, archiveSetRpc, epicRpc, overviewRpc } fro
 import { controlRpcs } from "../shared/control-contracts";
 import { relaySettings } from "../shared/settings";
 
-test("R2·R21·R87: the server entry registers the settings, the three read RPCs, the fifteen control RPCs and the two archive RPCs, nothing else", async () => {
+test("R2·R21·R87: the server entry registers the settings, the three read RPCs, the sixteen control RPCs and the two archive RPCs, nothing else", async () => {
   const handled = new Map<string, (input: unknown, ctx: unknown) => unknown>();
   const registered: unknown[] = [];
   const server = {

@@ -3,6 +3,8 @@ export { Approvals, ConfirmStageBody } from "../../client/approvals";
 export { Controls } from "../../client/controls";
 export { EpicDetail, Fold, LogItem } from "../../client/epic";
 export { Overview, OverviewBoard } from "../../client/overview";
+export { ModelPicker } from "../../client/model-picker";
+export { ResumePanel } from "../../client/resume";
 export { RegisterPanel } from "../../client/issue-register";
 export { ParallelPanel } from "../../client/parallel";
 export { keys } from "../../client/logic/keys";

@@ -59,6 +59,7 @@ const READ_SAMPLES: Record<ReadCommand["kind"], ReadCommand> = {
   "paseo-ls": { kind: "paseo-ls" },
   "paseo-inspect": { kind: "paseo-inspect", agentId: LAST },
   "paseo-provider-ls": { kind: "paseo-provider-ls" },
+  "paseo-provider-models": { kind: "paseo-provider-models", provider: "claude" },
   "paseo-successors": { kind: "paseo-successors", agentId: LAST },
   "paseo-workspace-ls": { kind: "paseo-workspace-ls" },
   context: { kind: "context", agentId: LAST },
@@ -734,15 +735,15 @@ test("C100 (R50·R52): the RPC names fit the pattern and the inputs are strict o
   }
 });
 
-test("C100 (R21): the server entry registers both RPCs, so there are 15 control RPCs", async () => {
-  assert.equal(controlRpcs.length, 15);
+test("C100 (R21): the server entry registers both RPCs, so there are 16 control RPCs", async () => {
+  assert.equal(controlRpcs.length, 16);
   const names = controlRpcs.map((r) => r.name);
   assert.ok(names.includes("relay.register-preview") && names.includes("relay.register"));
   const handled = new Map<string, unknown>();
   const server = { handle: (contract: { name: string }, handler: unknown) => handled.set(contract.name, handler) };
   const s = setupRegister();
   registerHandlers(server as any, { service: s.service, control: s.control, archive: {} as Archive });
-  assert.equal(handled.size, 20, "three reads, fifteen controls and the two archive RPCs");
+  assert.equal(handled.size, 21, "three reads, sixteen controls and the two archive RPCs");
   assert.ok(handled.has("relay.register-preview") && handled.has("relay.register"));
 });
 

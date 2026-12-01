@@ -1,0 +1,67 @@
+{
+  "_source": {
+    "command": "paseo provider models claude --json",
+    "measuredAt": "2026-12-01",
+    "note": "Paseo 0.18.1; the first three items of the array plus the first bracketed (1M-context) id, unedited (display name `model`, `id`, description, thinking options)"
+  },
+  "data": [
+    {
+      "model": "Opus 5.5",
+      "id": "claude-opus-5-5",
+      "description": "Opus 5.5 · Latest release",
+      "thinkingOptionIds": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "defaultThinkingOptionId": "medium",
+      "thinkingOptions": "low, medium, high, xhigh, max"
+    },
+    {
+      "model": "Opus 5",
+      "id": "claude-opus-5",
+      "description": "Opus 5 · Previous release",
+      "thinkingOptionIds": [
+        "off",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "defaultThinkingOptionId": "high",
+      "thinkingOptions": "off, low, medium, high, xhigh, max"
+    },
+    {
+      "model": "Fable 5.2",
+      "id": "claude-fable-5-2",
+      "description": "Fable 5.2 · Most powerful model",
+      "thinkingOptionIds": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "defaultThinkingOptionId": "medium",
+      "thinkingOptions": "low, medium, high, xhigh, max"
+    },
+    {
+      "model": "Opus 4.8 1M",
+      "id": "claude-opus-4-8[1m]",
+      "description": "Opus 4.8 with 1M context window",
+      "thinkingOptionIds": [
+        "off",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "defaultThinkingOptionId": "high",
+      "thinkingOptions": "off, low, medium, high, xhigh, max"
+    }
+  ]
+}

@@ -14,11 +14,11 @@ export type Colors = PluginHostProps["theme"]["colors"];
 
 /**
  * `icon` draws a table icon before the label; `name` is a longer accessibility name than the label (F-N9);
- * `iconOnly` draws the icon alone, named by `name ?? label` (B5); `active` with `danger` fills with the danger tone (D56).
+ * `iconOnly` draws the icon alone, named by `name ?? label` (B5); `source` marks a label that is source text (a model name), outside B2's fixed-phrase budget; `active` with `danger` fills with the danger tone (D56).
  */
-export function Button({ label, onPress, colors, disabled, active, danger, icon, name, iconOnly, testID }: {
+export function Button({ label, onPress, colors, disabled, active, danger, icon, name, iconOnly, testID, source }: {
   label: string; onPress(): void; colors: Colors; disabled?: boolean; active?: boolean; danger?: boolean; icon?: IconEntry; name?: string;
-  iconOnly?: boolean; testID?: string;
+  iconOnly?: boolean; testID?: string; source?: boolean;
 }) {
   return (
     <Pressable
@@ -39,7 +39,7 @@ export function Button({ label, onPress, colors, disabled, active, danger, icon,
     >
       {icon ? <ToneIcon entry={icon} colors={colors} /> : null}
       {iconOnly ? null : (
-        <Text style={{ color: active ? colors.accentForeground : danger ? colors.statusDanger : colors.foreground, fontSize: 13, fontWeight: "600" }}>
+        <Text testID={source ? "data" : undefined} style={{ color: active ? colors.accentForeground : danger ? colors.statusDanger : colors.foreground, fontSize: 13, fontWeight: "600" }}>
           {label}
         </Text>
       )}

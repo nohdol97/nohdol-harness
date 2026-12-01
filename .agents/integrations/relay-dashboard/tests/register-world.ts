@@ -36,7 +36,7 @@ export class RegisterWorld extends ControlWorld {
     this.sessions = [{ id: OWNER, alive: true, created: NOW - 20 * MIN }];
     const base = this.route;
     this.route = (command, args) => {
-      const key = command === "gh" ? `${args[0]} ${args[1]}` : args[0] === "provider" ? "provider ls" : args[0];
+      const key = command === "gh" ? `${args[0]} ${args[1]}` : args[0] === "provider" ? `provider ${args[1]}` : args[0];
       if (this.failVerbs.has(key)) return { exitCode: 1 };
       if (command === "gh") {
         if (key === "issue view" && this.viewStderr !== null) return this.viewExit === "timeout" ? { fail: "timeout" } : { exitCode: this.viewExit };

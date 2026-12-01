@@ -45,6 +45,7 @@ export type ReadCommand =
   | { kind: "paseo-ls" }
   | { kind: "paseo-inspect"; agentId: string }
   | { kind: "paseo-provider-ls" }
+  | { kind: "paseo-provider-models"; provider: string }
   | { kind: "paseo-successors"; agentId: string }
   | { kind: "paseo-workspace-ls" }
   | { kind: "context"; agentId: string };
@@ -62,7 +63,7 @@ export type ControlCommand =
 export type Command = ReadCommand | ControlCommand;
 
 export const READ_KINDS = [
-  "gh-issue-list", "gh-issue-view", "gh-issue-labels", "gh-pr-list", "gh-repo-owner", "gh-label-list", "paseo-ls", "paseo-inspect", "paseo-provider-ls", "paseo-successors", "paseo-workspace-ls", "context",
+  "gh-issue-list", "gh-issue-view", "gh-issue-labels", "gh-pr-list", "gh-repo-owner", "gh-label-list", "paseo-ls", "paseo-inspect", "paseo-provider-ls", "paseo-provider-models", "paseo-successors", "paseo-workspace-ls", "context",
 ] as const;
 export const CONTROL_KINDS = ["paseo-run", "paseo-send", "paseo-stop", "paseo-detach", "paseo-workspace-rename", "gh-add-epic-label", "gh-create-epic-label"] as const;
 const controlKinds = new Set<string>(CONTROL_KINDS);
@@ -104,7 +105,7 @@ const workspace = (value: string) => {
   return value;
 };
 const FLAG_VALUE = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,39}$/;
-const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/;
+const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,99}$/;
 const EPIC = /^([^#]+)#([0-9]+)$/;
 const MAX_TEXT_BYTES = 8192;
 const flagValue = (value: string) => {
@@ -181,6 +182,8 @@ export function readArgv(cmd: ReadCommand, tools: Tools): { command: string; arg
       return paseoArgv(tools, ["inspect", agent(cmd.agentId), "--json"]);
     case "paseo-provider-ls":
       return paseoArgv(tools, ["provider", "ls", "--json"]);
+    case "paseo-provider-models":
+      return paseoArgv(tools, ["provider", "models", flagValue(cmd.provider), "--json"]);
     case "paseo-successors":
       return paseoArgv(tools, ["ls", "-a", "-g", "--label", `handoff-from=${agent(cmd.agentId)}`, "--json"]);
     case "paseo-workspace-ls":

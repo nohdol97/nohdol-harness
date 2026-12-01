@@ -188,6 +188,7 @@ const REJECTED: Record<RejectReason, string> = {
   "has-successor": "이미 후속 세션이 있음",
   "next-changed": "이슈의 「다음」이 바뀌었음 — 다시 읽기",
   "provider-invalid": "제공자·모델 값이 목록에 없음",
+  "model-invalid": "모델이 그 제공자의 목록에 없음 — 목록에서 다시 고르기",
   "marker-exists": "이미 멈춤 표지가 있음",
   "not-cancellable": "취소할 수 있는 예약이 아님",
   // #46 R47 (T0 lands the reasons with their contract; T4/T5 may reword).

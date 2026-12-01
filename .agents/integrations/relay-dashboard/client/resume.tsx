@@ -7,6 +7,7 @@ import { resumeBlockedText, resumeDrift, resumeModalView, resumeModelFor, resume
 import { controlResultView, requestErrorText } from "./logic/view";
 import { ACTION_ICON } from "./logic/icons";
 import { keys } from "./logic/keys";
+import { ModelPicker } from "./model-picker";
 import { useBusy, useControl } from "./query";
 import { Button, Lines, Muted, Row, Warn, type Colors } from "./ui";
 
@@ -59,14 +60,7 @@ function ResumeForm({ repo, issue, colors, compact, preview, reread }: Props & {
           }} colors={colors} />
         ))}
       </Row>
-      <TextInput
-        accessibilityLabel="모델"
-        value={model}
-        onChangeText={setModel}
-        placeholder="모델 (비우면 제공자 기본값)"
-        placeholderTextColor={colors.foregroundMuted}
-        style={{ minHeight: 44, padding: 8, borderRadius: 8, borderWidth: 1, borderColor: colors.border, color: colors.foreground, backgroundColor: colors.surface0 }}
-      />
+      <ModelPicker provider={provider} value={model} onChange={setModel} colors={colors} />
       <Text testID="note" style={{ color: colors.foregroundMuted, fontSize: 12, lineHeight: 18 }}>{view.note}</Text>
       <TextInput
         accessibilityLabel="보낼 프롬프트"

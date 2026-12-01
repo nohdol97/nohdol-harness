@@ -30,6 +30,7 @@ const [ALIVE, ARCHIVED] = Object.values(fixture<Record<string, any>>("paseo-insp
 const [LS_SHAPE] = fixture<any[]>("paseo-ls.json");
 const [WS_SHAPE] = fixture<any[]>("paseo-workspace-ls.json");
 const CONTEXT = fixture<any>("session-handoff-context.json");
+export const MODELS = fixture<any[]>("paseo-provider-models.json");
 
 export interface Session { id: string; alive: boolean; from?: string; epic?: string; created: number; provider?: string; task?: string; workspaceId?: string }
 
@@ -53,6 +54,8 @@ export class ControlWorld {
   /** #46 SF1: what `paseo run` prints instead of the new session's JSON (a run that succeeds but cannot be parsed). */
   runReply: Reply | null = null;
   failing = new Set<string>();
+  /** R124: what `paseo provider models <provider> --json` lists per provider; a provider absent here fails with exit 1. */
+  models: Record<string, unknown[]> = { claude: MODELS, pi: [] };
   /** R96: workspaces `paseo workspace ls` shows; a `run` adds each of `created` (cwd defaults to the run's `--cwd`). */
   workspaces: { workspaceId: string; cwd: string; name?: string }[] = [{ workspaceId: WS_SHAPE.workspaceId, cwd: WS_SHAPE.cwd }];
   created: { workspaceId: string; cwd?: string }[] = [];
@@ -119,6 +122,7 @@ export class ControlWorld {
       };
     }
     if (joined === "provider ls --json") return PROVIDERS;
+    if (args[0] === "provider" && args[1] === "models") return this.models[args[2]] ?? { exitCode: 1 };
     if (args[0] === "run") {
       const cwd = args[args.indexOf("--cwd") + 1];
       this.workspaces.push(...this.created.map((w) => ({ cwd, ...w })));

@@ -78,7 +78,7 @@ test("C38·C153 all RPCs change only pause markers, the two cache files, the arc
   const handled = new Map<string, (input: unknown, ctx: unknown) => unknown>();
   registerHandlers({ handle: ((contract: { name: string }, handler: any) => handled.set(contract.name, handler)) as any }, { service: s.service, control: s.control, archive: s.archive });
   assert.deepEqual([...handled.keys()].sort(), [overviewRpc.name, epicRpc.name, approvalsRpc.name, archiveListRpc.name, archiveSetRpc.name, ...controlRpcs.map((c) => c.name)].sort());
-  assert.equal(handled.size, 20);
+  assert.equal(handled.size, 21);
 
   const confirm = writeRecord(s.root, OWNER, "confirm");
   const question = writeRecord(s.root, OWNER, "question", {}, "ba9876543210");
@@ -108,6 +108,7 @@ test("C38·C153 all RPCs change only pause markers, the two cache files, the arc
     },
     "relay.register-preview": { repo: REPO, issue: ISSUE },
     "relay.register": { repo: REPO, issue: ISSUE, expectedFingerprint: "0123456789abcdef", prompt: "이어서 하자", provider: "claude", model: null },
+    "relay.provider-models": { provider: "claude" },
     "relay.archive-list": {},
     "relay.archive-set": { repo: REPO, issue: ISSUE, archived: true },
   };

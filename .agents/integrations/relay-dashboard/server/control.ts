@@ -4,8 +4,8 @@ import { join, win32 } from "node:path";
 import { z } from "zod";
 import {
   answerRpc, approveRpc, cancelPauseRpc, closeRecordRpc, messageRpc, parallelPreviewRpc, parallelRpc, pauseAfterTaskRpc,
-  recheckRpc, registerPreviewRpc, registerRpc, rejectRpc, resumePreviewRpc, resumeRpc, stopNowRpc,
-  type ControlResult, type ParallelPreviewOutput, type RegisterPreviewOutput, type RejectReason, type ResumePreviewOutput, type StepOutcome,
+  providerModelsRpc, recheckRpc, registerPreviewRpc, registerRpc, rejectRpc, resumePreviewRpc, resumeRpc, stopNowRpc,
+  type ControlResult, type ParallelPreviewOutput, type ProviderModelsOutput, type RegisterPreviewOutput, type RejectReason, type ResumePreviewOutput, type StepOutcome,
 } from "../shared/control-contracts";
 import { delivery, type Sent } from "../shared/delivery";
 import { impactAge } from "../shared/impact";
@@ -45,6 +45,8 @@ export interface Control {
   /** #47 R50–R57: the register preview and run; lock keys `register:<repo>#<issue>` and `epic:<repo>#<issue>`. */
   registerPreview(input: unknown): Promise<RegisterPreviewOutput>;
   register(input: unknown): Promise<ControlResult>;
+  /** R124: the models one listed provider offers, for the dialogs' model dropdown. */
+  providerModels(input: unknown): Promise<ProviderModelsOutput>;
 }
 
 // Fixed strings (spec 「고정 전송 문구」, 「T7 제어」).
@@ -79,6 +81,7 @@ const inspectSettings = inspectInfo.extend({
 });
 type InspectSettings = z.infer<typeof inspectSettings>;
 const providerList = z.array(z.object({ provider: z.string(), modes: z.string().nullable().optional() }));
+const modelList = z.array(z.object({ id: z.string(), model: z.string() }));
 const workspaceList = z.array(z.object({ workspaceId: z.string(), name: z.string(), cwd: z.string() }));
 const agentWorkspaces = z.array(z.object({ id: z.string(), labels: z.record(z.string(), z.string()).default({}), workspaceId: z.string().optional() }));
 const WORKSPACE_WARNING = "워크스페이스 이름 확인 안 됨 — Paseo에서 바꾸세요";
@@ -299,6 +302,23 @@ export function createControl({ exec, readSettings, now = Date.now, files = file
     return providers.ok ? providers.value.map((p) => ({ provider: p.provider, hasModes: !!p.modes?.trim() })) : [];
   }
 
+  /** R124: `paseo provider models` for a provider already known to be listed; null when it cannot be read. */
+  async function modelsOf(tools: Tools, provider: string) {
+    const models = await read({ kind: "paseo-provider-models", provider }, tools, modelList, "paseo");
+    return models.ok ? models.value : null;
+  }
+
+  async function providerModels(raw: unknown): Promise<ProviderModelsOutput> {
+    const unknown = { known: false, models: [] };
+    const parsed = providerModelsRpc.input.safeParse(raw);
+    if (!parsed.success) return unknown;
+    const { tools } = await setup();
+    const { provider } = parsed.data;
+    if (!(await providerChoices(tools)).some((p) => p.provider === provider)) return unknown;
+    const models = await modelsOf(tools, provider);
+    return models ? { known: true, models: models.map(({ id, model }) => ({ id, label: model })) } : unknown;
+  }
+
   type LaunchInput = { provider: string; model: string | null; mode: string | null; thinking: string | null; prompt: string };
   /** `workspaceName`: R97's title for a workspace this run creates; the rest goes to `paseo run`. */
   type LaunchTarget = { epic: string; handoffFrom: string | null; task?: string; workspaceName: string };
@@ -309,6 +329,11 @@ export function createControl({ exec, readSettings, now = Date.now, files = file
     if (!providers.ok) return { result: failed([], [], "Paseo 제공자 목록 확인 안 됨 — 실행하지 않음, 다시 읽기") };
     const provider = providers.value.find((p) => p.provider === input.provider);
     if (!provider) return { result: rejected("provider-invalid") };
+    if (input.model !== null) {
+      const models = await modelsOf(tools, input.provider);
+      if (!models) return { result: failed([], [], "모델 목록 확인 안 됨 — 실행하지 않음, 다시 읽기") };
+      if (!models.some((m) => m.id === input.model)) return { result: rejected("model-invalid") };
+    }
     const modes = info ? [info.Mode, ...(info.AvailableModes ?? []).map((m) => m.id)] : [];
     return { mode: input.mode !== null && !!provider.modes?.trim() && modes.includes(input.mode) ? input.mode : null };
   }
@@ -756,5 +781,5 @@ export function createControl({ exec, readSettings, now = Date.now, files = file
     return accepted({ steps: [] });
   });
 
-  return { resumePreview, resume, message, stopNow, pauseAfterTask, cancelPause, approve, reject, answer, recheck, closeRecord, parallelPreview, parallel, registerPreview, register };
+  return { resumePreview, resume, message, stopNow, pauseAfterTask, cancelPause, approve, reject, answer, recheck, closeRecord, parallelPreview, parallel, registerPreview, register, providerModels };
 }

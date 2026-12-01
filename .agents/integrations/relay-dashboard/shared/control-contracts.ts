@@ -14,7 +14,7 @@ const fingerprint = z.string().regex(/^[0-9a-f]{16}$/);
 const token = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/);
 /** Provider, mode and thinking values: never `-`-led, so they cannot become a flag in argv (C23). */
 const flagValue = z.string().regex(/^[A-Za-z0-9_][A-Za-z0-9_-]{0,39}$/);
-const model = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/);
+const model = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,99}$/);
 const text = z.string().max(65_536);
 const target = z.strictObject({ agentId });
 const record = { agentId, recordId, fingerprint };
@@ -44,7 +44,7 @@ export const resumePreviewOutput = z.strictObject({
 export const rejectReasons = [
   "invalid-input", "settings", "busy", "already-sent", "record-missing", "fingerprint-changed",
   "confirm-word", "impact-expired", "owner-ended", "owner-alive", "owner-unknown", "not-ended", "before-log",
-  "has-successor", "next-changed", "provider-invalid", "marker-exists", "not-cancellable",
+  "has-successor", "next-changed", "provider-invalid", "model-invalid", "marker-exists", "not-cancellable",
   "not-candidate", "task-changed", "lane-busy",
   "not-found", "not-issue", "closed", "untrusted", "has-session", "issue-changed",
 ] as const;
@@ -167,16 +167,26 @@ export const registerInput = z.strictObject({
   model: model.nullable(),
 });
 
+// ---- the model dropdown (R124; the server side is server/control.ts providerModels) ----
+
+/** One provider's models for a dropdown: `known` is false when the provider is not listed or the list could not be read. */
+export const providerModelsOutput = z.strictObject({
+  known: z.boolean(),
+  models: z.array(z.strictObject({ id: text, label: text })),
+});
+export const providerModelsRpc = defineRpc({ name: "relay.provider-models", input: z.strictObject({ provider: flagValue }), output: providerModelsOutput });
+
 export const registerPreviewRpc = defineRpc({ name: "relay.register-preview", input: z.strictObject({ repo, issue }), output: registerPreviewOutput });
 export const registerRpc = defineRpc({ name: "relay.register", input: registerInput, output: controlResult });
 
 export const controlRpcs = [
   resumePreviewRpc, resumeRpc, messageRpc, stopNowRpc, pauseAfterTaskRpc, cancelPauseRpc,
-  approveRpc, rejectRpc, answerRpc, recheckRpc, closeRecordRpc, parallelPreviewRpc, parallelRpc, registerPreviewRpc, registerRpc,
+  approveRpc, rejectRpc, answerRpc, recheckRpc, closeRecordRpc, parallelPreviewRpc, parallelRpc, registerPreviewRpc, registerRpc, providerModelsRpc,
 ] as const;
 
 export type ResumePreviewOutput = z.infer<typeof resumePreviewOutput>;
 export type ParallelPreviewOutput = z.infer<typeof parallelPreviewOutput>;
+export type ProviderModelsOutput = z.infer<typeof providerModelsOutput>;
 export type RegisterPreviewOutput = z.infer<typeof registerPreviewOutput>;
 export type RegisterInput = z.infer<typeof registerInput>;
 export type RegisterBlocked = (typeof registerBlocked)[number];

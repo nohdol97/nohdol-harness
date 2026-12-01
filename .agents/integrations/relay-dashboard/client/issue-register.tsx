@@ -4,6 +4,8 @@ import { Text, TextInput, View } from "react-native";
 import type { ControlResult, RegisterInput, RegisterPreviewOutput } from "../shared/control-contracts";
 import { agentLink } from "./logic/agent-link";
 import { ACTION_ICON, REGISTER_ICON } from "./logic/icons";
+import { ModelPicker } from "./model-picker";
+import { resumeModelFor } from "./logic/resume";
 import { afterRegister, parseIssueNumber, registerRequest, type RegisterRepos } from "./logic/issue-register";
 import { controlResultView } from "./logic/view";
 import { Button, Data, Lines, Muted, Row, Tag, Warn, type Colors } from "./ui";
@@ -109,17 +111,13 @@ export function RegisterPanel({ colors, compact = false, repos, preview, result,
           <Muted colors={colors}>제공자</Muted>
           <Row compact={compact}>
             {preview.providers.map(({ provider: p }) => (
-              <Button key={p} label={p} active={provider === p} onPress={() => setProvider(p)} colors={colors} />
+              <Button key={p} label={p} active={provider === p} onPress={() => {
+                setProvider(p);
+                setModel(resumeModelFor({ defaults: null }, p));
+              }} colors={colors} />
             ))}
           </Row>
-          <TextInput
-            accessibilityLabel="모델"
-            value={model}
-            onChangeText={setModel}
-            placeholder="모델 (비우면 제공자 기본값)"
-            placeholderTextColor={colors.foregroundMuted}
-            style={INPUT(colors)}
-          />
+          <ModelPicker provider={provider} value={model} onChange={setModel} colors={colors} />
           <TextInput
             accessibilityLabel="보낼 프롬프트"
             multiline
