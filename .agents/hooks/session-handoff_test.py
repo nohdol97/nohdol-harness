@@ -1101,6 +1101,59 @@ class EpicWorkspace(unittest.TestCase):
                 self.assertEqual(self.calls("workspace"), [])
                 self.assertEqual(self.gh_calls(), [])
 
+    # HW-C10
+    def test_c10_epic_argument_takes_the_inherited_spelling_of_the_same_issue(self):
+        ghe = "ghe.example.com/o/r#5"
+        cases = {  # --epic, this session's (the dashboard's) epic
+            "host-omitted": ("o/r#5", ghe),
+            "owner-name-case": ("O/R#5", ghe),
+            "host-case": ("GHE.Example.com/o/r#5", ghe),
+            "github-com-case": ("nohdol97/nohdol-harness#48", "Nohdol97/Nohdol-Harness#48"),
+            "explicit-github-com": ("GitHub.com/o/r#5", "O/R#5"),
+        }
+        for name, (given, own) in cases.items():
+            with self.subTest(case=name):
+                self.reset()
+                n = own.rsplit("#", 1)[1]
+                self.arrange([workspace(WS_MAIN, "main"), workspace(WS_EPIC, f"proj #{n} 제목")],
+                             [agent(ME, WS_EPIC, "1 minute ago", **{"relay-epic": own.encode().hex()})])
+                r = self.spawn("--epic", given)
+                self.assertEqual((r.returncode, r.stdout.strip(), r.stderr), (0, NEW, ""))
+                self.assertEqual(self.labels(), [f"handoff-from={ME}", "relay-epic=" + own.encode().hex()])
+                self.assertIsNone(self.workspace_arg())
+                self.assertEqual(self.creates(), [])
+                self.assertEqual(self.gh_calls(), [])
+
+    def test_c10_another_issue_keeps_the_epic_argument(self):
+        cases = {  # --epic, this session's epic: each names a different issue, so --epic switches the chain
+            "number": ("o/r#6", "ghe.example.com/o/r#5"),
+            "name": ("o/x#5", "ghe.example.com/o/r#5"),
+            "owner": ("x/r#5", "ghe.example.com/o/r#5"),
+            "host": ("other.example.com/o/r#5", "ghe.example.com/o/r#5"),
+            "host-given-own-on-github-com": ("ghe.example.com/o/r#5", "o/r#5"),
+            "explicit-github-com-own-on-ghe": ("github.com/o/r#5", "ghe.example.com/o/r#5"),
+        }
+        for name, (given, own) in cases.items():
+            with self.subTest(case=name):
+                self.reset()
+                self.arrange([workspace(WS_MAIN, "main")],
+                             [agent(ME, WS_MAIN, "1 minute ago", **{"relay-epic": own.encode().hex()})])
+                r = self.spawn("--epic", given)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                expected = given.split("/", 1)[1] if given.lower().startswith("github.com/") else given
+                self.assertEqual(self.labels(), [f"handoff-from={ME}", "relay-epic=" + expected.encode().hex()])
+                self.assertEqual(self.workspace_arg(), CREATED)
+
+    def test_c10_unusable_own_label_keeps_the_epic_argument_quietly(self):
+        for value in ("--mode=x", "zz".encode().hex(), "ff", E.encode().hex().upper(), 7, None):
+            with self.subTest(label=value):
+                self.reset()
+                self.arrange([workspace(WS_MAIN, "main")],
+                             [agent(ME, WS_MAIN, "1 minute ago", **({} if value is None else {"relay-epic": value}))])
+                r = self.spawn("--epic", E)
+                self.assertEqual((r.returncode, r.stdout.strip(), r.stderr), (0, NEW, ""))
+                self.assertEqual(self.labels(), [f"handoff-from={ME}", f"relay-epic={E_HEX}"])
+
     # HW-C6
     def test_c6_refused_or_failed_calls_create_no_workspace(self):
         def paused():
@@ -1173,7 +1226,8 @@ class RotationContract(unittest.TestCase):
                        "write the progress log first, then run `session-handoff.py paused --honor`",              # ③
                        "the same order when you receive the dashboard's immediate-stop phrase",                   # ③
                        "77 (the dashboard paused this session",                                                   # ④
-                       "standing instruction points at an epic, pass `--epic <owner>/<repo>#<n>`"):               # ⑤
+                       "standing instruction points at an epic, pass `--epic [<host>/]<owner>/<repo>#<n>`",       # ⑤
+                       "a GitHub Enterprise repository keeps its host"):                                         # ⑤ HW-U6
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, body)
 

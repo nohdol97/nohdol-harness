@@ -38,7 +38,9 @@ spawn    opens a successor agent with this agent's provider, model, thinking and
          then detaches it so it outlives this agent. Prints the new agent id.
          The successor also carries relay-epic=<hex>: from --epic (lowercase hex of
          the UTF-8 bytes of [HOST/]OWNER/REPO#N, a github.com/ prefix dropped), else inherited from this agent's entry in
-         `paseo ls -a -g --json`; an unreadable list opens it unlabelled with a warning.
+         `paseo ls -a -g --json`; an unreadable list opens it unlabelled with a warning. An --epic
+         naming the issue this agent's own label names (same N, OWNER/REPO in any case, and the
+         --epic HOST when given) takes that label's spelling — the dashboard's (HW-R9).
          With an epic E (--epic, else the inherited label when it decodes to [HOST/]OWNER/REPO#N)
          the successor opens in E's workspace (spec 2026-11-30-handoff-epic-workspace): a
          `paseo workspace ls` row named `<word> #N…` holding an agent labelled with E. This
@@ -279,6 +281,25 @@ def label_epic(label):
     return epic if EPIC.fullmatch(epic) else None
 
 
+def dashboard_spelling(epic, agents, me):
+    """HW-R9: this agent's own relay-epic epic when it names epic's issue — the same number, owner/name in any case,
+    and epic's host when epic has one — else epic. A dashboard-started session carries the dashboard's spelling
+    (a GHE host, the registry's case), and only that spelling joins its chain and workspace."""
+    try:
+        value = next(a for a in agents if a["id"] == me)["labels"].get("relay-epic")
+    except (StopIteration, *FAILURES):
+        return epic
+    own = label_epic(value) if isinstance(value, str) and HEX.fullmatch(value) else None
+    if own is None:
+        return epic
+    (repo, n), (own_repo, own_n) = epic.rsplit("#", 1), own.rsplit("#", 1)
+    parts, own_parts = repo.lower().split("/"), own_repo.lower().split("/")
+    # An explicit github.com host fits only a host-less label: canonical_epic runs after this, so it cannot hide the host.
+    host_fits = (len(parts) == 2 or (len(own_parts) == 3 and parts[0] == own_parts[0])
+                 or (parts[0] == "github.com" and len(own_parts) == 2))
+    return own if n == own_n and parts[-2:] == own_parts[-2:] and host_fits else epic
+
+
 def origin_repo(git_config):
     """The `[remote "origin"]` url of a .git/config as owner/name (github.com) or host/owner/name — the
     dashboard's originUrl + originRepo (server/config.ts)."""
@@ -465,7 +486,7 @@ def spawn(argv):
             agents = None
             print(f"session-handoff: agent list unreadable ({e}); successor opened "
                   + ("in this agent's workspace" if opts["--epic"] else "without relay-epic"), file=sys.stderr)
-        epic = canonical_epic(opts["--epic"]) if opts["--epic"] else None
+        epic = canonical_epic(dashboard_spelling(opts["--epic"], agents, me)) if opts["--epic"] else None
         label = epic_label(epic) if epic else inherited_epic(agents, me) if agents is not None else None
         if label:
             args += ["--label", f"relay-epic={label}"]

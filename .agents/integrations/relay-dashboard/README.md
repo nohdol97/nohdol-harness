@@ -43,7 +43,7 @@ relay-dashboard/
 | 경로 | 역할 |
 |---|---|
 | `.agents/hooks/relay-pending.py` | 에이전트가 사용자 확인·질문으로 멈출 때 대기 기록을 쓰고(`add`·`update`), 대시보드 답을 대조하고(`check`), 지운다(`resolve`) |
-| `.agents/hooks/session-handoff.py` | `paused [--honor]`(멈춤 표지 읽기), `spawn`(표지가 있으면 77로 후속 거절, `--epic` 라벨 — `github.com/o/r#n`은 `o/r#n`으로 바꿔 인코딩), `context --agent <id> --json`(다른 세션 컨텍스트 측정) |
+| `.agents/hooks/session-handoff.py` | `paused [--honor]`(멈춤 표지 읽기), `spawn`(표지가 있으면 77로 후속 거절, `--epic` 라벨 — `github.com/o/r#n`은 `o/r#n`으로 바꿔 인코딩, 물려받은 라벨과 같은 이슈면 그 표기를 씀 — 스펙 `2026-11-30-handoff-epic-workspace` HW-R9), `context --agent <id> --json`(다른 세션 컨텍스트 측정) |
 | `.agents/skills/orchestrate/SKILL.md` | 태스크 경계마다 `paused`를 읽는 규칙과 대기 기록을 묻기 전에 쓰는 규칙 |
 | `.agents/skills/harness-install/SKILL.md` 3j | 설치 때 `setup.py`를 묻지 않고 실행하는 단계(「관제 저장소」 절도 여기서 쓴다) |
 | `<harnessRoot>/REGISTRY.md` 「관제 저장소」 절 | 저장소 목록과 저장소별 신뢰 로그인(설치처마다 다르고 git에 올리지 않음 — 아래 「관제 저장소」) |
