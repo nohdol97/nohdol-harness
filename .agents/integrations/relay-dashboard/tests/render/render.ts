@@ -41,6 +41,9 @@ export interface RenderInput {
    * the earlier renders' presses left it. Absent, every render starts from the first view, like a fresh app load (LV-R5).
    */
   keepLastView?: boolean;
+  /** The `useSettings` state over a ready one with no keys, and what `save` answers (R128). */
+  settings?: Record<string, unknown>;
+  saveResult?: boolean;
 }
 export interface RNode {
   type: string;
@@ -67,6 +70,8 @@ export interface Rendered {
     remainingOnly: boolean[];
     /** Every RPC a component sent during or after this render, refused by the seam. */
     rpc: { name: string; input: unknown }[];
+    /** The `save` calls of the settings double (R128). */
+    saves: { values: unknown; revision: string }[];
   };
 }
 
@@ -107,12 +112,15 @@ export async function renderScreen(input: RenderInput): Promise<Rendered> {
   const { data } = input;
   const nowMs = Date.parse(input.now);
   const compact = input.compact ?? false;
-  const calls: Rendered["calls"] = { openApprovals: 0, openEpic: [], openAgent: [], openExternalUrl: [], parallel: [], remainingOnly: [], rpc: [] };
+  const calls: Rendered["calls"] = { openApprovals: 0, openEpic: [], openAgent: [], openExternalUrl: [], parallel: [], remainingOnly: [], rpc: [], saves: [] };
   const epicKey = data.epic ? { repo: data.epic.repo, issue: data.epic.number } : input.epicKey;
   b.hostState.reset();
   if (!input.keepLastView) b.writeLastView(b.FIRST_VIEW);
   calls.openExternalUrl = b.hostState.externalUrls;
   calls.rpc = b.hostState.rpc;
+  calls.saves = b.hostState.saves;
+  Object.assign(b.hostState.settings, input.settings);
+  if (input.saveResult !== undefined) b.hostState.saveResult = input.saveResult;
   b.queryClient.clear();
   if (data.overview) b.queryClient.setQueryData(b.keys.overview(), data.overview);
   if (data.approvals) b.queryClient.setQueryData(b.keys.approvals(), data.approvals);

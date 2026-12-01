@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
+import { createAutoLedger } from "../server/auto-ledger";
+import { autoParallelTick } from "../server/auto-parallel";
 import { registerHandlers } from "../server/handlers";
 import { approvalsRpc, archiveListRpc, archiveSetRpc, epicRpc, overviewRpc } from "../shared/contracts";
 import { controlRpcs } from "../shared/control-contracts";
@@ -11,7 +13,7 @@ import { test } from "node:test";
 import { PLUGIN_DIR, writeJson } from "./helpers";
 
 // R5·R9·R67·R86 disk writes (C38·C153): the server writes only pause markers, the two cache files, the archive list and
-// closes one ended-owner record.
+// closes one ended-owner record; the auto-parallel tick adds only its ledger file (C256).
 
 type Snapshot = Map<string, string>;
 
@@ -193,3 +195,19 @@ for (const dangling of [false, true]) {
     assert.deepEqual(readdirSync(outside), dangling ? [] : ["victim.txt"]);
   });
 }
+
+test("C256 (R5·R133): one auto-parallel tick with one candidate changes only _workspace/relay/auto-parallel.json (no temp file left)", async () => {
+  const world = new ControlWorld();
+  world.body = "## 태스크\n- [x] T0 골격\n- [x] T1 스펙\n- [ ] T2 사전 로딩 (선행: T1)\n- [ ] T3 판정 (선행: T1)\n";
+  world.next = "T2 사전 로딩";
+  world.sessions.find((x) => x.id === LAST)!.alive = true;
+  const s = setupControl(world);
+  await withTmpdir(async (dirs) => {
+    const changes = watch(s.root, dirs);
+    await autoParallelTick({ readSettings: s.deps.readSettings, control: s.control, ledger: createAutoLedger(s.deps) });
+    assert.equal(s.ran("run").length, 1, "one candidate launched");
+    const out = changes();
+    assert.deepEqual(out.root, ["added _workspace/relay/auto-parallel.json"]);
+    assert.deepEqual([out.plugin, out.tmp, out.home], [[], [], []]);
+  });
+});

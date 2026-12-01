@@ -1,11 +1,10 @@
-import { constants } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { archiveSetRpc, type ArchiveListOutput, type ArchiveSetOutput } from "../shared/contracts";
 import { canonicalRepo, REPO, repoKey } from "../shared/patterns";
 import { writeAtomic } from "./atomic";
 import { validateConfig } from "./config";
-import { fileOps, openGuarded, type FileOps } from "./file-guard";
+import { fileOps, readGuardedJson, type FileOps } from "./file-guard";
 import type { ServiceDeps } from "./service";
 
 // The archive list (2026-11-30 묶음·보관 revision, R86·R87, D117·D119): `<harnessRoot>/_workspace/relay/archive.json`,
@@ -33,28 +32,12 @@ type Current = { ok: true; items: Item[] } | { ok: false; reason: "설정 필요
 
 /** The file's items: none when it is missing; out of format for anything R86 ③ lists, or a file that cannot be read. */
 async function readItems(path: string, files: FileOps): Promise<Item[] | null> {
-  let handle;
-  try {
-    // O_NOFOLLOW: a symlink fails (ELOOP); O_NONBLOCK: a FIFO opens at once and then fails the regular-file check.
-    // Without those flags, or on win32, an lstat refuses both before the open (R119).
-    handle = await openGuarded(path, constants.O_RDONLY, files);
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "ENOENT" ? [] : null;
-  }
-  try {
-    const info = await handle.stat();
-    if (!info.isFile() || info.size > MAX_ARCHIVE_BYTES) return null;
-    const bytes = await handle.readFile();
-    if (bytes.length > MAX_ARCHIVE_BYTES) return null;
-    const parsed = archiveFile.safeParse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
-    if (!parsed.success) return null;
-    const keys = new Set(parsed.data.items.map((i) => keyOf(i.repo, i.number)));
-    return keys.size === parsed.data.items.length ? parsed.data.items : null;
-  } catch {
-    return null;
-  } finally {
-    await handle.close();
-  }
+  const read = await readGuardedJson(path, MAX_ARCHIVE_BYTES, files);
+  if (read === "missing") return [];
+  const parsed = read && archiveFile.safeParse(read.json);
+  if (!parsed || !parsed.success) return null;
+  const keys = new Set(parsed.data.items.map((i) => keyOf(i.repo, i.number)));
+  return keys.size === parsed.data.items.length ? parsed.data.items : null;
 }
 
 export interface Archive {

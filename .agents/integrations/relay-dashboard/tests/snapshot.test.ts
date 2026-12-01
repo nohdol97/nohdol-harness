@@ -281,11 +281,12 @@ test("C74 (R42): loading the server entry builds the overview once and each open
   const handled = new Map<string, unknown>();
   const server = {
     registerSettings: () => ({
-      read: async () => ({ status: "ready", revision: "1", values: viaRegistry({ harnessRoot: root, repositories: [REPO], paseoCli: "paseo" }) }),
+      read: async () => ({ status: "ready", revision: "1", values: { ...viaRegistry({ harnessRoot: root, repositories: [REPO], paseoCli: "paseo" }), autoParallel: false } }),
       subscribe: () => () => {},
     }),
     handle: (contract: { name: string }, handler: unknown) => handled.set(contract.name, handler),
   };
+  // autoParallel is off here: the R129 tick is a server-side poll of its own (C243 shows it runs no command when off), and this test is about R42's reads.
   // The hour runs on mocked timers: tick() fires every setTimeout/setInterval callback due within it, so server-side
   // polling scheduled at load or during the warm-up would read again. settle() waits on a real timer meanwhile.
   mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: NOW });

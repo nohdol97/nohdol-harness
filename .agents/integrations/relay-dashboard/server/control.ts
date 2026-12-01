@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readdir } from "node:fs/promises";
 import { join, win32 } from "node:path";
 import { z } from "zod";
 import {
@@ -9,7 +9,7 @@ import {
 } from "../shared/control-contracts";
 import { delivery, type Sent } from "../shared/delivery";
 import { impactAge } from "../shared/impact";
-import { AGENT_ID } from "../shared/patterns";
+import { AGENT_ID, REPO, repoKey } from "../shared/patterns";
 import { validateConfig, type Config } from "./config";
 import { epicLabel } from "./epic-label";
 import { fileOps, openGuarded, retrying } from "./file-guard";
@@ -47,7 +47,21 @@ export interface Control {
   register(input: unknown): Promise<ControlResult>;
   /** R124: the models one listed provider offers, for the dialogs' model dropdown. */
   providerModels(input: unknown): Promise<ProviderModelsOutput>;
+  /** R130: from one `paseo ls`, the listed epics whose main chain's last session is alive; no GitHub read. */
+  autoTargets(): Promise<{ repo: string; issue: number }[]>;
+  /** R131: the tasks the auto-parallel tick may launch for one epic, in verdict order, without the ledger's `skip` tasks; empty when anything is unclear. */
+  autoCandidates(repo: string, issue: number, skip: readonly string[]): Promise<AutoCandidate[]>;
+  /** R131: right before a launch, the main chain's last session is alive (inspect), has no pause marker of any reason and no pending record; false on anything unreadable. */
+  autoOpen(agentId: string): Promise<boolean>;
 }
+
+export type AutoCandidate = {
+  task: string;
+  expectedTask: string;
+  prompt: string;
+  lastAgentId: string;
+  defaults: NonNullable<ReturnType<typeof defaultsOf>>;
+};
 
 // Fixed strings (spec 「고정 전송 문구」, 「T7 제어」).
 const STOP_TEXT = "[관제 대시보드] 그만. 진행 중인 작업을 멈추고 진행 로그를 남긴 뒤 후속 세션을 띄우지 말고 끝내라.";
@@ -524,6 +538,69 @@ export function createControl({ exec, readSettings, now = Date.now, files = file
     return result;
   });
 
+  /**
+   * R130: `ls` has no creation time, so each member's depth along `handoff-from` stands in for it — enough for buildLanes to
+   * put the main chain in order. A member is alive unless `ls` says `closed` (the survey's `inspect` confirms the last one, R131).
+   */
+  async function autoTargets(): Promise<{ repo: string; issue: number }[]> {
+    const { config, tools } = await setup();
+    if (!config.harnessRoot.ok || !config.paseoCli.ok || !config.repositories.ok) return [];
+    const list = await read({ kind: "paseo-ls" }, tools, lsAgents, "paseo");
+    if (!list.ok) return [];
+    const byId = new Map(list.value.map((a) => [a.id, a]));
+    const depth = (a: (typeof list.value)[number]) => {
+      let n = 0;
+      for (let at = byId.get(a.labels["handoff-from"]); at && n <= list.value.length; at = byId.get(at.labels["handoff-from"])) n++;
+      return n;
+    };
+    const out: { repo: string; issue: number }[] = [];
+    for (const label of new Set(list.value.flatMap((a) => a.labels["relay-epic"] ?? []))) {
+      const epic = Buffer.from(label, "hex").toString("utf8");
+      const at = epic.lastIndexOf("#");
+      const issue = Number(epic.slice(at + 1));
+      const repo = config.repositories.value.find((r) => repoKey(r) === repoKey(epic.slice(0, at)));
+      if (epicLabel(epic) !== label || at < 0 || !REPO.test(epic.slice(0, at)) || !/^[1-9][0-9]*$/.test(epic.slice(at + 1)) || !Number.isSafeInteger(issue) || !repo) continue;
+      const infos = new Map(chainMembers(list.value, label).map((a) => {
+        const t = new Date(depth(a) * 1000).toISOString();
+        return [a.id, { Id: a.id, Name: a.name, Provider: "", Model: null, Status: a.status, Archived: false, CreatedAt: t, UpdatedAt: t }] as const;
+      }));
+      if (buildLanes(list.value, label, infos).main.at(-1)?.alive) out.push({ repo, issue });
+    }
+    return out;
+  }
+
+  async function autoCandidates(repo: string, issue: number, skip: readonly string[]): Promise<AutoCandidate[]> {
+    const { config, tools } = await setup();
+    if (!settingsReady(config, repo)) return [];
+    const s = await survey(config, tools, repo, issue);
+    if (s === "untrusted" || !s.ok || !s.chain.ok || !s.verdicts.ok) return [];
+    const { last, info } = lastOf(s.chain.value);
+    const defaults = defaultsOf(info);
+    if (!last?.alive || !defaults) return [];
+    // R131: a task that ever had a lane here, alive or ended, is never opened again automatically.
+    const had = new Set(s.chain.value.lanes.map((l) => l.task));
+    return s.verdicts.value.flatMap((v) => {
+      const line = taskLine(s.issue.body, v.id);
+      return v.candidate && !had.has(v.id) && !skip.includes(v.id) && line !== null
+        ? [{ task: v.id, expectedTask: line, prompt: parallelPrompt(repo, issue, s.issue.title, line), lastAgentId: last.agentId, defaults }]
+        : [];
+    });
+  }
+
+  async function autoOpen(agentId: string): Promise<boolean> {
+    const { config, tools } = await setup();
+    if (!config.harnessRoot.ok || (await ownerState(agentId, tools)) !== "alive") return false;
+    const marker = await readPause(tools.harnessRoot, agentId, now(), files);
+    if (!marker.ok || marker.value !== null) return false;
+    // A pending record of this session (R9) — a question or confirmation waiting for the user. Only this session's directory
+    // is read, so an unrelated malformed record elsewhere never freezes the tick; any file in it, valid or not, counts as pending.
+    try {
+      return (await readdir(join(tools.harnessRoot, "_workspace/relay/pending", agentId))).every((f) => f.startsWith("."));
+    } catch (e) {
+      return (e as NodeJS.ErrnoException).code === "ENOENT";
+    }
+  }
+
   // ---- register an existing issue (R50–R56) ----
 
   const registerKeys = (epic: string) => [`register:${epic}`, `epic:${epic}`];
@@ -781,5 +858,5 @@ export function createControl({ exec, readSettings, now = Date.now, files = file
     return accepted({ steps: [] });
   });
 
-  return { resumePreview, resume, message, stopNow, pauseAfterTask, cancelPause, approve, reject, answer, recheck, closeRecord, parallelPreview, parallel, registerPreview, register, providerModels };
+  return { resumePreview, resume, message, stopNow, pauseAfterTask, cancelPause, approve, reject, answer, recheck, closeRecord, parallelPreview, parallel, registerPreview, register, providerModels, autoTargets, autoCandidates, autoOpen };
 }

@@ -55,3 +55,28 @@ export async function retrying(op: () => Promise<void>): Promise<void> {
     }
   }
 }
+
+/**
+ * The JSON of a small regular file, read as R86 ③ and R133 read their lists: `"missing"` when there is no file, null for
+ * anything else wrong (a symlink or FIFO, a directory, over `maxBytes`, not UTF-8, not JSON, unreadable).
+ */
+export async function readGuardedJson(path: string, maxBytes: number, files: FileOps): Promise<{ json: unknown } | "missing" | null> {
+  let handle;
+  try {
+    // O_NOFOLLOW: a symlink fails (ELOOP); O_NONBLOCK: a FIFO opens at once and then fails the regular-file check.
+    handle = await openGuarded(path, constants.O_RDONLY, files);
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "ENOENT" ? "missing" : null;
+  }
+  try {
+    const info = await handle.stat();
+    if (!info.isFile() || info.size > maxBytes) return null;
+    const bytes = await handle.readFile();
+    if (bytes.length > maxBytes) return null;
+    return { json: JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) };
+  } catch {
+    return null;
+  } finally {
+    await handle.close();
+  }
+}

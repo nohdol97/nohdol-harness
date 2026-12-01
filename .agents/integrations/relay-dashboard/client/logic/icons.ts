@@ -131,6 +131,7 @@ export const OVERVIEW_ICON = {
   archive: entry("Archive", "idle", "보관"),
   unarchive: entry("ArchiveRestore", "idle", "보관 해제"),
   box: entry("Archive", "idle", "보관함"),
+  autoParallel: entry("Repeat", "idle", "자동 병렬"),
 } satisfies Record<string, IconEntry>;
 
 const ENTRIES = [

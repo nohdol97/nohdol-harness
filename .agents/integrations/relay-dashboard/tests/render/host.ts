@@ -11,11 +11,18 @@ export const hostState = {
   handlers: new Map<number, (...args: unknown[]) => unknown>(),
   externalUrls: [] as string[],
   rpc: [] as { name: string; input: unknown }[],
+  /** The `useSettings` state (R128): ready with no keys; a test replaces it. `save` records its calls and answers `saveResult`. */
+  settings: { status: "ready", values: {}, revision: "7", saving: false, saveError: null } as Props,
+  saves: [] as { values: unknown; revision: string }[],
+  saveResult: true,
   reset() {
     this.seq = 0;
     this.handlers = new Map();
     this.externalUrls = [];
     this.rpc = [];
+    this.settings = { status: "ready", values: {}, revision: "7", saving: false, saveError: null };
+    this.saves = [];
+    this.saveResult = true;
   },
 };
 
@@ -105,6 +112,16 @@ export const useRpc = (contract?: { name: string }) => async (input?: unknown) =
   hostState.rpc.push({ name: contract?.name ?? "", input });
   throw new Error("render seam: no RPC");
 };
+
+export const useSettings = () => ({
+  ...hostState.settings,
+  save: async (values: unknown, revision: string) => {
+    hostState.saves.push({ values, revision });
+    return hostState.saveResult;
+  },
+  reset: async () => true,
+  reload: async () => {},
+});
 
 export const openExternalUrl = async (url: string) => {
   hostState.externalUrls.push(url);

@@ -189,9 +189,9 @@ test("C133 (R74 ③): a login cell holding `not a login!` blanks only that repos
 
 // ---- C134 (R77): two settings keys; leftovers are ignored ----
 
-test("C134 (R77): the settings schema has exactly harnessRoot and paseoCli, and leftover repositories/trustedLogins change nothing", () => {
+test("C134 (R77): the settings schema has exactly harnessRoot, paseoCli and autoParallel (R3·R127), and leftover repositories/trustedLogins change nothing", () => {
   const schema = relaySettings.schema as unknown as z.ZodObject<z.ZodRawShape>;
-  assert.deepEqual(Object.keys(schema.shape).sort(), ["harnessRoot", "paseoCli"]);
+  assert.deepEqual(Object.keys(schema.shape).sort(), ["autoParallel", "harnessRoot", "paseoCli"]);
   const leftovers = { repositories: ["o/settings-only"], trustedLogins: { "o/r": ["stranger"], "o/settings-only": ["x"] } };
   assert.equal(relaySettings.schema.safeParse({ harnessRoot: "/h", ...leftovers }).success, true, "an old settings file is not an error");
   const root = rootWith(registryText([{ repo: "o/r", logins: "nohdol97" }]));
