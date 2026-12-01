@@ -317,3 +317,27 @@ test("C108 (R58): every contract step has a failure line `실패 · <text>`, and
   }
   assert.equal(controlResultView("register", { status: "failed", steps: [{ step: "label", ok: false }], warnings: [], detail: "d" }).lines[0], "실패 · epic 라벨 추가");
 });
+
+test("C242 (R126): 「진행 중」 held only by a lane shows 「병렬 레인 진행 중」, draws no planned node, and marks no main-chain task current", async () => {
+  const { heroView, plannedNode, progressView, taskStatus, laneOnly } = await import("../client/logic/view");
+  const src = { source: "paseo", checkedAt: AT } as const;
+  const node = (agentId: string, alive: boolean) => ({ agentId, alive });
+  const mk = (mainAlive: boolean, laneAlive: boolean) => ({
+    repo: "o/r", number: 1,
+    state: { state: "fresh", ...src, value: "진행 중" },
+    chain: { state: "fresh", ...src, value: { nodes: [node("s1", false), node("s2", mainAlive)] } },
+    lanes: { state: "fresh", ...src, value: [{ task: "T3", nodes: [node("l1", laneAlive)] }] },
+    epic: { state: "fresh", source: "github", checkedAt: AT, value: { tasks: [{ id: "T1", done: true }, { id: "T2", done: false }, { id: "T3", done: false }] } },
+  }) as never;
+  const lane = mk(false, true);
+  assert.equal(laneOnly(lane), true);
+  assert.equal(heroView(lane).label, "병렬 레인 진행 중");
+  assert.equal(plannedNode("진행 중", laneOnly(lane)), null);
+  assert.deepEqual(progressView(1, 3, "진행 중", false), ["done", "idle", "idle"]);
+  assert.deepEqual(taskStatus(lane, undefined, Date.parse(AT)).map((t) => t.status), ["done", "wait", "current"], "only the lane task is current");
+  const main = mk(true, true);
+  assert.equal(laneOnly(main), false);
+  assert.equal(heroView(main).label, "지금 S2 처리 중");
+  assert.deepEqual(plannedNode("진행 중", false), { label: "100k 도달 시 생성" });
+  assert.deepEqual(taskStatus(main, undefined, Date.parse(AT)).map((t) => t.status), ["done", "current", "wait"]);
+});

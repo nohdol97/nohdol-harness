@@ -8,7 +8,7 @@ import { Controls, Message } from "./controls";
 import { useApprovals, useEpic } from "./query";
 import { ACTION_ICON, type IconEntry, NODE_ICON, OVERVIEW_ICON, PARALLEL_ICON, PR_ICON, REASON_ICON, TASK_ICON, toneColor } from "./logic/icons";
 import {
-  doneStats, epicWidePrs, githubUrl, foldLabel, heroView, isBlocked, logSummary, parallelView, pendingFor, plannedNode, prsByTask, requestErrorText, shown, taskHead,
+  doneStats, epicWidePrs, githubUrl, foldLabel, heroView, isBlocked, laneOnly, logSummary, parallelView, pendingFor, plannedNode, prsByTask, requestErrorText, shown, taskHead,
   taskRows, timeRange, toggleOpen, type Sourced as SourcedValue,
 } from "./logic/view";
 import { Button, Data, Freshness, Gauge, Muted, PendingCallout, ProgressBar, Row, StateBadge, Tag, ToneIcon, Warn, type Colors } from "./ui";
@@ -96,7 +96,7 @@ function Header({ epic, colors, now }: Pass) {
       {e.known ? (
         <View style={ROW}>
           <View style={{ flex: 1 }}>
-            <ProgressBar done={e.value.done} total={e.value.total} state={epic.state.state === "unknown" ? null : epic.state.value} colors={colors} />
+            <ProgressBar done={e.value.done} total={e.value.total} state={epic.state.state === "unknown" ? null : epic.state.value} running={!laneOnly(epic)} colors={colors} />
           </View>
           <Data colors={colors} testID="value" size={12}>{`${e.value.done}/${e.value.total}`}</Data>
         </View>
@@ -213,7 +213,7 @@ function Chain({ epic, colors, now, compact, navigation }: Pass & { compact: boo
   const chain = shown(epic.chain, now);
   const lanes = shown(epic.lanes, now);
   const state = epic.state.state === "unknown" ? null : epic.state.value;
-  const planned = plannedNode(state);
+  const planned = plannedNode(state, laneOnly(epic));
   const nodes = chain.known ? chain.value.nodes : [];
   return (
     <Pane title="세션 체인" values={[epic.chain, epic.state, epic.lanes]} colors={colors} now={now} wide={false}>

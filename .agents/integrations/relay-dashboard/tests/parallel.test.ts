@@ -6,7 +6,7 @@ import { epicLabel } from "../server/epic-label";
 import { buildLanes, parseChecklist, type GhComment, type InspectInfo, type LsAgent, type TaskItem } from "../server/model";
 import { DECLARATION_HOLD_MS, PARALLEL_REASONS, parallelCandidates, parseDeps } from "../server/parallel";
 import { epicRpc, overviewRpc } from "../shared/contracts";
-import { ControlWorld, EPIC, ISSUE, LAST, NOW as CNOW, PREV, REPO as CREPO, setupControl } from "./control-world";
+import { ControlWorld, EPIC, ISSUE, LAST, NOW as CNOW, PREV, REPO as CREPO, setupControl, writeMarker } from "./control-world";
 import { HERE, MIN } from "./helpers";
 import { NOW, OWNER_LOGIN, REPO, ServiceWorld, epicIssue, flush, progressLog, setupService, sid } from "./service-world";
 
@@ -214,7 +214,7 @@ test("C79 (R44): a handoff-from cycle ends at the starting session, and a non-me
   assert.deepEqual(lanes.map((l) => ({ task: l.task, nodes: l.nodes.map((n) => n.agentId) })), [{ task: "T3", nodes: [A] }]);
 });
 
-test("C79 (R44): with lane T3 created after S2, the chain state and the resume preview's last session come from the main chain (S2)", async () => {
+test("C79 (R44): with lane T3 created after S2, the chain state follows R126 (live lane → 진행 중) while the resume preview's last session and the card's session stay the main chain's (S2)", async () => {
   const world = new ControlWorld();
   world.sessions.push(
     { id: L1, alive: false, epic: EPIC, task: "T3", created: CNOW - 20 * MIN },
@@ -222,13 +222,13 @@ test("C79 (R44): with lane T3 created after S2, the chain state and the resume p
   );
   const { control, service } = setupControl(world);
   const detail = await service.epic({ repo: CREPO, issue: ISSUE });
-  assert.equal(detail.state.state === "fresh" && detail.state.value, "종료 · 원인 확인 안 됨", "state from S2 (ended, no marker), not the live lane session L2");
+  assert.equal(detail.state.state === "fresh" && detail.state.value, "진행 중", "main chain S2 ended with no marker, but the lane L2 is alive (R126)");
   const preview = await control.resumePreview({ repo: CREPO, issue: ISSUE });
   assert.equal(preview.lastAgentId, LAST, "the resume preview's last session is S2");
   assert.ok(detail.chain.state === "fresh" && detail.chain.value.nodes.every((n) => n.agentId === PREV || n.agentId === LAST), "the chain shows the main chain only");
   const card = (await service.overview()).cards.find((c) => c.number === ISSUE);
   assert.ok(card, "the overview has the epic's card");
-  assert.equal(card.state.state === "fresh" && card.state.value, "종료 · 원인 확인 안 됨", "the card's state from S2 too");
+  assert.equal(card.state.state === "fresh" && card.state.value, "진행 중", "the card's state reads the live lane too (R126)");
   assert.equal(card.session.state === "fresh" && card.session.value?.agentId, LAST, "the card's session is S2, not L2");
 });
 
@@ -349,4 +349,26 @@ test("C80 (R45·R46): the service feeds the verdict the main chain's life and OP
   assert.deepEqual(d3.parallel.state === "fresh" && d3.parallel.value, [], "a closed epic has no candidates");
   const card = (await t.service.overview()).cards.find((c) => c.number === 3);
   assert.equal(card?.parallel, null, "the closed epic's card carries no candidate count (SF4)");
+});
+
+test("C241 (R126): a lane that has ended leaves the ended main chain at 「종료 · 원인 확인 안 됨」", async () => {
+  const world = new ControlWorld();
+  world.sessions.push({ id: L1, alive: false, epic: EPIC, task: "T3", created: CNOW - 20 * MIN });
+  const { service } = setupControl(world);
+  const detail = await service.epic({ repo: CREPO, issue: ISSUE });
+  assert.equal(detail.state.state === "fresh" && detail.state.value, "종료 · 원인 확인 안 됨");
+});
+
+test("C240 (R126): the detail keeps a user-stopped or honored last node's reason from the marker while a lane holds 「진행 중」", async () => {
+  const lastReason = async (marker: Parameters<typeof writeMarker>[2], extra: Record<string, unknown>) => {
+    const world = new ControlWorld();
+    world.sessions.push({ id: L1, alive: true, epic: EPIC, task: "T3", created: CNOW - 10 * MIN });
+    const { service, root } = setupControl(world);
+    writeMarker(root, LAST, marker, extra);
+    const detail = await service.epic({ repo: CREPO, issue: ISSUE });
+    assert.equal(detail.state.state === "fresh" && detail.state.value, "진행 중");
+    return detail.chain.state === "fresh" ? detail.chain.value.nodes.find((n) => n.agentId === LAST)?.reason : undefined;
+  };
+  assert.equal(await lastReason("stop", {}), "사용자 중지");
+  assert.equal(await lastReason("after-task", { honoredAt: at(1) }), "현재 태스크 뒤 멈춤");
 });

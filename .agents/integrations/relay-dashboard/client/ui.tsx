@@ -199,10 +199,10 @@ export function Gauge({ context, alive, waiting, now, variant, colors }: {
 const pct = (ratio: number): `${number}%` => `${+(ratio * 100).toFixed(2)}%`;
 
 /** One segment per task (R32·R33): done, the current one, the rest as the bar's own ground. */
-export function ProgressBar({ done, total, state, colors }: { done: number; total: number; state: ChainState | null; colors: Colors }) {
+export function ProgressBar({ done, total, state, running, colors }: { done: number; total: number; state: ChainState | null; running?: boolean; colors: Colors }) {
   return (
     <View testID="progress" accessibilityLabel={`태스크 ${done}/${total} 완료`} style={{ flexDirection: "row", gap: 2 }}>
-      {progressView(done, total, state).map((tone, i) => (
+      {progressView(done, total, state, running).map((tone, i) => (
         <View key={i} testID="seg" style={{ flex: 1, height: 6, borderRadius: 2, backgroundColor: tone === "idle" ? colors.border : toneColor(colors, tone) }} />
       ))}
     </View>

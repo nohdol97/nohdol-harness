@@ -238,7 +238,7 @@ export function createService({ exec, readSettings, now = Date.now, files = file
     }
 
     /** Chain state by the single rule, plus the last session's marker it read. */
-    async function state(issue: GhIssue, nodes: Read<ChainNode[]>) {
+    async function state(issue: GhIssue, nodes: Read<ChainNode[]>, laneAlive: boolean) {
       const last = nodes.ok ? nodes.value.at(-1) ?? null : null;
       const records = last?.alive ? await pending() : null;
       const marker = await lastMarker(nodes.ok ? nodes.value : []);
@@ -247,6 +247,7 @@ export function createService({ exec, readSettings, now = Date.now, files = file
         issueClosed: issue.state !== "OPEN",
         checklist: parseChecklist(issue.body),
         last,
+        laneAlive,
         pendingCount: !records ? 0 : records.ok ? records.value.records.filter((r) => r.agentId === last!.agentId).length : undefined,
         marker: marker.ok ? marker.value : undefined,
       });
@@ -262,16 +263,19 @@ export function createService({ exec, readSettings, now = Date.now, files = file
       return { agentId, provider, model, status, alive, context: present(await context(agentId), at) };
     }
 
-    const withContext = (nodes: ChainNode[], chainState: ChainState | null, at: number) =>
-      Promise.all(withReasons(nodes, chainState).map(async (n) => ({ ...n, context: present(await context(n.agentId), at) })));
+    const withContext = (nodes: ChainNode[], chainState: ChainState | null, at: number, marker?: Marker | null) =>
+      Promise.all(withReasons(nodes, chainState, marker).map(async (n) => ({ ...n, context: present(await context(n.agentId), at) })));
 
-    async function nodesWithContext(nodes: Read<ChainNode[]>, chainState: ChainState | null, at: number) {
-      return nodes.ok ? { ...nodes, value: { nodes: await withContext(nodes.value, chainState, at) } } : nodes;
+    async function nodesWithContext(nodes: Read<ChainNode[]>, chainState: ChainState | null, at: number, marker?: Marker | null) {
+      return nodes.ok ? { ...nodes, value: { nodes: await withContext(nodes.value, chainState, at, marker) } } : nodes;
     }
 
     return { gh, trusted, lanes, state, pending, inspect, lastMarker, session, withContext, nodesWithContext };
   }
 
+  const liveLanes = (split: Read<ReturnType<typeof buildLanes>>) => (split.ok ? split.value.lanes.filter((l) => l.nodes.some((n) => n.alive)).length : 0);
+  /** R126: a lane with a live session, or one launched through this process less than 2 minutes ago (R47). */
+  const laneActive = (split: Read<ReturnType<typeof buildLanes>>, epic: string, at: number) => liveLanes(split) > 0 || launchedTasks(exec, epic, at).length > 0;
   const mainOf = (split: Read<ReturnType<typeof buildLanes>>): Read<ChainNode[]> => (split.ok ? { ...split, value: split.value.main } : split);
 
   /** Merges the ended inspects on disk into memory once per root, before the first read of a build (R69). */
@@ -321,7 +325,7 @@ export function createService({ exec, readSettings, now = Date.now, files = file
       const entries = await Promise.all(kept.map(async (issue): Promise<Built["entries"][number]> => {
         const split = await r.lanes(repo, issue.number);
         const nodes = mainOf(split);
-        const { read } = await r.state(issue, nodes);
+        const { read } = await r.state(issue, nodes, laneActive(split, `${repo}#${issue.number}`, at));
         const checklist = parseChecklist(issue.body);
         const session = nodes.ok ? { ...nodes, value: await r.session(nodes.value.at(-1), at) } : nodes;
         return {
@@ -342,7 +346,7 @@ export function createService({ exec, readSettings, now = Date.now, files = file
             state: present(read, at),
             session: present(session, at),
             parallel: issue.state === "OPEN" ? parallelCounts.get(`${repo}#${issue.number}`) ?? null : null,
-            lanesAlive: split.ok ? split.value.lanes.filter((l) => l.nodes.some((n) => n.alive)).length : 0,
+            lanesAlive: liveLanes(split),
           },
         };
       }));
@@ -406,7 +410,7 @@ export function createService({ exec, readSettings, now = Date.now, files = file
     const digest = parseComments(value.comments);
     const taskIds = checklist.tasks.flatMap((t) => (t.id ? [t.id] : []));
     const links = prs.ok ? linkPrs(repo, issue, taskIds, prs.value, trusted.value) : [];
-    const { read: chainState, marker } = await r.state(value, nodes);
+    const { read: chainState, marker } = await r.state(value, nodes, laneActive(split, key, at));
     // R45·R46: the verdict uses this cycle's reads only, plus the lanes the control just launched (R47).
     const parallel = epicVerdict({
       repo, issue, view: read, trusted: trusted.value, now: at, lanes: split, prs, list, launched: launchedTasks(exec, key, at),
@@ -431,7 +435,7 @@ export function createService({ exec, readSettings, now = Date.now, files = file
           unlinked: prs.value.length >= PR_LIMIT ? "확인 안 됨 — 목록 잘림" as const : "연결된 PR 없음" as const,
         },
       } : prs, at),
-      chain: present(await r.nodesWithContext(nodes, chainState.ok ? chainState.value : null, at), at),
+      chain: present(await r.nodesWithContext(nodes, chainState.ok ? chainState.value : null, at, marker.ok ? marker.value : null), at),
       state: present(chainState, at),
       pause: present(nodes.ok ? marker : nodes, at),
       parallel: present(parallel, at),

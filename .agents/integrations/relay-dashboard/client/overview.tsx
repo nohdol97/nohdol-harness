@@ -237,7 +237,7 @@ function EpicCard({ card, pending, colors, compact, now, archived, archiveClosed
       <Data colors={colors} lines={2} size={16} bold>{card.title}</Data>
       {pending ? <PendingCallout pending={pending} colors={colors} onReview={onOpenApprovals} /> : null}
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8, ...github }}>
-        <View style={{ flex: 1 }}><ProgressBar done={card.done} total={card.total} state={chain} colors={colors} /></View>
+        <View style={{ flex: 1 }}><ProgressBar done={card.done} total={card.total} state={chain} running={session.state === "unknown" || !!last?.alive} colors={colors} /></View>
         <Data colors={colors} testID="value" size={12} bold>{`${card.done}/${card.total}`}</Data>
       </View>
       {session.state === "unknown" ? (

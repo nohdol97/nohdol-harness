@@ -11,6 +11,7 @@ import {
   parseComments,
   redactPrivate,
   sortCards,
+  withReasons,
   type ChainState,
   type GhComment,
   type GhIssue,
@@ -219,7 +220,7 @@ test("R8: liveness is end evidence only — closed or Archived; idle/running/oth
 test("C14: rules 1–8 first match, one fixture each", () => {
   const alive = { alive: true };
   const ended = { alive: false };
-  const base = { paseoKnown: true, issueClosed: false, checklist: { done: 1, total: 3 }, last: alive, pendingCount: 0, marker: null } as const;
+  const base = { paseoKnown: true, issueClosed: false, checklist: { done: 1, total: 3 }, last: alive, pendingCount: 0, marker: null, laneAlive: false } as const;
   const cases: [string, Parameters<typeof deriveChainState>[0], ReturnType<typeof deriveChainState>][] = [
     ["1 paseo unreadable", { ...base, paseoKnown: false, issueClosed: true }, { unknown: "paseo" }],
     ["2 issue closed", { ...base, issueClosed: true, pendingCount: 2 }, "완료"],
@@ -234,10 +235,27 @@ test("C14: rules 1–8 first match, one fixture each", () => {
     ["7 unhonored after-task, ended", { ...base, last: ended, marker: { reason: "after-task", honored: false } }, "종료 · 원인 확인 안 됨"],
     ["8 idle, no marker, no record", base, "진행 중"],
     ["no session yet", { ...base, last: null }, "세션 없음"],
+    ["C240 7 ended main + live lane", { ...base, last: ended, laneAlive: true }, "진행 중"],
+    ["C240 no main session + live lane", { ...base, last: null, laneAlive: true }, "진행 중"],
+    ["C240 ended main + stop marker + live lane", { ...base, last: ended, laneAlive: true, marker: { reason: "stop", honored: false } }, "진행 중"],
+    ["C240 ended main + honored after-task + live lane", { ...base, last: ended, laneAlive: true, marker: { reason: "after-task", honored: true } }, "진행 중"],
+    ["C240 alive main + stop marker keeps the marker", { ...base, laneAlive: true, marker: { reason: "stop", honored: false } }, "종료 · 사용자 중지"],
+    ["C240 alive main + honored after-task keeps the marker", { ...base, laneAlive: true, marker: { reason: "after-task", honored: true } }, "종료 · 현재 태스크 뒤 멈춤"],
+    ["C240 live lane does not outrank pending record", { ...base, pendingCount: 1, laneAlive: true }, "응답 대기"],
+    ["C240 live lane does not outrank 완료", { ...base, last: ended, laneAlive: true, issueClosed: true }, "완료"],
     ["pending unreadable while alive", { ...base, pendingCount: undefined }, { unknown: "harness" }],
     ["marker unreadable", { ...base, marker: undefined }, { unknown: "harness" }],
   ];
   for (const [name, input, expected] of cases) assert.deepEqual(deriveChainState(input), expected, name);
+});
+
+test("C240 (R126): a user-stopped or honored-after-task last node keeps its end reason under 「진행 중」", () => {
+  const node = { agentId: "a", alive: false, reason: null } as never;
+  const reason = (marker: Parameters<typeof withReasons>[2]) => withReasons([node], "진행 중", marker)[0].reason;
+  assert.equal(reason({ reason: "stop", honored: false }), "사용자 중지");
+  assert.equal(reason({ reason: "after-task", honored: true }), "현재 태스크 뒤 멈춤");
+  assert.equal(reason({ reason: "after-task", honored: false }), "원인 확인 안 됨");
+  assert.equal(reason(null), "원인 확인 안 됨");
 });
 
 test("C32: approvals split into confirm and question, each oldest first", () => {

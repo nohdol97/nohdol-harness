@@ -1196,3 +1196,17 @@ test("C216 (R122): macOS compares the workspace cwd as is — a trailing / or an
       assert.deepEqual(out.warnings, [WS_WARNING], variant(root));
     }
   }));
+
+test("C241 (R126·R47): a lane launched less than 2 minutes ago and not yet in `ls` already keeps the ended epic 「진행 중」 in the overview and the detail", async () => {
+  const s = setupControl(parallelWorld());
+  const stateOf = async () => {
+    const detail = await s.service.epic({ repo: REPO, issue: ISSUE, wait: true });
+    const card = (await s.service.overview({ wait: true })).cards.find((c) => c.number === ISSUE);
+    return [detail.state.state === "fresh" && detail.state.value, card?.state.state === "fresh" && card.state.value];
+  };
+  assert.deepEqual(await stateOf(), ["종료 · 원인 확인 안 됨", "종료 · 원인 확인 안 됨"]);
+  assert.equal(parsed(await s.control.parallel(parallelInput())).status, "accepted");
+  assert.deepEqual(await stateOf(), ["진행 중", "진행 중"], "the launch hold counts as a live lane");
+  s.world.clock += 121_000;
+  assert.deepEqual(await stateOf(), ["종료 · 원인 확인 안 됨", "종료 · 원인 확인 안 됨"], "after 2 minutes the hold is gone");
+});

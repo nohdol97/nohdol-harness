@@ -373,6 +373,8 @@ export interface ChainInput {
   issueClosed: boolean;
   checklist: { done: number; total: number };
   last: { alive: boolean } | null;
+  /** R126: a parallel lane has a live session; the main chain's `last` alone would call the epic ended. */
+  laneAlive: boolean;
   /** undefined: the pending records could not be read. */
   pendingCount: number | undefined;
   /** null: no marker; undefined: the marker could not be read. */
@@ -383,6 +385,8 @@ export interface ChainInput {
 export function deriveChainState(i: ChainInput): ChainState | { unknown: "paseo" | "harness" } {
   if (!i.paseoKnown) return { unknown: "paseo" };
   if (i.issueClosed || (i.checklist.total > 0 && i.checklist.done === i.checklist.total)) return "완료";
+  // R126: a live lane keeps the epic in progress when the main chain has no live session, whatever its end marker says.
+  if (i.laneAlive && !i.last?.alive) return "진행 중";
   if (!i.last) return "세션 없음";
   if (i.last.alive) {
     if (i.pendingCount === undefined) return { unknown: "harness" };
@@ -404,10 +408,12 @@ const STATE_REASON: Partial<Record<ChainState, EndReason>> = {
 };
 
 /** End reasons: a node with a successor rotated; the last node takes the chain's; other ended nodes are unexplained. */
-export function withReasons(nodes: ChainNode[], state: ChainState | null): ChainNode[] {
+export function withReasons(nodes: ChainNode[], state: ChainState | null, marker?: Pick<Marker, "reason" | "honored"> | null): ChainNode[] {
+  // R126: under a lane-held 「진행 중」 the ended last node still reads its marker's reason.
+  const marked: EndReason | null = marker?.reason === "stop" ? "사용자 중지" : marker?.reason === "after-task" && marker.honored ? "현재 태스크 뒤 멈춤" : null;
   return nodes.map((n, i) => {
     if (n.reason) return n;
-    if (i === nodes.length - 1) return { ...n, reason: (state && STATE_REASON[state]) ?? (n.alive || !state ? null : "원인 확인 안 됨") };
+    if (i === nodes.length - 1) return { ...n, reason: (state && STATE_REASON[state]) ?? (!n.alive ? marked : null) ?? (n.alive || !state ? null : "원인 확인 안 됨") };
     return { ...n, reason: n.alive ? null : "원인 확인 안 됨" };
   });
 }

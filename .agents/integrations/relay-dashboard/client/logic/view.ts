@@ -289,8 +289,8 @@ export function freshnessOf(values: Sourced<unknown>[], now: number): { state: "
 }
 
 /** One tone per task segment (R32·R33): done, the current one (run, or warn when waiting for a reply), the rest idle. */
-export function progressView(done: number, total: number, state: ChainState | null): Tone[] {
-  const current: Tone | null = state === "진행 중" || state === "멈춤 예약됨" ? "run" : state === "응답 대기" ? "warn" : null;
+export function progressView(done: number, total: number, state: ChainState | null, running = true): Tone[] {
+  const current: Tone | null = running && (state === "진행 중" || state === "멈춤 예약됨") ? "run" : state === "응답 대기" ? "warn" : null;
   return Array.from({ length: total }, (_, i): Tone => (i < done ? "done" : i === done && current ? current : "idle"));
 }
 
@@ -433,10 +433,22 @@ export function archiveState(mutation: { isPending: boolean; data: ArchiveSetOut
 
 const chainState = (epic: EpicOutput): ChainState | null => (epic.state.state === "unknown" ? null : epic.state.value);
 
+/** R126: 「진행 중」 only because of a parallel lane — the main chain's last session is ended or absent. */
+export function laneOnly(epic: EpicOutput): boolean {
+  return chainState(epic) === "진행 중" && epic.chain.state !== "unknown" && !epic.chain.value.nodes.at(-1)?.alive;
+}
+
+/** The tasks of the parallel lanes that have a live session (R44). */
+const liveLaneTasks = (epic: EpicOutput): string[] =>
+  epic.lanes.state === "unknown" ? [] : epic.lanes.value.filter((l) => l.nodes.some((n) => n.alive)).map((l) => l.task);
+
 /** The resume point's label and outline by chain state (F-D5); idle outlines take the plain `border` token. */
 export function heroView(epic: EpicOutput): { label: string; tone: Tone } {
   const state = chainState(epic);
   if (state === null) return { label: "확인 안 됨", tone: "idle" };
+  if (laneOnly(epic)) {
+    return { label: "병렬 레인 진행 중", tone: "run" };
+  }
   if (state === "진행 중" || state === "멈춤 예약됨") {
     const n = epic.chain.state === "unknown" ? null : epic.chain.value.nodes.length;
     return { label: n ? `지금 S${n} 처리 중` : "지금 처리 중", tone: "run" };
@@ -457,11 +469,12 @@ export function taskStatus(epic: EpicOutput, approvals: ApprovalsOutput | undefi
   const pending = state === "응답 대기" ? pendingFor(approvals, epic.repo, epic.number, now) : null;
   const named = pending?.task ? tasks.findIndex((t) => !t.done && t.id === pending.task) : -1;
   const blocked = state === "응답 대기" ? (named >= 0 ? named : open) : -1;
+  const lane = laneOnly(epic) ? liveLaneTasks(epic) : null;
   const current = state === "진행 중" || state === "멈춤 예약됨" ? open : -1;
   return tasks.map((t, i) => {
     if (t.done) return { status: "done", note: null };
     if (i === blocked) return { status: "blocked", note: i === named && pending ? `확인 대기 · ${pending.waited}` : null };
-    return { status: i === current ? "current" : "wait", note: null };
+    return { status: (lane ? t.id !== null && lane.includes(t.id) : i === current) ? "current" : "wait", note: null };
   });
 }
 
@@ -522,9 +535,9 @@ const PLANNED: Record<ChainState, string | null> = {
   "완료": null,
 };
 
-/** The dashed display-only node after the chain (D54, F-N5); none when the chain cannot continue or is unread. */
-export function plannedNode(state: ChainState | null): { label: string } | null {
-  const label = state === null ? null : PLANNED[state];
+/** The dashed display-only node after the chain (D54, F-N5); none when the chain cannot continue, is unread, or only a lane runs (R126). */
+export function plannedNode(state: ChainState | null, onlyLane = false): { label: string } | null {
+  const label = state === null || onlyLane ? null : PLANNED[state];
   return label ? { label } : null;
 }
 

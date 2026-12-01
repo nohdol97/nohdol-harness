@@ -1963,3 +1963,29 @@ test("C173 (R100·D131): a truncated PR list is one pane-level warn, not one per
   const full = await render({ screen: "epic", data: { epic: linked } });
   assert.equal(full.byTestID("warn").filter((w) => w.text.includes("목록 잘림")).length, 0, "every shown row has a PR: no line");
 });
+
+test("C242 (R126·B2): a lane-only 「진행 중」 draws a short hero, no planned node and no run segment, in the detail and on the card", async () => {
+  const lane = parallelEpic41();
+  if (lane.chain.state === "unknown") throw new Error("fixture: chain is known");
+  for (const n of lane.chain.value.nodes) n.alive = false;
+  const r = await render({ screen: "epic", data: { epic: lane } });
+  const [hero] = r.byTestID("hero");
+  assert.ok(hero.text.includes("병렬 레인 진행 중"), "hero names the lane");
+  assert.ok(!hero.text.includes("지금 S"), "hero does not call an ended main session busy");
+  assertChunksShort(r, "C242 lane-only detail");
+  assert.equal(r.byTestID("node-planned").length, 0, "no planned successor after an ended main chain");
+  const runSegs = (n: RNode) => within(n, "seg").filter((s) => s.style["background-color"] === C.accent);
+  assert.equal(runSegs(r.byTestID("progress")[0]).length, 0, "no run segment in the detail");
+  const alive = await render({ screen: "epic", data: { epic: parallelEpic41() } });
+  assert.equal(alive.byTestID("node-planned").length, 1, "an alive main chain keeps its planned node");
+  assert.equal(runSegs(alive.byTestID("progress")[0]).length, 1, "an alive main chain keeps its run segment");
+
+  const overview = (session: unknown) => {
+    const o = parallelOverview({ 41: { parallel: null, lanesAlive: 1 } });
+    Object.assign(o.cards.find((c) => c.number === 41)!, { session });
+    return render({ screen: "overview", data: { overview: o } });
+  };
+  const bar = (r2: Rendered) => within(cardOf(r2, 41)!, "progress")[0];
+  assert.equal(runSegs(bar(await overview(sourced("paseo", "fresh", 0.2, null)))).length, 0, "no main session + live lane: no run segment on the card");
+  assert.equal(runSegs(bar(await overview(sourced("paseo", "unknown", 0.2)))).length, 1, "an unread session keeps the run segment");
+});
