@@ -1989,3 +1989,169 @@ test("C242 (R126·B2): a lane-only 「진행 중」 draws a short hero, no plann
   assert.equal(runSegs(bar(await overview(sourced("paseo", "fresh", 0.2, null)))).length, 0, "no main session + live lane: no run segment on the card");
   assert.equal(runSegs(bar(await overview(sourced("paseo", "unknown", 0.2)))).length, 1, "an unread session keeps the run segment");
 });
+
+// ---- 긴 체인 접기 (2026-12-04): R138–R140, C266–C268 ----
+
+type EpicNode = ReturnType<typeof chainNodes>[number];
+function chainNodes(e: EpicOutput) {
+  if (e.chain.state === "unknown") throw new Error("fixture: the chain is known");
+  return e.chain.value.nodes;
+}
+const longId = (lane: number, i: number) => `00000000-0000-4000-8000-${String(lane).padStart(4, "0")}${String(i).padStart(8, "0")}`;
+/** `count` sessions built from #41's ended and live nodes, linked in order; `live` holds the live indices. */
+function sessions(count: number, live: number[], lane = 0): EpicNode[] {
+  const [ended, , alive] = chainNodes(epics[41]);
+  return Array.from({ length: count }, (_, i) => ({
+    ...structuredClone(live.includes(i) ? alive : ended),
+    agentId: longId(lane, i), predecessorId: i === 0 ? null : longId(lane, i - 1), successorId: i === count - 1 ? null : longId(lane, i + 1),
+  }));
+}
+/** #41 with a main chain of `count` sessions, only the last one live. */
+function longEpic(count: number): EpicOutput {
+  const e = clone(epics[41]);
+  if (e.chain.state === "unknown") throw new Error("fixture: #41 chain is known");
+  e.chain.value.nodes = sessions(count, [count - 1]);
+  return e;
+}
+const paneOf = (r: Rendered, title: string) => {
+  const head = all(r.root).find((n) => n.role === "header" && n.text === title);
+  assert.ok(head, `a 「${title}」 pane`);
+  return parentOf(r.root, parentOf(r.root, head)!)!;
+};
+const sNumbers = (nodes: RNode[]) => nodes.map((n) => within(n, "value")[0].text);
+const laneOf = (pane: RNode, task: string) => {
+  const head = all(pane).find((n) => n.label === `병렬 레인 ${task}`);
+  return head ? parentOf(pane, head)! : null;
+};
+const chainView = (epic: EpicOutput, open: string[], onToggle: (key: string) => void = () => {}) =>
+  component("ChainView", { epic, open: new Set(open), onToggle });
+const contextPane = (epic: EpicOutput, open: boolean, onToggle: () => void = () => {}) =>
+  component("ContextView", { epic, open, onToggle, wide: true });
+const assertFoldButton = (f: RNode, text: string, open: boolean) => {
+  assert.equal(f.text, text);
+  assert.equal(f.role, "button");
+  assert.equal(f.label, `${text} ${open ? "접기" : "펼치기"}`);
+  assert.equal(f.attrs["aria-expanded"], String(open));
+  assert.ok(parseFloat(f.style["min-height"]) >= 44, "the fold button keeps the 44 touch height");
+};
+
+test("C266 (R138·D168): a 50-session main chain draws S48·S49·S50 behind one 「이전 세션 47개」 fold and the planned node; pressing shows all 50 in order", async () => {
+  const fifty = longEpic(50);
+  const r = await render({ screen: "epic", data: { epic: fifty } });
+  const chain = paneOf(r, "세션 체인");
+  const nodes = within(chain, "node");
+  assert.equal(nodes.length, 3, "three nodes while folded");
+  assert.deepEqual(sNumbers(nodes), ["S48", "S49", "S50"], "S numbers keep the chain's own order");
+  const folds = within(chain, "fold");
+  assert.equal(folds.length, 1, "one fold button in the chain pane");
+  assertFoldButton(folds[0], "이전 세션 47개", false);
+  assert.equal(within(chain, "node-planned").length, 1, "the planned node stays at the end");
+  assert.equal(within(chain, "arrow").length, 3, "arrows only between drawn nodes, plus one before the planned node");
+  const order = all(chain);
+  assert.ok(order.indexOf(nodes[2]) < order.indexOf(within(chain, "node-planned")[0]), "the planned node follows the last session");
+  r.press(folds[0]);
+
+  const pressed: string[] = [];
+  const closed = await chainView(fifty, [], (k) => void pressed.push(k));
+  closed.press(within(paneOf(closed, "세션 체인"), "fold")[0]);
+  assert.equal(pressed.length, 1, "the fold button toggles one key");
+  const open = await chainView(fifty, pressed);
+  const openPane = paneOf(open, "세션 체인");
+  const all50 = within(openPane, "node");
+  assert.equal(all50.length, 50, "pressed: all fifty nodes");
+  assert.deepEqual(sNumbers(all50), Array.from({ length: 50 }, (_, i) => `S${i + 1}`), "in the original order");
+  assertFoldButton(within(openPane, "fold")[0], "이전 세션 47개", true);
+  assert.equal(within(openPane, "node-planned").length, 1);
+  const again = await chainView(fifty, []);
+  assert.equal(within(paneOf(again, "세션 체인"), "node").length, 3, "pressed again: three nodes");
+
+  const four = await render({ screen: "epic", data: { epic: longEpic(4) } });
+  const fourPane = paneOf(four, "세션 체인");
+  assert.equal(within(fourPane, "node").length, 4, "four sessions: all drawn");
+  assert.equal(within(fourPane, "fold").length, 0, "four sessions: no fold button");
+
+  const midLive = longEpic(50);
+  chainNodes(midLive).splice(0, 50, ...sessions(50, [10, 49]));
+  const mid = paneOf(await render({ screen: "epic", data: { epic: midLive } }), "세션 체인");
+  assert.deepEqual(sNumbers(within(mid, "node")), ["S11", "S48", "S49", "S50"], "a live node before the last three stays drawn with its own S number");
+  assertFoldButton(within(mid, "fold")[0], "이전 세션 46개", false);
+
+  const src = readFileSync(join(PLUGIN_DIR, "client", "epic.tsx"), "utf8");
+  assert.match(src, /function Chain\([^)]*\) \{\n  const \[open, setOpen\] = useState<Set<string>>\(new Set\(\)\);\n  return <ChainView \{\.\.\.props\} open=\{open\} onToggle=\{\(key\) => setOpen\(\(prev\) => toggleOpen\(prev, key\)\)\} \/>;/, "the chain draws from its own fold state and a press toggles that key");
+  assert.match(src, /<Chain key=\{`\$\{repo\}#\$\{issue\}`\}/, "another epic starts folded");
+});
+
+test("C267 (R139·R138): six lanes with only the first live draw it and the last three behind 「끝난 레인 2개」; a six-node ended lane shows three nodes and 「이전 세션 3개」", async () => {
+  const e = clone(epics[41]);
+  if (e.chain.state === "unknown") throw new Error("fixture: #41 chain is known");
+  const tasks = ["T1", "T2", "T3", "T4", "T5", "T6"];
+  e.lanes = {
+    state: "fresh", source: "paseo", checkedAt: e.chain.checkedAt,
+    value: tasks.map((task, i) => ({ task, nodes: i === 0 ? sessions(1, [0], 1) : i === 5 ? sessions(6, [], 6) : sessions(1, [], i + 1) })),
+  };
+  const r = await render({ screen: "epic", data: { epic: e } });
+  const chain = paneOf(r, "세션 체인");
+  const drawn = tasks.filter((t) => laneOf(chain, t));
+  assert.deepEqual(drawn, ["T1", "T4", "T5", "T6"], "the live lane and the last three ended lanes");
+  const laneFold = within(chain, "fold").filter((f) => f.text.startsWith("끝난 레인"));
+  assert.equal(laneFold.length, 1);
+  assertFoldButton(laneFold[0], "끝난 레인 2개", false);
+  const t6 = laneOf(chain, "T6")!;
+  assert.equal(within(t6, "node").length, 3, "the six-node ended lane draws three");
+  assert.deepEqual(sNumbers(within(t6, "node")), ["S4", "S5", "S6"]);
+  const t6Fold = within(t6, "fold");
+  assert.equal(t6Fold.length, 1);
+  assertFoldButton(t6Fold[0], "이전 세션 3개", false);
+
+  const keys: string[] = [];
+  const closed = await chainView(e, [], (k) => void keys.push(k));
+  const closedPane = paneOf(closed, "세션 체인");
+  closed.press(within(closedPane, "fold").find((f) => f.text === "끝난 레인 2개")!);
+  closed.press(within(laneOf(closedPane, "T6")!, "fold")[0]);
+  assert.equal(new Set(keys).size, 2, "the lane list and each lane fold on their own keys");
+  const lanesOpen = await chainView(e, [keys[0]]);
+  assert.deepEqual(tasks.filter((t) => laneOf(paneOf(lanesOpen, "세션 체인"), t)), tasks, "pressed: all six lanes");
+  const laneOpen = await chainView(e, [keys[1]]);
+  assert.equal(within(laneOf(paneOf(laneOpen, "세션 체인"), "T6")!, "node").length, 6, "pressed: the lane's six nodes");
+});
+
+test("C268 (R140·B1): the 50-session gauge panel draws one big gauge and three last-measure bars behind 「이전 세션 46개」, and a folded stale value still marks the pane stale", async () => {
+  const fifty = longEpic(50);
+  const r = await render({ screen: "epic", data: { epic: fifty } });
+  const pane = paneOf(r, "컨텍스트 사용량");
+  const gauges = within(pane, "gauge");
+  const big = gauges.filter((g) => within(g, "tick-80").length === 1);
+  const last = gauges.filter((g) => g.text.includes("마지막 측정값"));
+  assert.equal(big.length, 1, "one panel gauge");
+  assert.equal(last.length, 3, "three last-measure bars");
+  const values = within(pane, "value").map((v) => v.text).filter((t) => /^S\d+$/.test(t));
+  assert.deepEqual(values, ["S50", "S47", "S48", "S49"], "the live S50, then the last three ended sessions");
+  const folds = within(pane, "fold");
+  assert.equal(folds.length, 1);
+  assertFoldButton(folds[0], "이전 세션 46개", false);
+  r.press(folds[0]);
+
+  let pressed = 0;
+  const closed = await contextPane(fifty, false, () => void pressed++);
+  closed.press(within(paneOf(closed, "컨텍스트 사용량"), "fold")[0]);
+  assert.equal(pressed, 1);
+  const open = await contextPane(fifty, true);
+  const openPane = paneOf(open, "컨텍스트 사용량");
+  assert.equal(within(openPane, "gauge").filter((g) => g.text.includes("마지막 측정값")).length, 49, "pressed: all 49 ended bars");
+  assertFoldButton(within(openPane, "fold")[0], "이전 세션 46개", true);
+
+  const freshOf = (p: RNode) => within(p, "fresh")[0];
+  assert.equal(freshOf(pane).text, "", "every value fresh: a plain dot");
+  const staleFolded = clone(fifty);
+  chainNodes(staleFolded)[0].context = sourced("context", "stale", 30, { tokens: 50000, reason: null });
+  const rs = await render({ screen: "epic", data: { epic: staleFolded } });
+  const stalePane = paneOf(rs, "컨텍스트 사용량");
+  assert.ok(!within(stalePane, "value").some((v) => v.text === "S1"), "S1 is folded");
+  const f = freshOf(stalePane);
+  assert.notEqual(f.text, "", "the pane names the stale read");
+  assert.equal(texts(f)[0].style.color, C.statusWarning, "a folded stale value marks the pane stale");
+
+  const src = readFileSync(join(PLUGIN_DIR, "client", "epic.tsx"), "utf8");
+  assert.match(src, /<ContextPanel key=\{`\$\{repo\}#\$\{issue\}`\}/, "another epic starts folded");
+  assert.match(src, /function ContextPanel\([^)]*\) \{\n  const \[open, setOpen\] = useState\(false\);\n  return <ContextView \{\.\.\.props\} open=\{open\} onToggle=\{\(\) => setOpen\(!open\)\} \/>;/, "the gauge pane draws from its own fold state and a press flips it");
+});

@@ -341,3 +341,31 @@ test("C242 (R126): 「진행 중」 held only by a lane shows 「병렬 레인 �
   assert.deepEqual(plannedNode("진행 중", false), { label: "100k 도달 시 생성" });
   assert.deepEqual(taskStatus(main, undefined, Date.parse(AT)).map((t) => t.status), ["done", "current", "wait"]);
 });
+
+test("C265 (R138·R139·R140·D168): foldOlder keeps every live item and the last RECENT_SHOWN, and folds the earlier ended ones only when there are two or more", async () => {
+  const { foldOlder, foldLabel, RECENT_SHOWN } = await import("../client/logic/view");
+  assert.equal(RECENT_SHOWN, 3);
+  const items = (n: number, live: number[] = []) => Array.from({ length: n }, (_, i) => ({ i, alive: live.includes(i) }));
+  const alive = (t: { alive: boolean }) => t.alive;
+  const range = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => from + i);
+
+  const fifty = foldOlder(items(50, [49]), alive);
+  assert.deepEqual(fifty.shown, [47, 48, 49], "49 ended then 1 live: the last three are shown");
+  assert.deepEqual(fifty.hidden, range(0, 47), "indices 0–46 (47 items) are folded");
+
+  assert.deepEqual(foldOlder(items(4), alive), { shown: [0, 1, 2, 3], hidden: [] }, "four ended: only one before the last three, nothing folds");
+  assert.deepEqual(foldOlder(items(5), alive), { shown: [2, 3, 4], hidden: [0, 1] }, "five ended: 0 and 1 fold");
+
+  const mid = foldOlder(items(50, [10, 49]), alive);
+  assert.ok(mid.shown.includes(10), "a live item is always shown");
+  assert.ok(!mid.hidden.includes(10), "a live item is never folded");
+  assert.deepEqual(mid.shown, [10, 47, 48, 49], "shown keeps the original order");
+  assert.deepEqual(mid.hidden, range(0, 47).filter((i) => i !== 10));
+
+  assert.deepEqual(foldOlder([], alive), { shown: [], hidden: [] }, "an empty list: both empty");
+
+  assert.equal(foldLabel("session", 47), "이전 세션 47개");
+  assert.equal(foldLabel("lane", 2), "끝난 레인 2개");
+  assert.equal(foldLabel("session", 0), null);
+  assert.equal(foldLabel("lane", 0), null);
+});

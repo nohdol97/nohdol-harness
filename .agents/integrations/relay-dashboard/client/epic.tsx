@@ -8,7 +8,7 @@ import { Controls, Message } from "./controls";
 import { useApprovals, useEpic } from "./query";
 import { ACTION_ICON, type IconEntry, NODE_ICON, OVERVIEW_ICON, PARALLEL_ICON, PR_ICON, REASON_ICON, TASK_ICON, toneColor } from "./logic/icons";
 import {
-  doneStats, epicWidePrs, githubUrl, foldLabel, heroView, isBlocked, laneOnly, logSummary, parallelView, pendingFor, plannedNode, prsByTask, requestErrorText, shown, taskHead,
+  doneStats, epicWidePrs, githubUrl, foldLabel, foldOlder, heroView, isBlocked, laneOnly, logSummary, parallelView, pendingFor, plannedNode, prsByTask, requestErrorText, shown, taskHead,
   taskRows, timeRange, toggleOpen, type Sourced as SourcedValue,
 } from "./logic/view";
 import { Button, Data, Freshness, Gauge, Muted, PendingCallout, ProgressBar, Row, StateBadge, Tag, ToneIcon, Warn, type Colors } from "./ui";
@@ -45,9 +45,9 @@ export function EpicDetail(props: Props) {
       <Controls {...props} epic={query.data} />
       <Row compact={compact}>
         <Hero {...pass} wide={!compact} approvals={approvals} onOpenApprovals={props.onOpenApprovals} />
-        <ContextPanel {...pass} wide={!compact} />
+        <ContextPanel key={`${repo}#${issue}`} {...pass} wide={!compact} />
       </Row>
-      <Chain {...pass} compact={compact} navigation={props.navigation} />
+      <Chain key={`${repo}#${issue}`} {...pass} compact={compact} navigation={props.navigation} />
       <Row compact={compact}>
         <Tasks key={`${repo}#${issue}`} {...pass} wide={!compact} approvals={approvals} onParallel={props.onParallel} remainingOnly={props.remainingOnly} onRemainingOnly={props.onRemainingOnly} />
         <View style={{ gap: 12, ...(compact ? {} : { flex: 1, minWidth: 320 }) }}>
@@ -144,13 +144,24 @@ function DoneStats({ epic, colors }: { epic: EpicOutput; colors: Colors }) {
   );
 }
 
-/** 게이지 판 (R31, F-D10–F-D12): live sessions on the full gauge, ended ones as 「마지막 측정값」 small bars. */
-function ContextPanel({ epic, colors, now, wide }: Pass & { wide: boolean }) {
+/** 게이지 판 holding its own fold (R140): another epic starts folded, nothing is written to disk. */
+function ContextPanel(props: Pass & { wide: boolean }) {
+  const [open, setOpen] = useState(false);
+  return <ContextView {...props} open={open} onToggle={() => setOpen(!open)} />;
+}
+
+/**
+ * 게이지 판 (R31, F-D10–F-D12): live sessions on the full gauge, ended ones as 「마지막 측정값」 small bars — the last three,
+ * the earlier ones behind 「이전 세션 N개」 (R140). The freshness mark still counts every session, folded ones too.
+ */
+export function ContextView({ epic, colors, now, wide, open, onToggle }: Pass & { wide: boolean; open: boolean; onToggle(): void }) {
   const chain = shown(epic.chain, now);
   const nodes = chain.known ? chain.value.nodes : [];
   const waiting = epic.state.state !== "unknown" && epic.state.value === "응답 대기";
   const live = nodes.flatMap((n, i) => (n.alive ? [{ n, s: i + 1 }] : []));
   const ended = nodes.flatMap((n, i) => (n.alive ? [] : [{ n, s: i + 1 }]));
+  const fold = foldOlder(ended, () => false);
+  const drawn = open ? ended : fold.shown.map((i) => ended[i]);
   return (
     <Pane title="컨텍스트 사용량" values={[epic.chain, ...nodes.map((n) => n.context)]} colors={colors} now={now} wide={wide}>
       {!chain.known ? <Data colors={colors} testID="warn" color={colors.foregroundMuted}>{chain.text}</Data> : null}
@@ -161,7 +172,8 @@ function ContextPanel({ epic, colors, now, wide }: Pass & { wide: boolean }) {
         </View>
       ))}
       {chain.known && live.length === 0 ? <Text style={{ color: colors.foregroundMuted, fontSize: 13 }}>실행 중인 세션 없음</Text> : null}
-      {ended.map(({ n, s }) => (
+      <Fold label={foldLabel("session", fold.hidden.length)} open={open} onToggle={onToggle} colors={colors} />
+      {drawn.map(({ n, s }) => (
         <View key={n.agentId} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           <Data colors={colors} testID="value" color={colors.foregroundMuted} size={12}>{`S${s}`}</Data>
           <View style={{ flex: 1 }}>
@@ -205,31 +217,63 @@ function Node({ n, s, badge, dim, colors, navigation }: {
   );
 }
 
+/** 세션 체인 holding its folds (R138·R139): one key per folded list, reset on another epic, never written to disk. */
+function Chain(props: Pass & { compact: boolean; navigation: PluginScreenProps["navigation"] }) {
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  return <ChainView {...props} open={open} onToggle={(key) => setOpen((prev) => toggleOpen(prev, key))} />;
+}
+
+/** One folded run of sessions (R138): the drawn nodes joined by arrows, each keeping its S number in the chain; `tail` ends the row. */
+function Sessions({ nodes, open, onToggle, compact, colors, draw, tail }: {
+  nodes: ChainNode[]; open: boolean; onToggle(): void; compact: boolean; colors: Colors; draw(n: ChainNode, s: number): ReactNode; tail?: ReactNode;
+}) {
+  const fold = foldOlder(nodes, (n) => n.alive);
+  const drawn = open ? nodes.map((_, i) => i) : fold.shown;
+  return (
+    <>
+      <Fold label={foldLabel("session", fold.hidden.length)} open={open} onToggle={onToggle} colors={colors} />
+      <Row compact={compact}>
+        {drawn.map((i, k) => (
+          <Fragment key={nodes[i].agentId}>
+            {k > 0 ? <Arrow colors={colors} /> : null}
+            {draw(nodes[i], i + 1)}
+          </Fragment>
+        ))}
+        {tail}
+      </Row>
+    </>
+  );
+}
+
 /**
  * 세션 체인 안 A (R34, F-N1–F-N10): nodes joined by arrows, then the dashed planned node when the chain can go on.
  * Each parallel lane (R44) follows as its own row under its task id; its nodes carry only 「탭 열기」 (R47).
+ * Long runs fold (R138): live nodes and the last three stay; ended lanes fold the same way behind 「끝난 레인 N개」 (R139).
  */
-function Chain({ epic, colors, now, compact, navigation }: Pass & { compact: boolean; navigation: PluginScreenProps["navigation"] }) {
+export function ChainView({ epic, colors, now, compact, navigation, open, onToggle }: Pass & {
+  compact: boolean; navigation: PluginScreenProps["navigation"]; open: ReadonlySet<string>; onToggle(key: string): void;
+}) {
   const chain = shown(epic.chain, now);
   const lanes = shown(epic.lanes, now);
   const state = epic.state.state === "unknown" ? null : epic.state.value;
   const planned = plannedNode(state, laneOnly(epic));
   const nodes = chain.known ? chain.value.nodes : [];
+  const laneList = lanes.known ? lanes.value : [];
+  const laneFold = foldOlder(laneList, (lane) => lane.nodes.some((n) => n.alive));
+  const drawnLanes = open.has("lanes") ? laneList : laneFold.shown.map((i) => laneList[i]);
   return (
     <Pane title="세션 체인" values={[epic.chain, epic.state, epic.lanes]} colors={colors} now={now} wide={false}>
       {!chain.known ? <Data colors={colors} testID="warn" color={colors.foregroundMuted}>{chain.text}</Data> : null}
       {chain.known && nodes.length === 0 ? <Muted colors={colors}>세션 없음</Muted> : null}
-      <Row compact={compact}>
-        {nodes.map((n, i) => (
-          <Fragment key={n.agentId}>
-            {i > 0 ? <Arrow colors={colors} /> : null}
-            <Node
-              n={n} s={i + 1} badge={NODE_ICON[!n.alive ? "종료" : state === "응답 대기" ? "응답 대기" : "진행 중"]}
-              dim={chain.known && chain.dim} colors={colors} navigation={navigation}
-            />
-          </Fragment>
-        ))}
-        {chain.known && planned ? (
+      <Sessions
+        nodes={nodes} open={open.has("main")} onToggle={() => onToggle("main")} compact={compact} colors={colors}
+        draw={(n, s) => (
+          <Node
+            n={n} s={s} badge={NODE_ICON[!n.alive ? "종료" : state === "응답 대기" ? "응답 대기" : "진행 중"]}
+            dim={chain.known && chain.dim} colors={colors} navigation={navigation}
+          />
+        )}
+        tail={chain.known && planned ? (
           <>
             {nodes.length > 0 ? <Arrow colors={colors} /> : null}
             <View testID="node-planned" style={{ gap: 4, padding: 10, minWidth: 160, borderRadius: 8, borderWidth: 1, borderStyle: "dashed", borderColor: colors.border }}>
@@ -238,23 +282,20 @@ function Chain({ epic, colors, now, compact, navigation }: Pass & { compact: boo
             </View>
           </>
         ) : null}
-      </Row>
-      {lanes.known ? lanes.value.map((lane) => (
+      />
+      <Fold label={foldLabel("lane", laneFold.hidden.length)} open={open.has("lanes")} onToggle={() => onToggle("lanes")} colors={colors} />
+      {drawnLanes.map((lane) => (
         <View key={lane.task} style={{ gap: 8 }}>
           <View accessibilityLabel={`병렬 레인 ${lane.task}`} style={ROW}>
             <ToneIcon entry={PARALLEL_ICON.parallel} colors={colors} />
             <Data colors={colors} testID="value" bold>{lane.task}</Data>
           </View>
-          <Row compact={compact}>
-            {lane.nodes.map((n, i) => (
-              <Fragment key={n.agentId}>
-                {i > 0 ? <Arrow colors={colors} /> : null}
-                <Node n={n} s={i + 1} badge={NODE_ICON[n.alive ? "진행 중" : "종료"]} dim={lanes.dim} colors={colors} navigation={navigation} />
-              </Fragment>
-            ))}
-          </Row>
+          <Sessions
+            nodes={lane.nodes} open={open.has(`lane:${lane.task}`)} onToggle={() => onToggle(`lane:${lane.task}`)} compact={compact} colors={colors}
+            draw={(n, s) => <Node n={n} s={s} badge={NODE_ICON[n.alive ? "진행 중" : "종료"]} dim={lanes.known && lanes.dim} colors={colors} navigation={navigation} />}
+          />
         </View>
-      )) : null}
+      ))}
     </Pane>
   );
 }
@@ -343,8 +384,11 @@ function Tasks({ epic, colors, now, wide, approvals, onParallel, remainingOnly, 
   );
 }
 
-/** A group of 「형식 밖」·「신뢰 안 됨」 lines folded behind one count button (R99); nothing when the group is empty. */
-export function Fold({ label, open, onToggle, colors, children }: { label: string | null; open: boolean; onToggle(): void; colors: Colors; children: ReactNode }) {
+/**
+ * A group folded behind one count button — 「형식 밖」·「신뢰 안 됨」 lines (R99), or earlier sessions and lanes (R138–R140),
+ * whose owner draws the items itself and passes no children; nothing when the group is empty.
+ */
+export function Fold({ label, open, onToggle, colors, children }: { label: string | null; open: boolean; onToggle(): void; colors: Colors; children?: ReactNode }) {
   if (label === null) return null;
   return (
     <View style={{ gap: 4 }}>

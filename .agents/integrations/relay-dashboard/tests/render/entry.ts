@@ -1,7 +1,7 @@
 // The bundle entry for the render seam: what tests/render/render.ts needs from the screens (spec D49).
 export { Approvals, ConfirmStageBody } from "../../client/approvals";
 export { Controls } from "../../client/controls";
-export { EpicDetail, Fold, LogItem } from "../../client/epic";
+export { ChainView, ContextView, EpicDetail, Fold, LogItem } from "../../client/epic";
 export { Overview, OverviewBoard } from "../../client/overview";
 export { ModelPicker } from "../../client/model-picker";
 export { ResumePanel } from "../../client/resume";

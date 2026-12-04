@@ -513,10 +513,31 @@ export function toggleOpen(set: ReadonlySet<string>, key: string): Set<string> {
   return next;
 }
 
-/** A fold button's visible text (R99) for a group of `count` lines, or null when the group is empty and draws nothing. */
-export function foldLabel(group: "task" | "untrusted" | "format", count: number): string | null {
-  if (count === 0) return null;
-  return group === "task" ? `형식 밖 줄 ${count}개` : group === "untrusted" ? `신뢰 안 됨 ${count}건` : `형식 밖 기록 ${count}건`;
+const FOLD_TEXT: Record<"task" | "untrusted" | "format" | "session" | "lane", (count: number) => string> = {
+  task: (n) => `형식 밖 줄 ${n}개`,
+  untrusted: (n) => `신뢰 안 됨 ${n}건`,
+  format: (n) => `형식 밖 기록 ${n}건`,
+  session: (n) => `이전 세션 ${n}개`,
+  lane: (n) => `끝난 레인 ${n}개`,
+};
+
+/** A fold button's visible text (R99·R138·R139) for a group of `count` items, or null when the group is empty and draws nothing. */
+export function foldLabel(group: keyof typeof FOLD_TEXT, count: number): string | null {
+  return count === 0 ? null : FOLD_TEXT[group](count);
+}
+
+/** How many of a long list's last items are always drawn (R138–R140, D168). */
+export const RECENT_SHOWN = 3;
+
+/**
+ * Splits a list into drawn and folded original indices (R138–R140, D168): every live item and the last `keep` are drawn;
+ * the earlier ended items fold only when there are two or more of them — one would just trade a card for a button.
+ */
+export function foldOlder<T>(items: readonly T[], alive: (t: T) => boolean, keep = RECENT_SHOWN): { shown: number[]; hidden: number[] } {
+  const older = items.flatMap((t, i) => (i < items.length - keep && !alive(t) ? [i] : []));
+  const hidden = older.length >= 2 ? older : [];
+  const folded = new Set(hidden);
+  return { shown: items.flatMap((_, i) => (folded.has(i) ? [] : [i])), hidden };
 }
 
 /** A collapsed progress-log item's summary (R94): 「완료」, else 「다음」, else the extra text; null when all are empty. */
