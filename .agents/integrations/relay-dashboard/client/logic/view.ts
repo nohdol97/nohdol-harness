@@ -526,17 +526,10 @@ export function foldLabel(group: keyof typeof FOLD_TEXT, count: number): string 
   return count === 0 ? null : FOLD_TEXT[group](count);
 }
 
-/** How many of a long list's last items are always drawn (R138–R140, D171). */
-export const RECENT_SHOWN = 3;
-
-/**
- * Splits a list into drawn and folded original indices (R138–R140, D171): every live item and the last `keep` are drawn;
- * every earlier ended item folds, even a single one, so a list longer than `keep` shows only its most recent ones.
- */
-export function foldOlder<T>(items: readonly T[], alive: (t: T) => boolean, keep = RECENT_SHOWN): { shown: number[]; hidden: number[] } {
-  const hidden = items.flatMap((t, i) => (i < items.length - keep && !alive(t) ? [i] : []));
-  const folded = new Set(hidden);
-  return { shown: items.flatMap((_, i) => (folded.has(i) ? [] : [i])), hidden };
+/** Splits a list into drawn and folded original indices (R138–R140, D173): live items are drawn, every ended one folds. */
+export function foldEnded<T>(items: readonly T[], alive: (t: T) => boolean): { shown: number[]; hidden: number[] } {
+  const all = items.map((t, i) => ({ i, live: alive(t) }));
+  return { shown: all.filter((x) => x.live).map((x) => x.i), hidden: all.filter((x) => !x.live).map((x) => x.i) };
 }
 
 /** A collapsed progress-log item's summary (R94): 「완료」, else 「다음」, else the extra text; null when all are empty. */

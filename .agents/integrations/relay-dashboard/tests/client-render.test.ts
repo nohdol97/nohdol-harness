@@ -596,12 +596,16 @@ test("C57 (R31·R33): the gauge panel draws 72k on the 0–120k bar, waiting is 
   assert.equal(within(g12, "gauge-fill")[0]?.style["background-color"], C.foregroundMuted);
   const r30 = await renderEpic(30);
   assert.ok(r30.byType("Text").some((t) => t.text.includes("실행 중인 세션 없음")), "#30 says no live session");
-  for (const [n, r, ended] of [[41, r41, 2], [30, r30, 2]] as const) {
+  assert.equal(r41.byTestID("gauge").filter((x) => x.text.includes("마지막 측정값")).length, 0, "ended sessions are folded by default (R140)");
+  for (const [n, ended] of [[41, 2], [30, 2]] as const) {
+    const r = await contextPane(epics[n], true);
     const small = r.byTestID("gauge").filter((x) => x.text.includes("마지막 측정값"));
     assert.equal(small.length, ended, `#${n}: one last-measure entry per ended session`);
     for (const s of small) assert.ok(within(s, "tick-100").length === 1 || within(s, "warn").some((w) => w.text.includes("확인 안 됨")), `#${n}: a 100k bar or its reason`);
   }
-  for (const n of r41.byTestID("node")) assert.doesNotMatch(n.text, /\d+k\b/, "no context value inside a chain node");
+  const opened = await chainView(epics[41], ["main"]);
+  assert.equal(opened.byTestID("node").length, 3, "every node, ended ones too, is checked");
+  for (const n of opened.byTestID("node")) assert.doesNotMatch(n.text, /\d+k\b/, "no context value inside a chain node");
 });
 
 const PLANNED: [state: string, label: string | null][] = [
@@ -615,7 +619,8 @@ const withState = (epic: EpicOutput, state: string | null): EpicOutput => {
 };
 
 test("C58 (R34): arrows between nodes, a dashed planned node by state, accent/border outlines, short times, and a danger icon for 사용자 중지", async () => {
-  const r41 = await renderEpic(41);
+  // Ended nodes fold by default (R138); the node look is checked with the chain opened.
+  const r41 = await chainView(epics[41], ["main"]);
   const nodes = r41.byTestID("node");
   assert.equal(nodes.length, 3, "three chain nodes");
   const arrows = r41.byTestID("arrow");
@@ -632,9 +637,11 @@ test("C58 (R34): arrows between nodes, a dashed planned node by state, accent/bo
   assert.equal(buttons(planned).length, 0, "no tab button on the planned node");
   assert.doesNotMatch(planned.text, /[0-9a-f]{8}/, "no agent id on the planned node");
   ["11/29 09:12 – 10:41", "11/29 10:42 – 12:30", "11/29 12:31 – 진행 중"].forEach((range, i) => assert.ok(nodes[i].text.includes(range), `node ${i + 1}: ${range}`));
-  const tree = [r41.root.text, ...all(r41.root).flatMap((n) => [n.label ?? "", ...Object.values(n.attrs)])].join("\n");
+  // The whole screen, not just the chain pane (C58 「트리 어디에도」).
+  const screen41 = await renderEpic(41);
+  const tree = [screen41.root.text, ...all(screen41.root).flatMap((n) => [n.label ?? "", ...Object.values(n.attrs)])].join("\n");
   assert.doesNotMatch(tree, /T\d\d:\d\d/, "no ISO time anywhere");
-  assert.doesNotMatch(r41.root.text, /handoff-from 라벨로 연결/);
+  assert.doesNotMatch(screen41.root.text, /handoff-from 라벨로 연결/);
   for (const n of nodes) assert.ok(fixedLength(n) <= 24, `node ${n.text.slice(0, 20)}: ${fixedLength(n)} fixed chars (B3: 24 max)`);
 
   const r12 = await renderEpic(12);
@@ -649,14 +656,15 @@ test("C58 (R34): arrows between nodes, a dashed planned node by state, accent/bo
   const stopped = clone(epics[41]);
   assert.ok(stopped.chain.state !== "unknown");
   stopped.chain.value.nodes[0].reason = "사용자 중지";
-  const rs = await render({ screen: "epic", data: { epic: stopped } });
+  const rs = await chainView(stopped, ["main"]);
   const stopIcon = icons(rs.byTestID("node")[0]).find((i) => i.attrs["data-icon"] === "OctagonX");
   assert.ok(stopIcon, "OctagonX on the 사용자 중지 reason");
   assert.equal(stopIcon.attrs["data-color"], C.statusDanger);
-  const r7 = await renderEpic(7);
+  const r7 = await chainView(epics[7], ["main"]);
   assert.equal(r7.byTestID("arrow").length, 1);
   assert.equal(r7.byTestID("node-planned").length, 0);
-  assert.equal((await renderEpic(30)).byTestID("arrow").length, 2, "an ended chain: 2 nodes → 1 arrow, plus one before the planned node");
+  assert.equal((await chainView(epics[30], ["main"])).byTestID("arrow").length, 2, "an ended chain opened: 2 nodes → 1 arrow, plus one before the planned node");
+  assert.equal((await renderEpic(30)).byTestID("arrow").length, 0, "an ended chain folded: no node, so no arrow");
 });
 
 test("C59 (R33): task rows show done / current / blocked / wait icons and tones, PR chips by state, within the 16-char row budget", async () => {
@@ -1050,7 +1058,8 @@ test("C84 (R47): ParallelPanel keeps 「열기」 closed after a failed result w
 });
 
 test("C84 (R44·R48): lane nodes carry only 「탭 열기」, no control buttons", async () => {
-  const r = await render({ screen: "epic", data: { epic: parallelEpic41() } });
+  // The lane's ended node folds by default (R138); opened, both nodes show.
+  const r = await chainView(parallelEpic41(), ["lane:T7"]);
   const lane: RNode[] = [];
   for (const node of r.byTestID("node")) {
     const tab = buttons(node).find((b) => b.text.includes("탭 열기"));
@@ -1740,7 +1749,8 @@ test("C160 (R92·D123·D126): 「남은 것만」 checkbox is on by default, hid
   const oof = clone(epics[12]);
   bodyOf(oof).taskOutOfFormat = ["내용 없는 줄"];
   const oofView = await render({ screen: "epic", data: { epic: oof } });
-  assert.deepEqual(oofView.byTestID("fold").map((f) => f.text), ["형식 밖 줄 1개"], "the 형식 밖 group stays (folded) with the checkbox on");
+  const nonSession = (r: Rendered) => r.byTestID("fold").map((f) => f.text).filter((t) => !t.startsWith("이전 세션"));
+  assert.deepEqual(nonSession(oofView), ["형식 밖 줄 1개"], "the 형식 밖 group stays (folded) with the checkbox on");
 
   const noPr = clone(epics[12]);
   noPr.prs = unknownOf("github", noPr.prs.checkedAt);
@@ -1904,7 +1914,8 @@ test("C172 (R99·D130): 형식 밖 / 신뢰 안 됨 lines fold per group behind 
   for (const g of ["task", "untrusted", "format"] as const) assert.equal(foldLabel(g, 0), null, `${g}: no button for an empty group`);
 
   const r = await render({ screen: "epic", data: { epic: trio(), approvals: UI.data.approvals } });
-  const folds = r.byTestID("fold");
+  // The ended-session folds (R138·R140) are another group, checked in C266·C268.
+  const folds = r.byTestID("fold").filter((f) => !f.text.startsWith("이전 세션"));
   assert.deepEqual(folds.map((f) => f.text), ["형식 밖 줄 3개", "신뢰 안 됨 1건", "형식 밖 기록 2건"]);
   for (const f of folds) {
     assert.equal(f.role, "button");
@@ -1916,7 +1927,7 @@ test("C172 (R99·D130): 형식 밖 / 신뢰 안 됨 lines fold per group behind 
   }
   assert.ok(r.byTestID("warn").every((w) => !/^(형식 밖|신뢰 안 됨) ·/.test(w.text)), "no group's lines are drawn while folded");
   const calm = await render({ screen: "epic", data: { epic: epics[12], approvals: UI.data.approvals } });
-  assert.equal(calm.byTestID("fold").length, 0, "no lines, no button");
+  assert.equal(calm.byTestID("fold").filter((f) => !f.text.startsWith("이전 세션")).length, 0, "no lines, no button");
 
   let pressed = 0;
   const closed = await component("Fold", { label: "형식 밖 줄 3개", open: false, onToggle: () => void pressed++, children: "본문 줄" });
@@ -2035,20 +2046,18 @@ const assertFoldButton = (f: RNode, text: string, open: boolean) => {
   assert.ok(parseFloat(f.style["min-height"]) >= 44, "the fold button keeps the 44 touch height");
 };
 
-test("C266 (R138·D171): a 50-session main chain draws S48·S49·S50 behind one 「이전 세션 47개」 fold and the planned node; pressing shows all 50 in order", async () => {
+test("C266 (R138·D173): a 50-session main chain draws only the live S50 behind one 「이전 세션 49개」 fold and the planned node; pressing shows all 50 in order", async () => {
   const fifty = longEpic(50);
   const r = await render({ screen: "epic", data: { epic: fifty } });
   const chain = paneOf(r, "세션 체인");
   const nodes = within(chain, "node");
-  assert.equal(nodes.length, 3, "three nodes while folded");
-  assert.deepEqual(sNumbers(nodes), ["S48", "S49", "S50"], "S numbers keep the chain's own order");
+  assert.deepEqual(sNumbers(nodes), ["S50"], "only the live node while folded, with its own S number");
   const folds = within(chain, "fold");
   assert.equal(folds.length, 1, "one fold button in the chain pane");
-  assertFoldButton(folds[0], "이전 세션 47개", false);
+  assertFoldButton(folds[0], "이전 세션 49개", false);
   assert.equal(within(chain, "node-planned").length, 1, "the planned node stays at the end");
-  assert.equal(within(chain, "arrow").length, 3, "arrows only between drawn nodes, plus one before the planned node");
-  const order = all(chain);
-  assert.ok(order.indexOf(nodes[2]) < order.indexOf(within(chain, "node-planned")[0]), "the planned node follows the last session");
+  assert.equal(within(chain, "arrow").length, 1, "one arrow: the live node to the planned node");
+  assert.ok(!texts(chain).some((t) => t.text === "진행 중인 세션 없음"), "a live session: no empty note");
   r.press(folds[0]);
 
   const pressed: string[] = [];
@@ -2060,32 +2069,33 @@ test("C266 (R138·D171): a 50-session main chain draws S48·S49·S50 behind one 
   const all50 = within(openPane, "node");
   assert.equal(all50.length, 50, "pressed: all fifty nodes");
   assert.deepEqual(sNumbers(all50), Array.from({ length: 50 }, (_, i) => `S${i + 1}`), "in the original order");
-  assertFoldButton(within(openPane, "fold")[0], "이전 세션 47개", true);
+  assertFoldButton(within(openPane, "fold")[0], "이전 세션 49개", true);
   assert.equal(within(openPane, "node-planned").length, 1);
   const again = await chainView(fifty, []);
-  assert.equal(within(paneOf(again, "세션 체인"), "node").length, 3, "pressed again: three nodes");
-
-  const four = await render({ screen: "epic", data: { epic: longEpic(4) } });
-  const fourPane = paneOf(four, "세션 체인");
-  assert.deepEqual(sNumbers(within(fourPane, "node")), ["S2", "S3", "S4"], "four sessions: only the last three drawn (D171)");
-  assertFoldButton(within(fourPane, "fold")[0], "이전 세션 1개", false);
-  const three = await render({ screen: "epic", data: { epic: longEpic(3) } });
-  const threePane = paneOf(three, "세션 체인");
-  assert.equal(within(threePane, "node").length, 3, "three sessions: all drawn");
-  assert.equal(within(threePane, "fold").length, 0, "three sessions: no fold button");
+  assert.equal(within(paneOf(again, "세션 체인"), "node").length, 1, "pressed again: the live node alone");
 
   const midLive = longEpic(50);
   chainNodes(midLive).splice(0, 50, ...sessions(50, [10, 49]));
   const mid = paneOf(await render({ screen: "epic", data: { epic: midLive } }), "세션 체인");
-  assert.deepEqual(sNumbers(within(mid, "node")), ["S11", "S48", "S49", "S50"], "a live node before the last three stays drawn with its own S number");
-  assertFoldButton(within(mid, "fold")[0], "이전 세션 46개", false);
+  assert.deepEqual(sNumbers(within(mid, "node")), ["S11", "S50"], "every live node shows, in chain order");
+  assertFoldButton(within(mid, "fold")[0], "이전 세션 48개", false);
+
+  const ended = longEpic(4);
+  chainNodes(ended).splice(0, 4, ...sessions(4, []));
+  if (ended.state.state !== "unknown") ended.state.value = "종료 · 원인 확인 안 됨";
+  const endedPane = paneOf(await chainView(ended, []), "세션 체인");
+  assert.equal(within(endedPane, "node").length, 0, "all ended: no node drawn");
+  assert.ok(texts(endedPane).some((t) => t.text === "진행 중인 세션 없음"), "all ended: the empty note");
+  assertFoldButton(within(endedPane, "fold")[0], "이전 세션 4개", false);
+  assert.equal(within(endedPane, "node-planned").length, 1, "the planned node (재개 대기) still shows");
+  assert.equal(within(endedPane, "arrow").length, 0, "no arrow before the planned node when no node is drawn");
 
   const src = readFileSync(join(PLUGIN_DIR, "client", "epic.tsx"), "utf8");
   assert.match(src, /function Chain\([^)]*\) \{\n  const \[open, setOpen\] = useState<Set<string>>\(new Set\(\)\);\n  return <ChainView \{\.\.\.props\} open=\{open\} onToggle=\{\(key\) => setOpen\(\(prev\) => toggleOpen\(prev, key\)\)\} \/>;/, "the chain draws from its own fold state and a press toggles that key");
   assert.match(src, /<Chain key=\{`\$\{repo\}#\$\{issue\}`\}/, "another epic starts folded");
 });
 
-test("C267 (R139·R138): six lanes with only the first live draw it and the last three behind 「끝난 레인 2개」; a six-node ended lane shows three nodes and 「이전 세션 3개」", async () => {
+test("C267 (R139·R138·D173): six lanes with only the first live draw it alone behind 「끝난 레인 5개」; an opened six-node ended lane shows no node and 「이전 세션 6개」", async () => {
   const e = clone(epics[41]);
   if (e.chain.state === "unknown") throw new Error("fixture: #41 chain is known");
   const tasks = ["T1", "T2", "T3", "T4", "T5", "T6"];
@@ -2095,44 +2105,49 @@ test("C267 (R139·R138): six lanes with only the first live draw it and the last
   };
   const r = await render({ screen: "epic", data: { epic: e } });
   const chain = paneOf(r, "세션 체인");
-  const drawn = tasks.filter((t) => laneOf(chain, t));
-  assert.deepEqual(drawn, ["T1", "T4", "T5", "T6"], "the live lane and the last three ended lanes");
+  assert.deepEqual(tasks.filter((t) => laneOf(chain, t)), ["T1"], "only the live lane");
   const laneFold = within(chain, "fold").filter((f) => f.text.startsWith("끝난 레인"));
   assert.equal(laneFold.length, 1);
-  assertFoldButton(laneFold[0], "끝난 레인 2개", false);
-  const t6 = laneOf(chain, "T6")!;
-  assert.equal(within(t6, "node").length, 3, "the six-node ended lane draws three");
-  assert.deepEqual(sNumbers(within(t6, "node")), ["S4", "S5", "S6"]);
-  const t6Fold = within(t6, "fold");
-  assert.equal(t6Fold.length, 1);
-  assertFoldButton(t6Fold[0], "이전 세션 3개", false);
+  assertFoldButton(laneFold[0], "끝난 레인 5개", false);
+  assert.equal(within(laneOf(chain, "T1")!, "node").length, 1, "the live lane's live node");
+  const laneOnly = clone(e);
+  if (laneOnly.chain.state === "unknown") throw new Error("fixture: chain is known");
+  laneOnly.chain.value.nodes = sessions(3, []);
+  const laneOnlyPane = paneOf(await chainView(laneOnly, []), "세션 체인");
+  assert.ok(!texts(laneOnlyPane).some((t) => t.text === "진행 중인 세션 없음"), "a live lane: no 「진행 중인 세션 없음」 even when the main chain has ended");
+  const allEnded = clone(laneOnly);
+  if (allEnded.lanes.state === "unknown") throw new Error("fixture: lanes are known");
+  allEnded.lanes.value = allEnded.lanes.value.map((l, i) => ({ ...l, nodes: sessions(l.nodes.length, [], i + 1) }));
+  const allEndedPane = paneOf(await chainView(allEnded, []), "세션 체인");
+  assert.ok(texts(allEndedPane).some((t) => t.text === "진행 중인 세션 없음"), "main chain and every lane ended: the note shows");
 
   const keys: string[] = [];
   const closed = await chainView(e, [], (k) => void keys.push(k));
-  const closedPane = paneOf(closed, "세션 체인");
-  closed.press(within(closedPane, "fold").find((f) => f.text === "끝난 레인 2개")!);
-  closed.press(within(laneOf(closedPane, "T6")!, "fold")[0]);
+  closed.press(within(paneOf(closed, "세션 체인"), "fold").find((f) => f.text === "끝난 레인 5개")!);
+  const lanesOpen = await chainView(e, [keys[0]], (k) => void keys.push(k));
+  const lanesPane = paneOf(lanesOpen, "세션 체인");
+  assert.deepEqual(tasks.filter((t) => laneOf(lanesPane, t)), tasks, "pressed: all six lanes");
+  const t6 = laneOf(lanesPane, "T6")!;
+  assert.equal(within(t6, "node").length, 0, "the six-node ended lane draws no node");
+  assertFoldButton(within(t6, "fold")[0], "이전 세션 6개", false);
+  lanesOpen.press(within(t6, "fold")[0]);
   assert.equal(new Set(keys).size, 2, "the lane list and each lane fold on their own keys");
-  const lanesOpen = await chainView(e, [keys[0]]);
-  assert.deepEqual(tasks.filter((t) => laneOf(paneOf(lanesOpen, "세션 체인"), t)), tasks, "pressed: all six lanes");
-  const laneOpen = await chainView(e, [keys[1]]);
+  const laneOpen = await chainView(e, keys);
   assert.equal(within(laneOf(paneOf(laneOpen, "세션 체인"), "T6")!, "node").length, 6, "pressed: the lane's six nodes");
 });
 
-test("C268 (R140·B1·D171): the 50-session gauge panel draws the most recent three sessions — one big gauge and two last-measure bars — behind 「이전 세션 47개」, and a folded stale value still marks the pane stale", async () => {
+test("C268 (R140·B1·D173): the 50-session gauge panel draws only the live S50 gauge behind 「이전 세션 49개」, and a folded stale value still marks the pane stale", async () => {
   const fifty = longEpic(50);
   const r = await render({ screen: "epic", data: { epic: fifty } });
   const pane = paneOf(r, "컨텍스트 사용량");
   const gauges = within(pane, "gauge");
-  const big = gauges.filter((g) => within(g, "tick-80").length === 1);
-  const last = gauges.filter((g) => g.text.includes("마지막 측정값"));
-  assert.equal(big.length, 1, "one panel gauge");
-  assert.equal(last.length, 2, "two last-measure bars: the live gauge counts toward the three");
+  assert.equal(gauges.filter((g) => within(g, "tick-80").length === 1).length, 1, "one panel gauge");
+  assert.equal(gauges.filter((g) => g.text.includes("마지막 측정값")).length, 0, "no last-measure bar while folded");
   const sOf = (p: RNode) => within(p, "value").map((v) => v.text).filter((t) => /^S\d+$/.test(t));
-  assert.deepEqual(sOf(pane), ["S50", "S48", "S49"], "the live S50, then the two ended sessions before it — the chain pane's three");
+  assert.deepEqual(sOf(pane), ["S50"], "the live S50 alone");
   const folds = within(pane, "fold");
   assert.equal(folds.length, 1);
-  assertFoldButton(folds[0], "이전 세션 47개", false);
+  assertFoldButton(folds[0], "이전 세션 49개", false);
   r.press(folds[0]);
 
   let pressed = 0;
@@ -2142,13 +2157,7 @@ test("C268 (R140·B1·D171): the 50-session gauge panel draws the most recent th
   const open = await contextPane(fifty, true);
   const openPane = paneOf(open, "컨텍스트 사용량");
   assert.equal(within(openPane, "gauge").filter((g) => g.text.includes("마지막 측정값")).length, 49, "pressed: all 49 ended bars");
-  assertFoldButton(within(openPane, "fold")[0], "이전 세션 47개", true);
-
-  const fourEnded = longEpic(4);
-  chainNodes(fourEnded).splice(0, 4, ...sessions(4, []));
-  const endedPane = paneOf(await contextPane(fourEnded, false), "컨텍스트 사용량");
-  assert.deepEqual(sOf(endedPane), ["S2", "S3", "S4"], "four ended: the last three bars");
-  assertFoldButton(within(endedPane, "fold")[0], "이전 세션 1개", false);
+  assertFoldButton(within(openPane, "fold")[0], "이전 세션 49개", true);
 
   const freshOf = (p: RNode) => within(p, "fresh")[0];
   assert.equal(freshOf(pane).text, "", "every value fresh: a plain dot");

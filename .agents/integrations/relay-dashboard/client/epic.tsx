@@ -8,7 +8,7 @@ import { Controls, Message } from "./controls";
 import { useApprovals, useEpic } from "./query";
 import { ACTION_ICON, type IconEntry, NODE_ICON, OVERVIEW_ICON, PARALLEL_ICON, PR_ICON, REASON_ICON, TASK_ICON, toneColor } from "./logic/icons";
 import {
-  doneStats, epicWidePrs, githubUrl, foldLabel, foldOlder, heroView, isBlocked, laneOnly, logSummary, parallelView, pendingFor, plannedNode, prsByTask, requestErrorText, shown, taskHead,
+  doneStats, epicWidePrs, githubUrl, foldLabel, foldEnded, heroView, isBlocked, laneOnly, logSummary, parallelView, pendingFor, plannedNode, prsByTask, requestErrorText, shown, taskHead,
   taskRows, timeRange, toggleOpen, type Sourced as SourcedValue,
 } from "./logic/view";
 import { Button, Data, Freshness, Gauge, Muted, PendingCallout, ProgressBar, Row, StateBadge, Tag, ToneIcon, Warn, type Colors } from "./ui";
@@ -151,18 +151,16 @@ function ContextPanel(props: Pass & { wide: boolean }) {
 }
 
 /**
- * 게이지 판 (R31, F-D10–F-D12): live sessions on the full gauge, ended ones as 「마지막 측정값」 small bars. The fold runs over
- * the whole chain, so the gauges and bars together show the most recent three sessions — the chain pane's three — and the
- * earlier ended ones sit behind 「이전 세션 N개」 (R140, D171). The freshness mark still counts every session, folded ones too.
+ * 게이지 판 (R31, F-D10–F-D12): live sessions on the full gauge; ended ones as 「마지막 측정값」 small bars, all behind
+ * 「이전 세션 N개」 (R140, D173). The freshness mark still counts every session, folded ones too.
  */
 export function ContextView({ epic, colors, now, wide, open, onToggle }: Pass & { wide: boolean; open: boolean; onToggle(): void }) {
   const chain = shown(epic.chain, now);
   const nodes = chain.known ? chain.value.nodes : [];
   const waiting = epic.state.state !== "unknown" && epic.state.value === "응답 대기";
   const live = nodes.flatMap((n, i) => (n.alive ? [{ n, s: i + 1 }] : []));
-  const fold = foldOlder(nodes, (n) => n.alive);
-  const folded = new Set(open ? [] : fold.hidden);
-  const drawn = nodes.flatMap((n, i) => (n.alive || folded.has(i) ? [] : [{ n, s: i + 1 }]));
+  const fold = foldEnded(nodes, (n) => n.alive);
+  const drawn = open ? fold.hidden.map((i) => ({ n: nodes[i], s: i + 1 })) : [];
   return (
     <Pane title="컨텍스트 사용량" values={[epic.chain, ...nodes.map((n) => n.context)]} colors={colors} now={now} wide={wide}>
       {!chain.known ? <Data colors={colors} testID="warn" color={colors.foregroundMuted}>{chain.text}</Data> : null}
@@ -224,11 +222,14 @@ function Chain(props: Pass & { compact: boolean; navigation: PluginScreenProps["
   return <ChainView {...props} open={open} onToggle={(key) => setOpen((prev) => toggleOpen(prev, key))} />;
 }
 
-/** One folded run of sessions (R138): the drawn nodes joined by arrows, each keeping its S number in the chain; `tail` ends the row. */
+/**
+ * One folded run of sessions (R138): the drawn nodes joined by arrows, each keeping its S number in the chain;
+ * `tail` ends the row and learns whether a node precedes it.
+ */
 function Sessions({ nodes, open, onToggle, compact, colors, draw, tail }: {
-  nodes: ChainNode[]; open: boolean; onToggle(): void; compact: boolean; colors: Colors; draw(n: ChainNode, s: number): ReactNode; tail?: ReactNode;
+  nodes: ChainNode[]; open: boolean; onToggle(): void; compact: boolean; colors: Colors; draw(n: ChainNode, s: number): ReactNode; tail?(afterNode: boolean): ReactNode;
 }) {
-  const fold = foldOlder(nodes, (n) => n.alive);
+  const fold = foldEnded(nodes, (n) => n.alive);
   const drawn = open ? nodes.map((_, i) => i) : fold.shown;
   return (
     <>
@@ -240,7 +241,7 @@ function Sessions({ nodes, open, onToggle, compact, colors, draw, tail }: {
             {draw(nodes[i], i + 1)}
           </Fragment>
         ))}
-        {tail}
+        {tail?.(drawn.length > 0)}
       </Row>
     </>
   );
@@ -249,7 +250,7 @@ function Sessions({ nodes, open, onToggle, compact, colors, draw, tail }: {
 /**
  * 세션 체인 안 A (R34, F-N1–F-N10): nodes joined by arrows, then the dashed planned node when the chain can go on.
  * Each parallel lane (R44) follows as its own row under its task id; its nodes carry only 「탭 열기」 (R47).
- * Long runs fold (R138, D171): live nodes and the last three stay, every earlier ended one folds; ended lanes fold the same way behind 「끝난 레인 N개」 (R139).
+ * Ended sessions fold (R138, D173): only live nodes stay, the ended ones sit behind 「이전 세션 N개」; ended lanes fold the same way behind 「끝난 레인 N개」 (R139).
  */
 export function ChainView({ epic, colors, now, compact, navigation, open, onToggle }: Pass & {
   compact: boolean; navigation: PluginScreenProps["navigation"]; open: ReadonlySet<string>; onToggle(key: string): void;
@@ -260,12 +261,14 @@ export function ChainView({ epic, colors, now, compact, navigation, open, onTogg
   const planned = plannedNode(state, laneOnly(epic));
   const nodes = chain.known ? chain.value.nodes : [];
   const laneList = lanes.known ? lanes.value : [];
-  const laneFold = foldOlder(laneList, (lane) => lane.nodes.some((n) => n.alive));
+  const laneFold = foldEnded(laneList, (lane) => lane.nodes.some((n) => n.alive));
   const drawnLanes = open.has("lanes") ? laneList : laneFold.shown.map((i) => laneList[i]);
   return (
     <Pane title="세션 체인" values={[epic.chain, epic.state, epic.lanes]} colors={colors} now={now} wide={false}>
       {!chain.known ? <Data colors={colors} testID="warn" color={colors.foregroundMuted}>{chain.text}</Data> : null}
       {chain.known && nodes.length === 0 ? <Muted colors={colors}>세션 없음</Muted> : null}
+      {chain.known && nodes.length > 0 && !nodes.some((n) => n.alive) && !laneList.some((l) => l.nodes.some((n) => n.alive))
+        ? <Muted colors={colors}>진행 중인 세션 없음</Muted> : null}
       <Sessions
         nodes={nodes} open={open.has("main")} onToggle={() => onToggle("main")} compact={compact} colors={colors}
         draw={(n, s) => (
@@ -274,9 +277,9 @@ export function ChainView({ epic, colors, now, compact, navigation, open, onTogg
             dim={chain.known && chain.dim} colors={colors} navigation={navigation}
           />
         )}
-        tail={chain.known && planned ? (
+        tail={(afterNode) => chain.known && planned ? (
           <>
-            {nodes.length > 0 ? <Arrow colors={colors} /> : null}
+            {afterNode ? <Arrow colors={colors} /> : null}
             <View testID="node-planned" style={{ gap: 4, padding: 10, minWidth: 160, borderRadius: 8, borderWidth: 1, borderStyle: "dashed", borderColor: colors.border }}>
               <Tag entry={NODE_ICON["예정"]} colors={colors} />
               <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>{planned.label}</Text>
