@@ -1349,5 +1349,84 @@ class Retire(unittest.TestCase):
         time.sleep(1)
         self.assertEqual(self.calls("wait"), [])
 
+
+
+class Close(unittest.TestCase):
+    """Spec 2026-12-06-handoff-archive-predecessor HA-R7·R8: a session that ends its chain closes its own tab."""
+
+    setUp, tearDown, run_script, calls = Handoff.setUp, Handoff.tearDown, Handoff.run_script, Handoff.calls
+    settled = Retire.settled
+
+    def relay_agent(self, labels=None):
+        Path(self.dir, "ls.json").write_text(json.dumps(
+            [{"id": ME, "labels": {"relay-epic": "6f2f72233433"} if labels is None else labels}]))
+
+    def pending(self, record=True):
+        d = self.root / "_workspace/relay/pending" / ME
+        d.mkdir(parents=True, exist_ok=True)
+        if record:
+            (d / "0123456789ab.json").write_text("{}")
+
+    def unreadable_pending(self):
+        self.pending()
+        d = self.root / "_workspace/relay/pending" / ME
+        os.chmod(d, 0)
+        self.addCleanup(lambda: d.exists() and os.chmod(d, 0o755))
+
+    def close(self, **env):
+        return self.run_script(["close"], **env)
+
+    def test_ha_c7_close_starts_an_ended_retire_that_archives_without_a_successor(self):
+        self.relay_agent()
+        self.pending(record=False)  # an empty directory is no record
+        r = self.close(FAKE_WAIT="idle")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        log = self.settled()
+        self.assertIsNotNone(log)
+        self.assertIn("archived", log)
+        self.assertEqual([c[0] for c in self.calls()], ["ls", "wait", "inspect", "archive"])
+        self.assertEqual(self.calls("ls"), [["ls", "-a", "-g", "--json"]], "no successor lookup")
+        self.assertEqual(self.calls("archive"), [["archive", ME]])
+
+    def test_ha_c7_close_refusals_start_nothing(self):
+        cases = (("no relay label", 65, {}, lambda: self.relay_agent({})),
+                 ("not listed", 65, {}, lambda: Path(self.dir, "ls.json").write_text("[]")),
+                 ("pending record", 75, {}, lambda: (self.relay_agent(), self.pending())),
+                 ("list unreadable", 71, {"FAKE_FAIL": "ls"}, self.relay_agent),
+                 ("pending directory unreadable", 75, {}, lambda: (self.relay_agent(), self.unreadable_pending())),
+                 ("not a Paseo agent", 69, {"PASEO_CLI": None}, self.relay_agent),
+                 ("agent id not a UUID", 64, {"PASEO_AGENT_ID": "x"}, self.relay_agent))
+        for name, code, env, arrange in cases:
+            with self.subTest(name):
+                stuck = self.root / "_workspace/relay/pending" / ME
+                if stuck.exists():
+                    os.chmod(stuck, 0o755)
+                shutil.rmtree(self.root / "_workspace", ignore_errors=True)
+                for f in ("calls.jsonl", "ls.json"):
+                    Path(self.dir, f).unlink(missing_ok=True)
+                arrange()
+                r = self.close(FAKE_WAIT="idle", **env)
+                self.assertEqual(r.returncode, code, r.stderr)
+                time.sleep(1)
+                self.assertEqual(self.calls("wait"), [])
+                self.assertEqual(self.calls("archive"), [])
+
+    def test_ha_c8_ended_retire_rechecks_records_and_status_after_waiting(self):
+        for name, env, record in (("record appeared", {}, True), ("running", {"FAKE_STATUS": "running"}, False)):
+            with self.subTest(name):
+                shutil.rmtree(self.root / "_workspace", ignore_errors=True)
+                Path(self.dir, "calls.jsonl").unlink(missing_ok=True)
+                if record:
+                    self.pending()
+                r = self.run_script(["retire", "--agent", ME, "--ended"], FAKE_WAIT="idle", **env)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertIn("skipped", r.stdout)
+                self.assertEqual(self.calls("archive"), [])
+                self.assertEqual(self.calls("ls"), [], "--ended never looks up a successor")
+        Path(self.dir, "calls.jsonl").unlink(missing_ok=True)
+        shutil.rmtree(self.root / "_workspace", ignore_errors=True)
+        r = self.run_script(["retire", "--agent", ME, "--ended"], FAKE_WAIT="idle")
+        self.assertEqual((r.returncode, self.calls("archive")), (0, [["archive", ME]]), r.stderr)
+
 if __name__ == "__main__":
     unittest.main()
