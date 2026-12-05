@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   buildChain,
+  buildLanes,
   deriveChainState,
   filterEpics,
   groupApprovals,
@@ -207,6 +208,24 @@ test("C15: chain follows relay-epic + handoff-from in CreatedAt order; unlabelle
   const realChain = buildChain(real, realLabel, new Map(Object.entries(fixture("paseo-inspect.json"))) as any);
   assert.deepEqual(realChain.map((n) => [n.agentId, n.predecessorId]), [[real[0].id, null]],
     "only the labelled measured agent joins #43; its handoff-from points outside the chain");
+});
+
+test("C281 (R143): a session with a successor in its chain is ended though Paseo still says idle; the last idle one stays alive", () => {
+  const label = epicLabel("o/r#43");
+  const idle = new Map([...inspects()].map(([id, v]) => [id, { ...v, Status: "idle", Archived: false }]));
+  const ls = agents(label).map((a) => ({ ...a, status: "idle" }));
+  const chain = buildChain(ls, label, idle);
+  assert.deepEqual(chain.map((n) => [n.agentId, n.alive]), [[A, false], [B, false], [C, true]], "A and B handed off, C runs");
+  assert.deepEqual(chain.map((n) => n.reason), ["후속 세션으로 교대", "후속 세션으로 교대", null]);
+  assert.deepEqual(chain.map((n) => n.endedAt), ["2026-11-29T01:30:00.000Z", "2026-11-29T02:30:00.000Z", null], "a handed-off session ends at its own UpdatedAt");
+
+  const lane = new Map(idle);
+  lane.set(C, { ...idle.get(C)!, Status: "closed" });
+  const laneLs = ls.map((a) => (a.id === A ? { ...a, labels: { ...a.labels, "relay-task": "T3" } } : a));
+  const split = buildLanes(laneLs, label, lane);
+  assert.equal(split.main.length, 0);
+  assert.deepEqual(split.lanes.map((l) => [l.task, l.nodes.map((n) => n.alive)]), [["T3", [false, false, false]]],
+    "a lane whose idle sessions all handed off and whose last closed has no live node");
 });
 
 test("R8: liveness is end evidence only — closed or Archived; idle/running/other are alive", () => {

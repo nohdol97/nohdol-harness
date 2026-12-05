@@ -575,3 +575,21 @@ test("S3: a pending record for a T8a-style task is shown, not counted malformed"
   assert.ok(inbox.state === "fresh");
   assert.deepEqual([inbox.value.confirm.map((r) => r.task), inbox.value.malformed], [["T8a"], 1]);
 });
+
+test("C281 (R143): epic detail sends a handed-off session that Paseo still lists as idle as ended", async () => {
+  const root = harnessRoot();
+  const world = new World();
+  world.issues[REPO] = [{ ...fixture<any>("gh-issue-view.json"), number: 1 }];
+  world.prs[REPO] = fixture("gh-pr-list.json");
+  world.sessions = [
+    { id: id(1), epic: `${REPO}#1`, alive: true, created: NOW - 2 * DAY },
+    { id: id(2), epic: `${REPO}#1`, from: id(1), alive: true, created: NOW - DAY },
+  ];
+  const { service } = setup({ harnessRoot: root, repositories: [REPO] }, world);
+  const out = epicRpc.output.parse(await service.epic({ repo: REPO, issue: 1 }));
+  assert.ok(out.chain.state === "fresh");
+  assert.deepEqual(out.chain.value.nodes.map((n) => [n.agentId, n.alive, n.reason]), [
+    [id(1), false, "후속 세션으로 교대"], [id(2), true, null],
+  ]);
+  assert.equal(out.state.state === "fresh" && out.state.value, "진행 중");
+});

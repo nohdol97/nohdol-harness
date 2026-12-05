@@ -290,7 +290,7 @@ export function chainMembers(agents: LsAgent[], label: string): LsAgent[] {
   return agents.filter((a) => a.labels["relay-epic"] === label);
 }
 
-/** Agents sharing the epic's `relay-epic` label, linked by `handoff-from`, ordered by inspect `CreatedAt`. */
+/** Agents sharing the epic's `relay-epic` label, linked by `handoff-from`, ordered by inspect `CreatedAt`; a node with a successor is ended (R143). */
 export function buildChain(agents: LsAgent[], label: string, inspects: Map<string, InspectInfo>): ChainNode[] {
   const members = chainMembers(agents, label);
   const ids = new Set(members.map((m) => m.id));
@@ -317,8 +317,11 @@ export function buildChain(agents: LsAgent[], label: string, inspects: Map<strin
   for (const node of nodes) {
     const next = nodes.find((n) => n.predecessorId === node.agentId);
     if (next) {
+      // R143: handing off is end evidence; Paseo leaves the predecessor idle, not closed (U11).
       node.successorId = next.agentId;
       node.reason = "후속 세션으로 교대";
+      node.alive = false;
+      node.endedAt ??= inspects.get(node.agentId)!.UpdatedAt;
     }
   }
   return nodes;

@@ -406,6 +406,22 @@ test("C43 a vanished record makes approval 반영됨, honoredAt makes stop 반�
   assert.equal(delivery(stop, { epic: epicWith({ honored: false }, false) }), "반영됨");
 });
 
+test("C283 (R143·R20a): a stop sent to a session that already handed off reads 반영됨 only once Paseo closes it", () => {
+  const stop = { kind: "stop" as const, agentId: OWNER };
+  const handedOff = (status: string) => {
+    const e = epicWith(null, false);
+    if (e.chain.state === "unknown") throw new Error("fixture: chain is known");
+    e.chain.value.nodes[0] = { ...e.chain.value.nodes[0], status, successorId: "00000000-0000-4000-8000-000000000099", reason: "후속 세션으로 교대" };
+    return e;
+  };
+  assert.equal(delivery(stop, { epic: handedOff("idle") }), "접수됨", "ended only by R143 — the stop itself is not shown yet");
+  assert.equal(delivery(stop, { epic: handedOff("closed") }), "반영됨", "Paseo closed it: the stop took effect");
+  const archivedIdle = epicWith(null, false);
+  if (archivedIdle.chain.state === "unknown") throw new Error("fixture: chain is known");
+  archivedIdle.chain.value.nodes[0] = { ...archivedIdle.chain.value.nodes[0], status: "idle" };
+  assert.equal(delivery(stop, { epic: archivedIdle }), "반영됨", "no successor: any end evidence (here archived while idle) shows the stop took effect");
+});
+
 // ---- added by T7: clauses and decisions the T0 tests left open ----
 
 test("C24 resume refused when the chain's last session is not the one previewed", async () => {

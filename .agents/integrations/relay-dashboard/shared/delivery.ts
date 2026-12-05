@@ -16,7 +16,8 @@ export function delivery(sent: Sent, later?: { approvals?: ApprovalsOutput; epic
     if (!epic || epic.chain.state === "unknown") return "접수됨";
     const nodes = epic.chain.value.nodes;
     const node = nodes.find((n) => n.agentId === sent.agentId);
-    if (node && !node.alive) return "반영됨";
+    // R143 ends a handed-off node though Paseo still lists it idle; only Paseo's own end shows the stop took effect.
+    if (node && !node.alive && (node.successorId === null || node.status === "closed")) return "반영됨";
     // The epic's marker is its last session's; it says nothing about another agent.
     const last = nodes.at(-1);
     const honored = epic.pause.state !== "unknown" && epic.pause.value?.honored === true;
