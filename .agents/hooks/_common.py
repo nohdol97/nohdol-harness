@@ -33,10 +33,19 @@ _HEADING = re.compile(r"^#{1,6}\s")
 _LIGHTWEIGHT_HEADING = re.compile(r"^#{1,6}\s+경량 모델(\s|$)")
 # harness-install이 고정한 형식이다 — 제목은 정확히 `## 설치처 프로필`, 값은 첫 굵은 라벨.
 _PROFILE_HEADING = re.compile(r"^#{1,6}\s+설치처 프로필\s*$")
+# 「등급 모델」 절(ADR 069) — 경량 절과 같은 접두 매칭. 항목은 `- **<티어>** — `주` → 대체 `보조``
+# 형태이고 모델 이름은 백틱 안의 토큰만, 첫 괄호(반각·전각) 앞까지만 읽는다. 괄호 설명 안의
+# 백틱(예: `[light-ok]`)이 대체 모델로 읽힌 실사례가 있다(2026-12-05 초안).
+_TIER_MODELS_HEADING = re.compile(r"^#{1,6}\s+등급 모델(\s|$)")
+_BACKTICK_SPAN = re.compile(r"`([^`]*)`")
+_PAREN_START = re.compile(r"[(（]")
 
 
-def _section_items(base, matches_heading):
+def _section_items(base, matches_heading, with_rest=False):
     """REGISTRY.md에서 `matches_heading`이 참인 절의 굵은 라벨 목록을 순서대로.
+
+    `with_rest`이면 (라벨, 라벨 뒤 나머지 줄) 쌍을 돌려준다 — 「등급 모델」처럼
+    값이 라벨 뒤에 있는 절을 같은 파서(코드 펜스·제목 레벨 처리)로 읽기 위해서다.
 
     절 밖은 읽지 않는다 — 다른 절의 산문도 같은 낱말을 쓰므로 전체 검색은
     엉뚱한 절을 판정 입력으로 읽는다. 어떤 실패도 빈 리스트이며, 소비자는
@@ -69,7 +78,7 @@ def _section_items(base, matches_heading):
         if in_section:
             m = _BOLD_ITEM.match(line)
             if m:
-                items.append(m.group(1))
+                items.append((m.group(1), line[m.end():]) if with_rest else m.group(1))
     return items
 
 
@@ -91,6 +100,40 @@ def read_lightweight_models(base):
         if name:
             names.add(name)
     return names
+
+
+def read_tier_models(base):
+    """REGISTRY.md 「등급 모델」 절 → {티어: [주 모델, 대체 모델...]} (전부 소문자).
+
+    tier-gate가 Claude Code 발행의 `model` 값을 9절 티어에 맞추는 판정 입력이다(ADR 069).
+    첫 백틱 토큰이 주 모델이고 나머지는 주 모델을 쓸 수 없을 때만 허용되는 대체다.
+    같은 티어가 두 번 나오면 첫 항목만 쓴다. 절이 없거나 모델 토큰이 없는 항목은
+    빠진다 — 소비자는 그 티어를 '판정 입력 없음'(통과)으로 받는다(fail-open).
+
+    **깨진 백틱이 하나라도 있으면 그 항목 전체를 버린다.** 공백 든 토큰(`fable 5.2`)이나
+    짝이 안 맞는 백틱을 건너뛰고 나머지만 읽으면 대체 모델이 주 모델로 승격된다
+    (독립 검증 2026-12-05 F3). 버려진 티어는 integrity-check R20이 드러낸다.
+    """
+    out = {}
+    for label, rest in _section_items(base, _TIER_MODELS_HEADING.match, with_rest=True):
+        tier = label.strip().lower()
+        values = _PAREN_START.split(rest, 1)[0]
+        spans = _BACKTICK_SPAN.findall(values)
+        if values.count("`") % 2 or any(not s or re.search(r"\s", s) for s in spans):
+            continue
+        models = [m.lower() for m in spans]
+        if tier and models and tier not in out:
+            out[tier] = models
+    return out
+
+
+def read_tier_model_labels(base):
+    """「등급 모델」 절의 굵은 라벨(소문자) 전부 — 값이 깨져 `read_tier_models`가 버린 줄 포함.
+
+    integrity-check R20이 '적었는데 판정에 안 쓰이는 티어'를 드러내는 데 쓴다.
+    """
+    return [label.strip().lower() for label, _ in
+            _section_items(base, _TIER_MODELS_HEADING.match, with_rest=True)]
 
 
 def read_install_profile(base):

@@ -936,6 +936,50 @@ class TestLightweightSection(unittest.TestCase):
         _, out = run_check(self.root)
         self.assertIn("SKIP R20", out)
 
+    def test_tier_models_state_is_reported(self):
+        # ADR 069 — 「등급 모델」 절도 gitignore 대상이라 지워지면 등급 일치 판정이
+        # 무흔적으로 잠든다. 같은 R20 줄에 따로 드러낸다.
+        # 픽스처 정의 foo.md가 선언한 티어는 implement 하나다.
+        write(os.path.join(self.root, "REGISTRY.md"),
+              "# r\n\n## 경량 모델\n\n- **haiku** — x\n\n## 등급 모델\n\n"
+              "- **implement** — `sonnet` → 대체 `opus`\n")
+        code, out = run_check(self.root)
+        self.assertEqual(code, 0, out)
+        self.assertIn("PASS R20 tier models", out)
+        write(os.path.join(self.root, "REGISTRY.md"), "# r\n\n## 경량 모델\n\n- **haiku** — x\n")
+        code, out = run_check(self.root)
+        self.assertEqual(code, 0, out)
+        self.assertIn("SKIP R20 tier models", out)
+
+    def test_uncovered_declared_tier_is_visible(self):
+        # 독립 검증 D1 — design 줄이 빠진 절도 PASS로 보였다. 선언된 티어가 표에
+        # 없으면 SKIP으로 그 이름을 찍는다(FAIL은 아니다 — 부분 표는 설계상 허용).
+        write(os.path.join(self.root, ".agents", "agents", "foo.md"),
+              "---\nname: foo\ndescription: A test agent\ntools: Read\ntier: implement\n"
+              "review-tier: design\n---\n# foo\n")
+        write(os.path.join(self.root, "REGISTRY.md"),
+              "# r\n\n## 등급 모델\n\n- **implement** — `sonnet`\n")
+        code, out = run_check(self.root)
+        self.assertEqual(code, 0, out)
+        self.assertIn("SKIP R20 tier models", out)
+        self.assertIn("'design'", out)
+
+    def test_tier_models_must_name_declared_tiers(self):
+        # 독립 검증 F5 — 오타 티어(`desing`)나 깨진 값으로 버려진 티어가 있으면 그
+        # 티어의 판정이 초록 줄 뒤에서 잠든다. 정의 파일이 선언한 티어와 대조한다.
+        # 픽스처 정의 foo.md가 선언한 티어는 implement 하나다.
+        reg = os.path.join(self.root, "REGISTRY.md")
+        write(reg, "# r\n\n## 등급 모델\n\n- **implemnet** — `sonnet`\n")
+        code, out = run_check(self.root)
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("FAIL R20 tier models", out)
+        self.assertIn("implemnet", out)
+        write(reg, "# r\n\n## 등급 모델\n\n- **implement** — `sonnet 5` → `opus`\n")
+        code, out = run_check(self.root)
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("FAIL R20 tier models", out)
+        self.assertIn("'implement'", out)
+
 
 if __name__ == "__main__":
     utf8_stdio()

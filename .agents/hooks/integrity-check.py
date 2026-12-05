@@ -18,6 +18,7 @@ Claude 훅 등록 계약(R21).
 회귀 테스트: .agents/hooks/integrity-check_test.py (수정 시 반드시 통과)
 """
 import argparse
+import glob
 import ast
 import hashlib
 import json
@@ -35,13 +36,20 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 
 sys.path.insert(0, HERE)
 try:
-    from _common import read_lightweight_models, utf8_stdio
+    from _common import (read_lightweight_models, read_tier_model_labels,
+                         read_tier_models, utf8_stdio)
 except Exception:
     def utf8_stdio():
         pass
 
     def read_lightweight_models(base):
         return set()  # 판독기 유실 — R20은 SKIP으로 떨어진다
+
+    def read_tier_models(base):
+        return {}
+
+    def read_tier_model_labels(base):
+        return []
 
 CLAUDE_ALLOWLIST = {"settings.json", "settings.local.json", "agents", "skills"}
 GITIGNORE_REQUIRED = ["_workspace/", "project/", "REGISTRY.md",
@@ -696,10 +704,52 @@ def check_lightweight_section(root):
     except Exception as exc:
         return [("R20 lightweight list", FAIL, "read failed: %s" % exc)]
     if not names:
-        return [("R20 lightweight list", SKIP,
-                 "REGISTRY.md has no 「경량 모델」 entries — tier-gate never fires here "
-                 "(fill it via harness-install, or accept the gate is off; ADR 040)")]
-    return [("R20 lightweight list", PASS, "%d entrie(s)" % len(names))]
+        out = [("R20 lightweight list", SKIP,
+                "REGISTRY.md has no 「경량 모델」 entries — tier-gate never fires here "
+                "(fill it via harness-install, or accept the gate is off; ADR 040)")]
+    else:
+        out = [("R20 lightweight list", PASS, "%d entrie(s)" % len(names))]
+    # 「등급 모델」(ADR 069)도 같은 미추적 판정 입력이다 — 지워지면 등급 일치 판정이
+    # 무흔적으로 잠들어 생략 발행이 다시 세션 모델을 상속한다.
+    try:
+        tiers = read_tier_models(root)
+        labels = read_tier_model_labels(root)
+    except Exception as exc:
+        return out + [("R20 tier models", FAIL, "read failed: %s" % exc)]
+    # 적었는데 판정에 안 쓰이는 줄 — 오타 티어(정의 파일이 선언하지 않은 이름)와
+    # 깨진 값으로 판독기가 버린 티어. 둘 다 그 티어의 게이트가 초록 줄 뒤에서 잠든다
+    # (독립 검증 2026-12-05 F5).
+    declared = set()
+    for path in glob.glob(os.path.join(root, ".agents", "agents", "*.md")):
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                head = f.read(4096)
+        except OSError:
+            continue
+        end = head.find("\n---", 3)
+        for m in re.finditer(r"^(?:review-)?tier:\s*([A-Za-z_-]+)\s*$",
+                             head[:end] if end > 0 else head, re.MULTILINE):
+            declared.add(m.group(1).lower())
+    unknown = sorted(set(labels) - declared) if declared else []
+    dropped = sorted(set(labels) - set(tiers))
+    if unknown or dropped:
+        return out + [("R20 tier models", FAIL,
+                       "「등급 모델」 lines not used by tier-gate — unknown tier(s) %s, "
+                       "unreadable value(s) for %s (values are backtick tokens without spaces "
+                       "before the first parenthesis; ADR 069)" % (unknown or "-", dropped or "-"))]
+    if not tiers:
+        return out + [("R20 tier models", SKIP,
+                       "REGISTRY.md has no 「등급 모델」 entries — tier-gate does not check "
+                       "dispatch models against §9 tiers here (ADR 069)")]
+    uncovered = sorted(declared - set(tiers))
+    if uncovered:
+        # 표에 없는 티어는 판정하지 않는 것이 설계(스펙 R20)지만, PASS 줄은 세부를
+        # 찍지 않아 design 줄이 빠져도 초록으로 보인다(독립 검증 2026-12-05 D1).
+        return out + [("R20 tier models", SKIP,
+                       "「등급 모델」 has no line for declared tier(s) %s — tier-gate does not "
+                       "check those dispatches (ADR 069)" % uncovered)]
+    return out + [("R20 tier models", PASS, ", ".join(
+        "%s=%s" % (t, ">".join(m)) for t, m in sorted(tiers.items())))]
 
 
 def check_claude_hook_registrations(root):

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""tier-gate 훅 회귀 테스트 — 스펙 완료 기준 C1~C14.
+"""tier-gate 훅 회귀 테스트 — 스펙 완료 기준 C1~C42.
 
 스펙: docs/specs/2026-08-03-tier-gate-hook.md
-결정: docs/adr/040-tier-gate-inversion-lightweight-ban.md
+결정: docs/adr/040-tier-gate-inversion-lightweight-ban.md, docs/adr/069-tier-gate-tier-model-mapping.md
 """
 import contextlib
 import importlib.util
@@ -56,8 +56,14 @@ def run(raw, base=None):
     return rc, err.getvalue()
 
 
+TIER_MODELS = ("- **design** — `fable` → 대체 `opus`\n"
+               "- **implement** — `sonnet`\n"
+               "- **explore** — `sonnet`\n")
+
+
 @contextlib.contextmanager
-def fixture(lightweight="- **haiku** — 최저가 등급\n", heading="## 경량 모델 (설명)"):
+def fixture(lightweight="- **haiku** — 최저가 등급\n", heading="## 경량 모델 (설명)",
+            tier_models=None):
     """티어 선언 에이전트 2개(explore·design) + 「경량 모델」 절을 갖춘 임시 루트.
 
     판정 입력 둘을 여기서 통제한다 — 실제 저장소를 읽는 경로는 Wiring이 따로
@@ -74,6 +80,8 @@ def fixture(lightweight="- **haiku** — 최저가 등급\n", heading="## 경량
         body = "# 레지스트리\n\n## 설치처 프로필\n\n- **개인** — 설명\n\n"
         if lightweight is not None:
             body += "%s\n\n%s\n" % (heading, lightweight)
+        if tier_models is not None:
+            body += "## 등급 모델 (설명)\n\n%s\n" % tier_models
         with open(os.path.join(d, "REGISTRY.md"), "w", encoding="utf-8") as f:
             f.write(body)
         yield d
@@ -206,11 +214,164 @@ class Blocking(unittest.TestCase):
                 self.assertEqual(r.returncode, hook.BLOCK_EXIT, (enc, r.stderr))
 
 
+class TierModels(unittest.TestCase):
+    """ADR 069 — 「등급 모델」 절이 있으면 Claude 발행의 `model`이 티어 값과 맞아야 한다.
+
+    근거(2026-12-01~05 이 설치처 세션 기록): 로스터 발행 68건 중 36건이 `model`을
+    비워 세션 모델을 따라갔고, design 39건 중 18건이 최상위가 아닌 모델로 돌았다
+    (직접 `opus` 지정 12건 포함). 문서 의무만으로는 지켜지지 않았다.
+    """
+
+    def test_c26_omitted_model_is_blocked_with_the_value_to_use(self):
+        # C26 — 생략이 implement를 상위 모델로, design을 세션 모델로 보냈다.
+        # 메시지가 정확한 값을 말해야 한다 — ADR 040의 실사례는 "골라 지정하라"는
+        # 지시가 고를 여지를 줘서 경량 재발행을 유도했다.
+        with fixture(tier_models=TIER_MODELS) as d:
+            for agent, want in (("judge", "fable"), ("builder", "sonnet"),
+                                ("collector", "sonnet")):
+                rc, err = run(payload(agent), d)
+                self.assertEqual(rc, hook.BLOCK_EXIT, agent)
+                self.assertIn("`%s`" % want, err, agent)
+
+    def test_c27_primary_model_passes_as_alias_or_full_id(self):
+        with fixture(tier_models=TIER_MODELS) as d:
+            for agent, m in (("judge", "fable"), ("judge", "claude-fable-5-2"),
+                             ("judge", " FABLE "), ("builder", "sonnet"),
+                             ("collector", "claude-sonnet-5-5")):
+                rc, err = run(payload(agent, model=m), d)
+                self.assertEqual((rc, err), (0, ""), (agent, m))
+
+    def test_c28_wrong_tier_model_is_blocked(self):
+        # C28 — 12건의 직접 `opus` 지정(design)과 implement에 상위 모델 지정.
+        with fixture(tier_models=TIER_MODELS) as d:
+            for agent, m in (("judge", "sonnet"), ("builder", "fable"),
+                             ("builder", "opus"), ("collector", "inherit")):
+                rc, err = run(payload(agent, model=m), d)
+                self.assertEqual(rc, hook.BLOCK_EXIT, (agent, m))
+                self.assertIn(m, err)
+
+    def test_c29_fallback_needs_the_marker(self):
+        # C29 — 사용자 결정(2026-12-05): fable을 못 쓸 때는 opus가 대체다. 표식 없이
+        # 열어 두면 쓸 수 있는데도 opus로 빠지는 이번 원인이 그대로 남는다.
+        with fixture(tier_models=TIER_MODELS) as d:
+            rc, err = run(payload("judge", model="opus"), d)
+            self.assertEqual(rc, hook.BLOCK_EXIT)
+            self.assertIn(hook.FALLBACK, err)
+            rc, err = run(payload("judge", model="claude-opus-5-5",
+                                  prompt="fable 사용 한도 %s 검증" % hook.FALLBACK), d)
+            self.assertEqual((rc, err), (0, ""))
+            # 표식은 대체 목록에 있는 모델만 연다
+            rc, _ = run(payload("judge", model="sonnet", prompt=hook.FALLBACK), d)
+            self.assertEqual(rc, hook.BLOCK_EXIT)
+
+    def test_c30_review_mode_uses_the_review_tier_mapping(self):
+        with fixture(tier_models=TIER_MODELS) as d:
+            rc, err = run(payload("builder", model="sonnet", prompt="review mode: manifest"), d)
+            self.assertEqual(rc, hook.BLOCK_EXIT)
+            self.assertIn("`fable`", err)
+            rc, err = run(payload("builder", model="fable", prompt="review mode: manifest"), d)
+            self.assertEqual((rc, err), (0, ""))
+
+    def test_c31_light_ok_reaches_non_design_tiers_only(self):
+        # C31 — 사용자가 "빠르게/가볍게"를 요청한 일반 작업은 표 밖 모델도 쓴다(9절 예외).
+        # design에는 닿지 않는다 — 그 티어는 표의 값만 허용된다.
+        with fixture(tier_models=TIER_MODELS) as d:
+            rc, err = run(payload("collector", model="haiku",
+                                  prompt="빠른 확인 %s" % hook.OVERRIDE), d)
+            self.assertEqual((rc, err), (0, ""))
+            rc, _ = run(payload("judge", prompt="빠르게 %s" % hook.OVERRIDE), d)
+            self.assertEqual(rc, hook.BLOCK_EXIT)
+
+    def test_c32_scope_limits_fail_open(self):
+        # C32 — 표는 Claude Code 라인업이다. Codex spawn_agent·로스터 밖 타입·표에 없는
+        # 티어·절 부재는 이 판정 밖이다(경량 금지만 그대로).
+        with fixture(tier_models=TIER_MODELS) as d:
+            self.assertEqual(run(codex_payload("judge"), d), (0, ""))
+            self.assertEqual(run(payload("general-purpose"), d), (0, ""))
+        with fixture(tier_models="- **design** — `fable`\n") as d:
+            self.assertEqual(run(payload("builder"), d), (0, ""))
+        with fixture() as d:
+            self.assertEqual(run(payload("judge"), d), (0, ""))
+
+    def test_c31_light_ok_lifts_the_mapping_only_off_design(self):
+        # C31 — 표식이 등급 일치를 푸는 경로 자체를 고정한다(독립 검증 F2: `haiku`
+        # 케이스는 경량 판정에서 먼저 통과해 이 분기를 지워도 초록이었다).
+        with fixture(tier_models=TIER_MODELS) as d:
+            for m in (None, "opus"):
+                rc, err = run(payload("collector", model=m, prompt="빠르게 %s" % hook.OVERRIDE), d)
+                self.assertEqual((rc, err), (0, ""), m)
+            for m in ("sonnet", "opus"):
+                rc, _ = run(payload("judge", model=m, prompt="빠르게 %s" % hook.OVERRIDE), d)
+                self.assertEqual(rc, hook.BLOCK_EXIT, m)
+
+    def test_c35_primary_needs_a_word_boundary_match(self):
+        with fixture(tier_models=TIER_MODELS) as d:
+            for m in ("notfable", "fabler", "sonnetx"):
+                rc, _ = run(payload("judge" if "fable" in m else "builder", model=m), d)
+                self.assertEqual(rc, hook.BLOCK_EXIT, m)
+
+    def test_c36_message_names_the_value_and_the_fallback(self):
+        # 생략 차단 메시지는 쓸 값(`model: "fable"`)과 대체 경로를 함께 말한다.
+        with fixture(tier_models=TIER_MODELS) as d:
+            rc, err = run(payload("judge"), d)
+        self.assertEqual(rc, hook.BLOCK_EXIT)
+        self.assertIn('model: "fable"', err)
+        self.assertIn("`opus`", err)
+        self.assertIn(hook.FALLBACK, err)
+
+    def test_c37_lightweight_ban_still_runs_first_with_the_section(self):
+        # 절이 있어도 경량 금지가 먼저다. 대체 표식은 경량을 열지 못한다.
+        with fixture(tier_models=TIER_MODELS) as d:
+            rc, err = run(payload("collector", model="haiku"), d)
+            self.assertEqual(rc, hook.BLOCK_EXIT)
+            self.assertIn("경량", err)
+            self.assertIn("`sonnet`", err)  # Claude 발행에는 표의 값을 알려 준다
+            rc, _ = run(payload("judge", model="haiku",
+                                prompt="%s %s" % (hook.FALLBACK, hook.OVERRIDE)), d)
+            self.assertEqual(rc, hook.BLOCK_EXIT)
+
+    def test_c38_lightweight_message_outside_the_mapping_keeps_inherit_advice(self):
+        # 독립 검증 F4 — Codex 발행이나 절이 없는 설치처에는 「등급 모델」 값이 없다.
+        # 그 경로의 안내는 생략(=세션 모델 상속, 경량에 닿지 않음)이다.
+        with fixture() as d:
+            rc, err = run(payload("collector", model="haiku"), d)
+        self.assertEqual(rc, hook.BLOCK_EXIT)
+        self.assertIn("상속", err)
+        self.assertNotIn("「등급 모델」", err)
+        with fixture(tier_models=TIER_MODELS) as d:
+            rc, err = run(codex_payload("collector", model="haiku"), d)
+        self.assertEqual(rc, hook.BLOCK_EXIT)
+        self.assertNotIn("「등급 모델」", err)
+
+    def test_c39_review_tier_role_gets_a_review_mode_hint(self):
+        # 독립 검증 F6 — `review mode`를 적지 않은 검증 발행은 implement 값(`sonnet`)을
+        # 안내받는다. 정의가 review-tier를 선언하면 그 사실을 함께 알려 준다.
+        with fixture(tier_models=TIER_MODELS) as d:
+            rc, err = run(payload("builder", prompt="리뷰 모드로 매니페스트 검토"), d)
+        self.assertEqual(rc, hook.BLOCK_EXIT)
+        self.assertIn("review mode", err)
+        self.assertIn("`fable`", err)
+
+    def test_c42_tier_name_case_does_not_open_the_gate(self):
+        # 독립 검증 D2 — 정의가 `tier: Design`으로 적혀도 표의 `design`과 맞아야 한다.
+        # 소문자화가 빠지면 표를 못 찾아 fail-open으로 통과한다.
+        with fixture(tier_models=TIER_MODELS) as d:
+            with open(os.path.join(d, ".agents", "agents", "capjudge.md"), "w", encoding="utf-8") as f:
+                f.write("---\nname: capjudge\ndescription: x\ntier: Design\n---\n")
+            rc, err = run(payload("capjudge"), d)
+        self.assertEqual(rc, hook.BLOCK_EXIT)
+        self.assertIn("`fable`", err)
+
+    def test_c33_task_tool_name_is_mapped_too(self):
+        with fixture(tier_models=TIER_MODELS) as d:
+            rc, _ = run(payload("judge", tool_name="Task"), d)
+        self.assertEqual(rc, hook.BLOCK_EXIT)
+
+
 class Passing(unittest.TestCase):
     def test_c3_unset_model_passes(self):
-        # C3 — 반전의 핵심. 미지정은 부모 세션 모델 상속이고 세션은 상위·표준
-        # 둘 중 하나라 경량에 닿지 않는다. 여기를 막으면 사용자 전역 정책의
-        # 기본값("명시하지 않는다")과 정면으로 충돌한다.
+        # C3 — 「등급 모델」 절이 없는 설치처에서는 미지정이 통과한다(ADR 040 동작).
+        # 미지정은 부모 세션 모델 상속이라 경량에 닿지 않는다. 절이 있으면 C26이 막는다.
         with fixture() as d:
             rc, err = run(payload("collector"), d)
         self.assertEqual(rc, 0)
@@ -226,8 +387,8 @@ class Passing(unittest.TestCase):
                 self.assertEqual(err, "", v)
 
     def test_c5_non_lightweight_models_pass(self):
-        # C5 — 티어 적합성은 보지 않는다. explore에 상위 모델을 골라도 통과하며
-        # 그 판단은 §9를 읽는 세션의 몫이다(이 훅이 막는 것은 절대 금지 하나).
+        # C5 — 「등급 모델」 절이 없으면 티어 적합성은 보지 않는다. 절이 있으면
+        # C28이 다른 티어의 모델을 막는다(ADR 069).
         with fixture() as d:
             for m in ("opus", "sonnet", "claude-opus-5", "무엇이든"):
                 rc, err = run(payload("collector", model=m), d)
@@ -315,6 +476,15 @@ class Wiring(unittest.TestCase):
         names = hook.read_lightweight_models(REPO)
         self.assertTrue(names, "이 설치처의 REGISTRY.md에 「경량 모델」 절이 필요하다")
         self.assertTrue(all(n == n.lower() for n in names))
+
+    def test_tier_models_come_from_real_registry(self):
+        # ADR 069 — 이 설치처는 「등급 모델」 절을 채웠다. design의 주 모델이 있어야 한다.
+        models = hook.read_tier_models(REPO)
+        self.assertIn("design", models)
+        rc, _ = run(payload("reviewer"), REPO)
+        self.assertEqual(rc, hook.BLOCK_EXIT)
+        rc, err = run(payload("reviewer", model=models["design"][0]), REPO)
+        self.assertEqual((rc, err), (0, ""))
 
     def test_real_registry_blocks_a_listed_model(self):
         listed = sorted(hook.read_lightweight_models(REPO))[0]

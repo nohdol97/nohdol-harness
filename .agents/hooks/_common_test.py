@@ -197,5 +197,42 @@ class InstallProfile(unittest.TestCase):
         self.assertIsNone(common.read_install_profile("/nonexistent"))
 
 
+class TierModels(unittest.TestCase):
+    """ADR 069 — 「등급 모델」 절: {티어: [주, 대체...]}, 괄호 설명 안의 백틱은 값이 아니다."""
+
+    def read(self, body):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "REGISTRY.md"), "w", encoding="utf-8") as f:
+                f.write(body)
+            return common.read_tier_models(d)
+
+    def test_primary_then_fallbacks_lowercased(self):
+        self.assertEqual(self.read("## 등급 모델 (설명)\n\n- **Design** — `Fable` → 대체 `opus`\n"
+                                   "- **implement** — `sonnet`\n"),
+                         {"design": ["fable", "opus"], "implement": ["sonnet"]})
+
+    def test_parenthetical_prose_is_not_a_value(self):
+        # 실제 REGISTRY.md 초안에서 explore 줄의 설명 `[light-ok]`가 대체로 읽혔다.
+        self.assertEqual(self.read("## 등급 모델\n\n- **explore** — `sonnet` (경량은 `[light-ok]`로)\n"
+                                   "- **design** — `fable` → 대체 `opus` （전각 `x` 괄호）\n"),
+                         {"explore": ["sonnet"], "design": ["fable", "opus"]})
+
+    def test_malformed_backtick_drops_the_whole_item(self):
+        # 독립 검증 F3 — 공백 든 토큰을 건너뛰면 대체가 주 모델로 승격된다.
+        self.assertEqual(self.read("## 등급 모델\n\n- **design** — `fable 5.2` → `opus`\n"
+                                   "- **implement** — `sonnet`\n"), {"implement": ["sonnet"]})
+        self.assertEqual(self.read("## 등급 모델\n\n- **design** — `fable → `opus`\n"), {})
+        # 홀수 백틱 단독 검사(독립 검증 D2) — 짝이 맞는 구간은 정상이라 다른 조건이 못 잡는다
+        self.assertEqual(self.read("## 등급 모델\n\n- **design** — `fable` `opus\n"), {})
+        self.assertEqual(self.read("## 등급 모델\n\n- **design** — `` → `opus`\n"), {})
+
+    def test_absent_fenced_or_valueless_items_are_skipped(self):
+        self.assertEqual(self.read("## 경량 모델\n\n- **design** — `haiku`\n"), {})
+        self.assertEqual(self.read("## 등급 모델\n\n```\n- **design** — `x`\n```\n"), {})
+        self.assertEqual(self.read("## 등급 모델\n\n- **design** — 미정\n- **design** — `fable`\n"
+                                   "- **design** — `opus`\n"), {"design": ["fable"]})
+        self.assertEqual(common.read_tier_models("/nonexistent"), {})
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -1,57 +1,51 @@
 #!/usr/bin/env python3
-"""tier-gate — 서브에이전트 발행에서 §9 경량 모델 금지를 강제 (PreToolUse).
+"""tier-gate — 서브에이전트 발행에서 §9 티어→모델 규칙을 강제 (PreToolUse).
 
-**판정 대상은 `model`을 지정했는가가 아니라 무엇을 지정했는가다**(ADR 040이
-ADR 037의 방향을 뒤집었다). 미지정은 통과시키고, REGISTRY.md 「경량 모델」
-절이 나열한 등급을 지정한 발행만 차단한다.
+판정은 둘이다.
 
-왜 뒤집었나 — 앞 방향이 막던 것과 여는 것이 비대칭이었다:
+① **경량 금지**(ADR 040) — 티어가 선언된 역할을 REGISTRY.md 「경량 모델」 절이
+   나열한 등급으로 발행하면 차단한다. 모든 도구(Claude Agent·Task, Codex
+   spawn_agent)에 걸린다.
+② **등급 모델 일치**(ADR 069, ADR 040의 「미지정 통과」를 대체) — REGISTRY.md
+   「등급 모델」 절이 그 티어의 값을 적어 두었으면, Claude `Agent`·`Task` 발행의
+   `model`이 **주 모델**과 맞아야 한다. 생략·다른 모델은 차단하고, 메시지가
+   쓸 값을 정확히 말한다. 대체 모델(주 모델을 쓸 수 없을 때 — 사용 한도·발행
+   실패)은 발행 프롬프트에 `[fallback-ok]`가 있을 때만 통과한다.
 
-  · 미지정은 부모 세션 모델 상속이고, 세션은 상위·표준 둘 중 하나다.
-    **상속은 경량에 닿을 수 없다** — 사용자 전역 정책이 절대 금지한 상태가
-    상속 경로에서는 구조적으로 발생하지 않는다.
-  · 지정을 강제하면 그 경로가 처음으로 열린다. 앞 방향은 값을 판정하지
-    않기로 했으므로(ADR 037 결정표) 경량을 골라도 통과했다.
-  · 실제로 그렇게 됐다(2026-08-03, 이 설치처): 훅이 수집 발행을 막고
-    "9절 표를 읽고 골라 지정하라"고 지시했고, 세션은 지시를 성실히 따라
-    **경량 모델로 재발행했다.** 사용자가 잡아냈다. 게이트가 유도한 위반이다.
-  · 게다가 앞 방향은 자기 근거를 못 막았다 — ADR 037이 더 무겁다고 지목한
-    "검증 25건이 표준 모델"은 design 티어에 표준 모델을 **지정**한 상태라
-    지정 여부만 보는 게이트를 그대로 통과한다.
+왜 ②를 더했나 — ADR 040은 "생략은 세션 모델 상속이라 경량에 닿지 않는다"며
+생략을 통과시키고 티어 적합성은 문서 규칙에 돌려줬다. 실측(2026-12-01~05,
+이 설치처): 로스터 발행 68건 중 36건이 생략이었고, implement 14건이 상위
+모델을 상속했으며, design 39건 중 18건이 최상위가 아닌 모델로 돌았다(직접
+`opus` 지정 12건). 문서 의무는 지켜지지 않았다.
 
-그래서 게이트는 비용 문제(explore가 상위 모델을 상속하는 과소모)를 문서
-규칙에 돌려주고, 정확성 문제(경량 금지) 하나만 실행 계층에서 막는다.
-과소모는 재작업을 부르지 않지만 검증의 false negative는 부른다.
+왜 ADR 037의 실패(생략 차단이 경량 재발행을 유도)가 되풀이되지 않나 — 037은
+"9절 표를 읽고 골라 지정하라"고 해서 **고를 여지**를 줬다. ②는 표의 값을
+메시지에 그대로 적고 그 값 말고는 통과시키지 않는다. 판정 입력이 이름을
+쥐므로 고르는 단계가 없다.
 
-**모델명은 이 코드에 없다**(ADR 005 탈모델명). 판정 입력은 REGISTRY.md
-「경량 모델」 절이며, 절이 없으면 발화하지 않는다 — 설치처마다 CLI 라인업이
-다르고 시간에 따라 바뀌지만 훅은 바뀌지 않아야 한다. 값 판정을 하면서도
-탈모델명이 유지되는 것은 이름이 **데이터**에 있기 때문이다.
+**모델명은 이 코드에 없다**(ADR 005 탈모델명). 판정 입력은 REGISTRY.md(미추적
+설치처 데이터)이며, 절이 없으면 해당 판정이 발화하지 않는다(fail-open).
+②가 Claude 도구에만 걸리는 이유: 표는 이 설치처 Claude Code 라인업의 이름이고,
+Codex는 다른 라인업이다. Codex의 등급 맞춤은 문서 규칙에 남는다.
 
-우회는 발행 프롬프트의 `[light-ok]` 표식이며, 사용자가 명시적으로
-"빠르게/가볍게"를 요청한 뒤에만 붙인다(§9 경량 금지의 예외를 그대로 옮긴 것,
-`[no-test]`·`[secret-ok]`와 같은 계열). **단 design 티어에는
-닿지 않는다** — 전역 정책은 예외와 **별도로** 검증·리뷰·최종 확인의 경량
-사용을 절대 금지하고, 에이전트 정의들도 예외 없이 그렇게 적혀 있다.
+우회 표식 둘:
+  · `[light-ok]` — 사용자가 명시적으로 "빠르게/가볍게"를 요청한 뒤에만 붙인다.
+    경량 금지와 등급 일치 둘 다 풀지만 **design 티어에는 닿지 않는다** — 전역
+    정책은 예외와 별도로 검증·리뷰·최종 확인의 경량 사용을 절대 금지한다.
+  · `[fallback-ok]` — 주 모델을 쓸 수 없을 때. 「등급 모델」이 그 티어의 대체로
+    적어 둔 모델만 연다.
+
 작성 역할이 검증 모드를 겸하는 정의(`review-tier` 키 — infra-specialist의
 review mode)는 발행 프롬프트가 review mode를 밝히면 그 티어로 판정한다.
-
-`inherit`에는 분기가 없다. 경량 목록에 없는 문자열이라 일반 경로에서 통과하며,
-따로 처리하면 죽은 분기가 된다(초판에서는 차단 대상이라 분기가 필요했다).
-
-한계: **티어 적합성은 여전히 보지 않는다.** design 티어에 표준 모델을 골라도
-막히지 않으며, 그것은 §9를 읽는 세션의 몫이다. 이 훅이 막는 것은 전역 정책이
-**절대 금지**로 못박은 한 등급뿐이다. 로스터 밖 타입, 판독 실패, 절 부재,
-내부 예외는 전부 통과한다(fail-open — 비용·품질 규칙이지 3절 가드레일이
-아니다).
+로스터 밖 타입, 판독 실패, 절 부재, 내부 예외는 전부 통과한다(fail-open —
+비용·품질 규칙이지 3절 가드레일이 아니다).
 
 추론 등급은 이 훅의 대상이 아니다 — Claude Code의 Agent 도구는 `effort`
-파라미터를 노출하지 않으며(실측 2026-08-03: `tool_input` 키는 description·
-prompt·subagent_type·model·run_in_background), 서브에이전트는 부모 세션의
+파라미터를 노출하지 않으며(실측 2026-08-03), 서브에이전트는 부모 세션의
 등급을 상속한다.
 
 스펙: docs/specs/2026-08-03-tier-gate-hook.md
-결정: docs/adr/040-tier-gate-inversion-lightweight-ban.md (ADR 037을 대체)
+결정: docs/adr/069-tier-gate-tier-model-mapping.md, docs/adr/040-tier-gate-inversion-lightweight-ban.md
 회귀 테스트: .agents/hooks/tier-gate_test.py (수정 시 반드시 통과)
 """
 import json
@@ -60,13 +54,16 @@ import re
 import sys
 
 try:
-    from _common import read_lightweight_models, utf8_stdio
+    from _common import read_lightweight_models, read_tier_models, utf8_stdio
 except Exception:  # _common 유실·손상 시에도 훅은 살아야 한다(fail-open)
     def utf8_stdio():
         pass
 
     def read_lightweight_models(base):
         return set()  # 판정 입력 없음 — 차단하지 않는 방향
+
+    def read_tier_models(base):
+        return {}
 
 BLOCK_EXIT = 2  # PreToolUse: 도구 호출 차단 + stderr를 모델에게 전달
 # Claude 계열은 Agent/Task, Codex는 spawn_agent를 보낸다. 설정 매처와 이
@@ -83,6 +80,9 @@ AGENT_PROMPT_FIELDS = {
     "spawn_agent": "message",
 }
 OVERRIDE = "[light-ok]"
+FALLBACK = "[fallback-ok]"
+# 등급 모델 일치(②)를 거는 도구. 「등급 모델」 절은 Claude Code 라인업의 이름이다.
+MAPPED_TOOLS = ("Agent", "Task")
 # **우회가 닿지 않는 티어.** 사용자 전역 정책은 조항이 둘이다 — 경량 예외는
 # "사용자가 명시적으로 빠르게/가볍게를 요청한 경우"이지만, 검증·리뷰·최종
 # 확인은 그와 **별도로 '절대 금지'**다(false negative가 완료된 작업을
@@ -136,7 +136,7 @@ def read_tier(base, subagent_type, key="tier"):
     return m.group(1) if m else None
 
 
-def message(subagent_type, tier, model, hit, overridable):
+def message(subagent_type, tier, model, hit, overridable, mapped=None):
     tail = (
         f"사용자가 명시적으로 \"빠르게/가볍게\"를 요청한 경우에만 발행 프롬프트에 "
         f"`{OVERRIDE}`를 넣어 다시 발행하세요."
@@ -150,11 +150,37 @@ def message(subagent_type, tier, model, hit, overridable):
         f"발행하려 합니다 — REGISTRY.md 「경량 모델」 절이 `{hit}`을(를) 그 등급으로 "
         "기록해 두었습니다. 사용자 전역 정책은 경량 모델을 검증·리뷰·최종 확인에서 "
         "**절대 금지**하고(false negative가 완료된 작업을 재작업시킵니다), 루트 "
-        "AGENTS.md 9절도 같은 금지를 못박습니다. **`model`을 빼고 다시 발행하면 "
-        "부모 세션 모델을 상속하며, 그 경로는 경량에 닿지 않습니다** — 9절 표에서 "
-        "이 티어의 기준을 읽고 상위·표준 중에서 고르거나, 지정하지 않는 것이 "
-        f"기본값입니다. {tail}"
+        "AGENTS.md 9절도 같은 금지를 못박습니다. "
+        + (f"REGISTRY.md 「등급 모델」 절이 이 티어에 적어 둔 `{mapped}`로 다시 발행하세요. "
+           if mapped else
+           "**`model`을 빼고 다시 발행하면 부모 세션 모델을 상속하며, 그 경로는 경량에 "
+           "닿지 않습니다** — 9절 표의 기준을 읽고 상위·표준 중에서 고르거나, 지정하지 "
+           "않는 것이 기본값입니다. ")
+        + tail
     )
+
+
+def mapping_message(subagent_type, tier, model, models, fallback_hit, review_hint=None):
+    primary, fallbacks = models[0], models[1:]
+    given = f"`{model}`로" if model else "`model` 없이(세션 모델 상속)"
+    lines = [
+        f"[tier-gate] `{subagent_type}`({tier} 티어)를 {given} 발행하려 합니다. "
+        f"REGISTRY.md 「등급 모델」 절이 이 티어를 `{primary}`로 정해 두었습니다"
+        " — 루트 AGENTS.md 9절 표의 이 설치처 값입니다(ADR 069). "
+        f"**`model: \"{primary}\"`로 다시 발행하세요.**",
+    ]
+    if fallback_hit:
+        lines.append(
+            f"`{model}`는 이 티어의 대체 모델입니다. `{primary}`를 쓸 수 없을 때"
+            f"(사용 한도·발행 실패)에만 발행 프롬프트에 `{FALLBACK}`를 넣어 다시 발행하세요.")
+    elif fallbacks:
+        lines.append(
+            f"`{primary}`를 쓸 수 없을 때의 대체는 "
+            + ", ".join(f"`{f}`" for f in fallbacks)
+            + f"이며, 그때는 발행 프롬프트에 `{FALLBACK}`를 넣습니다.")
+    if review_hint:
+        lines.append(review_hint)
+    return " ".join(lines)
 
 
 def main():
@@ -166,35 +192,56 @@ def main():
             return 0  # 형식 불명 입력은 통과(fail-open)
         if not isinstance(data, dict):
             return 0
-        if data.get("tool_name") not in AGENT_TOOLS:
+        tool = data.get("tool_name")
+        if tool not in AGENT_TOOLS:
             return 0
         tool_input = data.get("tool_input")
         if not isinstance(tool_input, dict):
             return 0
         model = tool_input.get("model")
-        if not model:
-            return 0  # 미지정 = 상속. 상속은 경량에 닿지 않는 안전 기본값이다
-        normalized = str(model).strip().lower()
-        # 파일 판독은 여기서부터다. `model`을 지정하지 않은 발행이 압도적이므로
-        # 매 발행마다 정의와 REGISTRY.md를 읽지는 않는다.
+        normalized = str(model).strip().lower() if model else ""
         base = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
-        subagent_type = tool_input.get(AGENT_TYPE_FIELDS[data["tool_name"]])
+        subagent_type = tool_input.get(AGENT_TYPE_FIELDS[tool])
         tier = read_tier(base, subagent_type)
         if not tier:
             return 0  # 티어 미선언·판독 실패는 9절 관장 밖(fail-open)
-        hit = next((name for name in read_lightweight_models(base)
-                    if matches(name, normalized)), None)
-        if not hit:
-            return 0  # 경량 목록에 없는 모델·절 부재 — 판정 대상이 아니다
-        prompt = tool_input.get(AGENT_PROMPT_FIELDS[data["tool_name"]])
-        if _REVIEW_MODE_RE.search(str(prompt or "")):
+        prompt = str(tool_input.get(AGENT_PROMPT_FIELDS[tool]) or "")
+        if _REVIEW_MODE_RE.search(prompt):
             tier = read_tier(base, subagent_type, REVIEW_TIER_KEY) or tier
+        tier_key = tier.strip().lower()
         # **우회 판정은 티어를 안 뒤에 한다.** 앞에 두면 절대 금지 티어까지
         # 표식 한 줄로 열린다(독립 검증 F1).
-        overridable = tier.strip().lower() not in NO_OVERRIDE_TIERS
-        if overridable and OVERRIDE in str(prompt or ""):
-            return 0  # 사용자 명시 요청 — 9절 경량 예외가 닿는 티어다
-        print(message(subagent_type, tier, model, hit, overridable), file=sys.stderr)
+        overridable = tier_key not in NO_OVERRIDE_TIERS
+        light_ok = overridable and OVERRIDE in prompt
+        # ② 판정 입력 — Claude 도구에만 있다(Codex는 다른 라인업)
+        models = read_tier_models(base).get(tier_key) if tool in MAPPED_TOOLS else None
+        # ① 경량 금지
+        if normalized:
+            hit = next((name for name in read_lightweight_models(base)
+                        if matches(name, normalized)), None)
+            if hit:
+                if light_ok:
+                    return 0  # 사용자 명시 요청 — 9절 경량 예외가 닿는 티어다
+                print(message(subagent_type, tier, model, hit, overridable,
+                              models[0] if models else None), file=sys.stderr)
+                return BLOCK_EXIT
+        # ② 등급 모델 일치
+        if light_ok or not models:
+            return 0  # 사용자 명시 요청이거나 이 티어의 값이 없다(fail-open)
+        if normalized and matches(models[0], normalized):
+            return 0
+        fallback_hit = bool(normalized) and any(matches(f, normalized) for f in models[1:])
+        if fallback_hit and FALLBACK in prompt:
+            return 0  # 주 모델을 쓸 수 없다고 밝힌 대체 발행
+        review_hint = None
+        if not _REVIEW_MODE_RE.search(prompt):
+            review_tier = read_tier(base, subagent_type, REVIEW_TIER_KEY)
+            review_models = read_tier_models(base).get((review_tier or "").lower())
+            if review_models and review_tier.lower() != tier_key:
+                review_hint = (f"이 역할은 review mode에서 `{review_tier}` 티어(`{review_models[0]}`)입니다"
+                               " — 검증 발행이면 프롬프트에 review mode를 밝히고 그 값으로 발행하세요.")
+        print(mapping_message(subagent_type, tier, model, models, fallback_hit, review_hint),
+              file=sys.stderr)
         return BLOCK_EXIT
     except Exception:
         return 0  # fail-open — 게이트 자체의 결함이 작업을 막지 않는다
