@@ -16,6 +16,26 @@ import { NOW, OWNER_LOGIN, REPO, ServiceWorld, epicIssue, flush, progressLog, se
 const iso = (ms: number) => new Date(ms).toISOString();
 const H = 60 * MIN;
 
+// ---- C271 parseDeps ranges ----
+
+test("C271 (R141): a same-epic range `T<a>~T<b>` expands to every task between, and a malformed or backward range still fails", () => {
+  // PKI #370 T4 「(C19~C22 수동, Windows 필요 · 선행: T0, T1~T3)」 showed as 해석 불가 on the dashboard.
+  const t = (task: string) => ({ epic: null, task });
+  assert.deepEqual(parseDeps("Windows 설치본 실측 (C19~C22 수동, Windows 필요 · 선행: T0, T1~T3)"),
+    { ok: true, deps: [t("T0"), t("T1"), t("T2"), t("T3")] });
+  assert.deepEqual(parseDeps("x (선행: T2 ~ T4)"), { ok: true, deps: [t("T2"), t("T3"), t("T4")] }, "spaces around ~");
+  assert.deepEqual(parseDeps("x (선행: T1〜T2)"), { ok: true, deps: [t("T1"), t("T2")] }, "wave dash");
+  assert.deepEqual(parseDeps("x (선행: **#45 T1~T3 머지**)"),
+    { ok: true, deps: [45, 45, 45].map((epic, i) => ({ epic, task: `T${i + 1}` })) }, "other-epic range");
+  assert.deepEqual(parseDeps("x (선행: T1～T2)"), { ok: true, deps: [t("T1"), t("T2")] }, "full-width tilde");
+  assert.equal(parseDeps("x (선행: T1~T50)").ok, true, "50 tasks is the largest range");
+  assert.deepEqual(parseDeps("x (선행: #45 T1 · T2)"), { ok: true, deps: [{ epic: 45, task: "T1" }, { epic: 45, task: "T2" }] }, "spaces around · in an other-epic piece");
+  for (const title of ["x (선행: T3~T1)", "x (선행: T1~T1)", "x (선행: T1a~T3)", "x (선행: T1~)", "x (선행: T1~T51)", "x (선행: T1~T999)",
+    // The other-epic branch accepts any tail and relies on every `·` piece expanding (reviewer F1 — four surviving mutations).
+    "x (선행: #45 foo)", "x (선행: #45 T1·)", "x (선행: #45 T1·foo)", "x (선행: #45 T1 T2)", "x (선행: #45T1)", "x (선행: #45 T3~T1)"])
+    assert.equal(parseDeps(title).ok, false, title);
+});
+
 // ---- C77 parseDeps ----
 
 interface Line { epic: number; task: string; line: string; deps: { epic: number | null; task: string }[] }

@@ -12,11 +12,24 @@ export const DECLARATION_HOLD_MS = 21_600_000;
 type Dep = { epic: number | null; task: string };
 export type Verdict = { id: string; candidate: boolean; reason: ParallelReason | null };
 
-const TASK = /^T\d+[a-z]?$/;
-const OTHER_EPIC = /^#(\d+)\s+(T\d+[a-z]?(?:·T\d+[a-z]?)*)$/;
+export const TASK = /^T\d+[a-z]?$/;
+const OTHER_EPIC = /^#(\d+)\s+(\S.*)$/;
+// R141: a range `T<a>~T<b>` of integer IDs (wave dash and full-width tilde too), b > a, at most RANGE_MAX tasks long.
+const RANGE = /^T(\d+)\s*[~〜～]\s*T(\d+)$/;
+const RANGE_MAX = 50;
+
+/** One 선행 token — `T<k>` or a range `T<a>~T<b>` — as task IDs; null outside the grammar. */
+function expandTasks(token: string): string[] | null {
+  if (TASK.test(token)) return [token];
+  const r = RANGE.exec(token);
+  if (!r) return null;
+  const [a, b] = [Number(r[1]), Number(r[2])];
+  if (b <= a || b - a >= RANGE_MAX) return null;
+  return Array.from({ length: b - a + 1 }, (_, i) => `T${a + i}`);
+}
 const DECLARED_TASK = /^-\s+(T\d+[a-z]?)(?![A-Za-z0-9])/;
 
-/** The 「선행:」 clause of a task title: same-epic `T<k>` and other-epic `#<n> T<k>[·T<k>…]`, a trailing 「머지」 dropped. */
+/** The 「선행:」 clause of a task title: same-epic `T<k>` or `T<a>~T<b>`, other-epic `#<n> T<k>[·T<k>…]` (ranges allowed), a trailing 「머지」 dropped. */
 export function parseDeps(title: string): { ok: true; deps: Dep[] } | { ok: false; detail: string } {
   // Anywhere inside the line's parentheses: `(선행: T1)` and the work-tracker form `(C1, C2 · 선행: T0)`.
   const start = /\([^()]*?선행:/.exec(title);
@@ -27,16 +40,18 @@ export function parseDeps(title: string): { ok: true; deps: Dep[] } | { ok: fals
   const deps: Dep[] = [];
   for (const raw of clause.split(",")) {
     const piece = raw.replaceAll("**", "").trim().replace(/\s*머지$/, "");
+    const same = expandTasks(piece);
     const other = OTHER_EPIC.exec(piece);
-    if (TASK.test(piece)) deps.push({ epic: null, task: piece });
-    else if (other) for (const task of other[2].split("·")) deps.push({ epic: Number(other[1]), task });
+    const otherTasks = other ? other[2].split("·").map((t) => expandTasks(t.trim())) : null;
+    if (same) for (const task of same) deps.push({ epic: null, task });
+    else if (other && otherTasks && otherTasks.every((t) => t)) for (const task of otherTasks.flat() as string[]) deps.push({ epic: Number(other[1]), task });
     else return { ok: false, detail: `선행 해석 불가: ${piece || "(빈 조각)"}` };
   }
   return { ok: true, deps };
 }
 
 /** The first `## 테스트` line, trimmed; null without the section. */
-function testsFirstLine(body: string): string | null {
+export function testsFirstLine(body: string): string | null {
   let inSection = false;
   for (const line of body.split(/\r?\n/)) {
     if (/^##\s/.test(line)) {
