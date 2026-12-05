@@ -526,16 +526,15 @@ export function foldLabel(group: keyof typeof FOLD_TEXT, count: number): string 
   return count === 0 ? null : FOLD_TEXT[group](count);
 }
 
-/** How many of a long list's last items are always drawn (R138–R140, D168). */
+/** How many of a long list's last items are always drawn (R138–R140, D171). */
 export const RECENT_SHOWN = 3;
 
 /**
- * Splits a list into drawn and folded original indices (R138–R140, D168): every live item and the last `keep` are drawn;
- * the earlier ended items fold only when there are two or more of them — one would just trade a card for a button.
+ * Splits a list into drawn and folded original indices (R138–R140, D171): every live item and the last `keep` are drawn;
+ * every earlier ended item folds, even a single one, so a list longer than `keep` shows only its most recent ones.
  */
 export function foldOlder<T>(items: readonly T[], alive: (t: T) => boolean, keep = RECENT_SHOWN): { shown: number[]; hidden: number[] } {
-  const older = items.flatMap((t, i) => (i < items.length - keep && !alive(t) ? [i] : []));
-  const hidden = older.length >= 2 ? older : [];
+  const hidden = items.flatMap((t, i) => (i < items.length - keep && !alive(t) ? [i] : []));
   const folded = new Set(hidden);
   return { shown: items.flatMap((_, i) => (folded.has(i) ? [] : [i])), hidden };
 }

@@ -2035,7 +2035,7 @@ const assertFoldButton = (f: RNode, text: string, open: boolean) => {
   assert.ok(parseFloat(f.style["min-height"]) >= 44, "the fold button keeps the 44 touch height");
 };
 
-test("C266 (R138·D168): a 50-session main chain draws S48·S49·S50 behind one 「이전 세션 47개」 fold and the planned node; pressing shows all 50 in order", async () => {
+test("C266 (R138·D171): a 50-session main chain draws S48·S49·S50 behind one 「이전 세션 47개」 fold and the planned node; pressing shows all 50 in order", async () => {
   const fifty = longEpic(50);
   const r = await render({ screen: "epic", data: { epic: fifty } });
   const chain = paneOf(r, "세션 체인");
@@ -2067,8 +2067,12 @@ test("C266 (R138·D168): a 50-session main chain draws S48·S49·S50 behind one 
 
   const four = await render({ screen: "epic", data: { epic: longEpic(4) } });
   const fourPane = paneOf(four, "세션 체인");
-  assert.equal(within(fourPane, "node").length, 4, "four sessions: all drawn");
-  assert.equal(within(fourPane, "fold").length, 0, "four sessions: no fold button");
+  assert.deepEqual(sNumbers(within(fourPane, "node")), ["S2", "S3", "S4"], "four sessions: only the last three drawn (D171)");
+  assertFoldButton(within(fourPane, "fold")[0], "이전 세션 1개", false);
+  const three = await render({ screen: "epic", data: { epic: longEpic(3) } });
+  const threePane = paneOf(three, "세션 체인");
+  assert.equal(within(threePane, "node").length, 3, "three sessions: all drawn");
+  assert.equal(within(threePane, "fold").length, 0, "three sessions: no fold button");
 
   const midLive = longEpic(50);
   chainNodes(midLive).splice(0, 50, ...sessions(50, [10, 49]));
@@ -2115,7 +2119,7 @@ test("C267 (R139·R138): six lanes with only the first live draw it and the last
   assert.equal(within(laneOf(paneOf(laneOpen, "세션 체인"), "T6")!, "node").length, 6, "pressed: the lane's six nodes");
 });
 
-test("C268 (R140·B1): the 50-session gauge panel draws one big gauge and three last-measure bars behind 「이전 세션 46개」, and a folded stale value still marks the pane stale", async () => {
+test("C268 (R140·B1·D171): the 50-session gauge panel draws the most recent three sessions — one big gauge and two last-measure bars — behind 「이전 세션 47개」, and a folded stale value still marks the pane stale", async () => {
   const fifty = longEpic(50);
   const r = await render({ screen: "epic", data: { epic: fifty } });
   const pane = paneOf(r, "컨텍스트 사용량");
@@ -2123,12 +2127,12 @@ test("C268 (R140·B1): the 50-session gauge panel draws one big gauge and three 
   const big = gauges.filter((g) => within(g, "tick-80").length === 1);
   const last = gauges.filter((g) => g.text.includes("마지막 측정값"));
   assert.equal(big.length, 1, "one panel gauge");
-  assert.equal(last.length, 3, "three last-measure bars");
-  const values = within(pane, "value").map((v) => v.text).filter((t) => /^S\d+$/.test(t));
-  assert.deepEqual(values, ["S50", "S47", "S48", "S49"], "the live S50, then the last three ended sessions");
+  assert.equal(last.length, 2, "two last-measure bars: the live gauge counts toward the three");
+  const sOf = (p: RNode) => within(p, "value").map((v) => v.text).filter((t) => /^S\d+$/.test(t));
+  assert.deepEqual(sOf(pane), ["S50", "S48", "S49"], "the live S50, then the two ended sessions before it — the chain pane's three");
   const folds = within(pane, "fold");
   assert.equal(folds.length, 1);
-  assertFoldButton(folds[0], "이전 세션 46개", false);
+  assertFoldButton(folds[0], "이전 세션 47개", false);
   r.press(folds[0]);
 
   let pressed = 0;
@@ -2138,7 +2142,13 @@ test("C268 (R140·B1): the 50-session gauge panel draws one big gauge and three 
   const open = await contextPane(fifty, true);
   const openPane = paneOf(open, "컨텍스트 사용량");
   assert.equal(within(openPane, "gauge").filter((g) => g.text.includes("마지막 측정값")).length, 49, "pressed: all 49 ended bars");
-  assertFoldButton(within(openPane, "fold")[0], "이전 세션 46개", true);
+  assertFoldButton(within(openPane, "fold")[0], "이전 세션 47개", true);
+
+  const fourEnded = longEpic(4);
+  chainNodes(fourEnded).splice(0, 4, ...sessions(4, []));
+  const endedPane = paneOf(await contextPane(fourEnded, false), "컨텍스트 사용량");
+  assert.deepEqual(sOf(endedPane), ["S2", "S3", "S4"], "four ended: the last three bars");
+  assertFoldButton(within(endedPane, "fold")[0], "이전 세션 1개", false);
 
   const freshOf = (p: RNode) => within(p, "fresh")[0];
   assert.equal(freshOf(pane).text, "", "every value fresh: a plain dot");

@@ -151,17 +151,18 @@ function ContextPanel(props: Pass & { wide: boolean }) {
 }
 
 /**
- * 게이지 판 (R31, F-D10–F-D12): live sessions on the full gauge, ended ones as 「마지막 측정값」 small bars — the last three,
- * the earlier ones behind 「이전 세션 N개」 (R140). The freshness mark still counts every session, folded ones too.
+ * 게이지 판 (R31, F-D10–F-D12): live sessions on the full gauge, ended ones as 「마지막 측정값」 small bars. The fold runs over
+ * the whole chain, so the gauges and bars together show the most recent three sessions — the chain pane's three — and the
+ * earlier ended ones sit behind 「이전 세션 N개」 (R140, D171). The freshness mark still counts every session, folded ones too.
  */
 export function ContextView({ epic, colors, now, wide, open, onToggle }: Pass & { wide: boolean; open: boolean; onToggle(): void }) {
   const chain = shown(epic.chain, now);
   const nodes = chain.known ? chain.value.nodes : [];
   const waiting = epic.state.state !== "unknown" && epic.state.value === "응답 대기";
   const live = nodes.flatMap((n, i) => (n.alive ? [{ n, s: i + 1 }] : []));
-  const ended = nodes.flatMap((n, i) => (n.alive ? [] : [{ n, s: i + 1 }]));
-  const fold = foldOlder(ended, () => false);
-  const drawn = open ? ended : fold.shown.map((i) => ended[i]);
+  const fold = foldOlder(nodes, (n) => n.alive);
+  const folded = new Set(open ? [] : fold.hidden);
+  const drawn = nodes.flatMap((n, i) => (n.alive || folded.has(i) ? [] : [{ n, s: i + 1 }]));
   return (
     <Pane title="컨텍스트 사용량" values={[epic.chain, ...nodes.map((n) => n.context)]} colors={colors} now={now} wide={wide}>
       {!chain.known ? <Data colors={colors} testID="warn" color={colors.foregroundMuted}>{chain.text}</Data> : null}
@@ -248,7 +249,7 @@ function Sessions({ nodes, open, onToggle, compact, colors, draw, tail }: {
 /**
  * 세션 체인 안 A (R34, F-N1–F-N10): nodes joined by arrows, then the dashed planned node when the chain can go on.
  * Each parallel lane (R44) follows as its own row under its task id; its nodes carry only 「탭 열기」 (R47).
- * Long runs fold (R138): live nodes and the last three stay; ended lanes fold the same way behind 「끝난 레인 N개」 (R139).
+ * Long runs fold (R138, D171): live nodes and the last three stay, every earlier ended one folds; ended lanes fold the same way behind 「끝난 레인 N개」 (R139).
  */
 export function ChainView({ epic, colors, now, compact, navigation, open, onToggle }: Pass & {
   compact: boolean; navigation: PluginScreenProps["navigation"]; open: ReadonlySet<string>; onToggle(key: string): void;
