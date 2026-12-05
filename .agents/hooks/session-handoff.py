@@ -6,6 +6,7 @@ Usage:
   session-handoff.py context --agent ID --json
   session-handoff.py paused [--honor]
   session-handoff.py spawn --prompt-file PATH [--title TEXT] [--epic [HOST/]OWNER/REPO#N]
+  session-handoff.py retire --agent ID
 
 context  prints the token count of this session's latest main-thread request
          (input + cache read + cache creation). A Pi session is read from
@@ -52,6 +53,16 @@ spawn    opens a successor agent with this agent's provider, model, thinking and
          On Windows, when the `paseo run` command line would exceed 6,000 characters, the
          prompt is written to <harness root>/_workspace/relay/handoff/<this agent>.md and
          the successor gets a short prompt pointing at that file.
+         On exit 0 (the successor opened and detached), spawn starts `retire --agent <this
+         agent>` as a detached process (log: <harness root>/_workspace/relay/retire/<id>.log),
+         so this agent's tab closes after its last turn (spec 2026-12-06-handoff-archive-predecessor).
+retire   waits (`paseo wait`, up to 1 hour) for agent ID to become idle, then archives it
+         (`paseo archive`, never --force) only when a successor labelled handoff-from=ID is
+         listed and `inspect` reads Status idle and Archived false. Prints one result line.
+         Exits 0 archived or skipped (`wait` failed, no successor, not idle, already
+         archived — `paseo wait` also exits 0 on its own timeout, so the inspect re-check
+         decides), 71 when the list, inspect or archive failed, 64 usage (ID not a Paseo
+         UUID), 69 PASEO_CLI unset.
 
 Exit codes for spawn: 0 opened. Refusals, checked in this order: 64 usage or
 empty/option-like prompt; 69 not a Paseo agent session (PASEO_CLI / PASEO_AGENT_ID
@@ -84,6 +95,9 @@ ROOT = Path(__file__).resolve().parents[2]
 PAUSE_DIR = ROOT / "_workspace" / "relay" / "pause"
 PAUSE_REASONS = ("after-task", "stop")
 HANDOFF_DIR = PAUSE_DIR.parent / "handoff"
+RETIRE_DIR = PAUSE_DIR.parent / "retire"
+# A last report takes minutes; still working after an hour means something to look at, so the tab stays (HA-D3).
+RETIRE_WAIT_SECONDS = 3600
 WINDOWS = os.name == "nt"
 # cmd.exe caps a command line at 8,191 characters and the Paseo .cmd shim adds its own expansion; on
 # the corporate Windows site ~8,407 failed and ~7,974 passed (2026-11-28). 6,000 leaves the margin.
@@ -390,8 +404,8 @@ def epic_workspace(cli, me, epic, agents, cwd):
         return [], None
 
 
-def paseo(cli, *args):
-    r = subprocess.run([cli, *args], capture_output=True, timeout=120)
+def paseo(cli, *args, timeout=120):
+    r = subprocess.run([cli, *args], capture_output=True, timeout=timeout)
     if r.returncode != 0:
         raise RuntimeError(f"paseo {args[0]} exited {r.returncode}: {error_text(r.stderr).strip()[:300]}")
     # Paseo writes UTF-8 whatever the locale (a cp949 default broke Windows, 2026-11-26). Strict on
@@ -524,8 +538,59 @@ def spawn(argv):
     try:
         paseo(cli, "agent", "detach", new)
     except FAILURES as e:
+        # HA-R1: archiving this agent could stop a successor still attached to it, so the tab stays.
         print(f"session-handoff: successor {new} opened but not detached: {e}", file=sys.stderr)
+    else:
+        start_retire(me)
     print(new)
+    return 0
+
+
+def start_retire(me):
+    """HA-R2: `retire` for this agent in its own process session, outliving this agent's command."""
+    try:
+        RETIRE_DIR.mkdir(parents=True, exist_ok=True)
+        # The real platform, not WINDOWS: tests flip that constant to exercise the command-line limit on POSIX.
+        # A hidden console of its own (not DETACHED_PROCESS): each paseo.cmd it runs would otherwise open a window.
+        detach = ({"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP}
+                  if os.name == "nt" else {"start_new_session": True})
+        with open(RETIRE_DIR / f"{me}.log", "a", encoding="utf-8") as log:
+            subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "retire", "--agent", me],
+                             stdin=subprocess.DEVNULL, stdout=log, stderr=log, **detach)
+    except OSError as e:
+        print(f"session-handoff: this tab will not close by itself (retire not started: {e})", file=sys.stderr)
+
+
+def retire(argv):
+    """HA-R3–R5: archive agent ID once idle, only with a listed successor and an idle, unarchived inspect."""
+    if len(argv) != 2 or argv[0] != "--agent" or not UUID.fullmatch(argv[1]):
+        return usage()
+    me, cli = argv[1], os.environ.get("PASEO_CLI")
+    if not cli:
+        print("session-handoff: PASEO_CLI unset; nothing archived", file=sys.stderr)
+        return EX_UNAVAILABLE
+
+    def note(text):
+        print(f"{datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds')} {me} {text}", flush=True)
+
+    try:
+        paseo(cli, "wait", me, "--timeout", str(RETIRE_WAIT_SECONDS), timeout=RETIRE_WAIT_SECONDS + 60)
+    except FAILURES as e:
+        note(f"skipped: wait failed ({e})")
+        return 0
+    try:
+        if not json.loads(paseo(cli, "ls", "-a", "-g", "--label", f"handoff-from={me}", "--json")):
+            note("skipped: no successor listed")
+            return 0
+        info = json.loads(paseo(cli, "inspect", me, "--json"))
+        if info.get("Status") != "idle" or info.get("Archived") is not False:
+            note(f"skipped: Status {info.get('Status')!r}, Archived {info.get('Archived')!r}")
+            return 0
+        paseo(cli, "archive", me)
+    except FAILURES as e:
+        note(f"failed: {e}")
+        return EX_OSERR
+    note("archived")
     return 0
 
 
@@ -549,6 +614,8 @@ def main(argv):
         return paused(argv[1:])
     if argv[:1] == ["spawn"]:
         return spawn(argv[1:])
+    if argv[:1] == ["retire"]:
+        return retire(argv[1:])
     return usage()
 
 

@@ -16,6 +16,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -84,7 +85,8 @@ elif cmd == "inspect":
     parse(rest, set(), {"--json"}, 1)
     provider = os.environ.get("FAKE_PROVIDER", "claude")
     info = {"Provider": provider, "Model": "m-1", "Thinking": "medium",
-            "Mode": "auto" if provider == "claude" else "default"}
+            "Mode": "auto" if provider == "claude" else "default",
+            "Status": os.environ.get("FAKE_STATUS", "idle"), "Archived": os.environ.get("FAKE_ARCHIVED") == "1"}
     if os.environ.get("FAKE_UTF8"):
         # Real Paseo writes UTF-8 regardless of locale; "가" carries byte 0x80.
         info["Title"] = "가"
@@ -104,6 +106,8 @@ elif cmd == "run":
             json.dump([{"id": "__NEW__"}], open(os.path.join(state, "successors.json"), "w"))
         print("not json")
     else:
+        if os.environ.get("FAKE_RUN_RECORDS"):
+            json.dump([{"id": "__NEW__"}], open(os.path.join(state, "successors.json"), "w"))
         print(json.dumps({"agentId": "__NEW__", "status": "running"}))
 elif cmd == "workspace" and rest[:1] == ["ls"]:
     # Shape of Paseo 0.18.1 `workspace ls --json` rows.
@@ -123,6 +127,13 @@ elif cmd == "agent" and rest[:1] == ["detach"]:
     parse(rest[1:], set(), set(), 1)
     if os.environ.get("FAKE_FAIL") == "detach":
         sys.exit("boom")
+elif cmd == "wait":
+    parse(rest, {"--timeout"}, {"--json"}, 1)
+    # Idle only when a test asks: an ordinary spawn test's detached retire stops after this one call.
+    if os.environ.get("FAKE_WAIT") != "idle":
+        sys.exit("timed out")
+elif cmd == "archive":
+    parse(rest, set(), {"--json"}, 1)
 else:
     sys.exit(f"error: unknown command {cmd}")
 '''.replace("__NEW__", NEW).replace("__WKS__", "wks_00000000000000aa")
@@ -1238,6 +1249,105 @@ class RotationContract(unittest.TestCase):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, body)
 
+
+
+class Retire(unittest.TestCase):
+    """Spec 2026-12-06-handoff-archive-predecessor: the handed-off tab is archived once it is idle."""
+
+    setUp, tearDown, run_script, calls, spawn = (Handoff.setUp, Handoff.tearDown, Handoff.run_script,
+                                                 Handoff.calls, Handoff.spawn)
+
+    def successor_listed(self):
+        Path(self.dir, "successors.json").write_text(json.dumps([{"id": NEW}]))
+
+    def retire(self, *args, **env):
+        return self.run_script(["retire", *(args or ("--agent", ME))], **env)
+
+    def settled(self, seconds=15):
+        """The detached retire's log once it holds its last line, else whatever is there."""
+        log = self.root / "_workspace/relay/retire" / f"{ME}.log"
+        for _ in range(int(seconds * 10)):
+            if log.exists() and re.search(r"(archived|skipped|failed)", log.read_text(encoding="utf-8")):
+                return log.read_text(encoding="utf-8")
+            time.sleep(0.1)
+        return log.read_text(encoding="utf-8") if log.exists() else None
+
+    def test_ha_c1_retire_waits_then_rechecks_then_archives_without_force(self):
+        self.successor_listed()
+        r = self.retire(FAKE_WAIT="idle")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual([c[0] for c in self.calls()], ["wait", "ls", "inspect", "archive"])
+        self.assertEqual(self.calls("wait"), [["wait", ME, "--timeout", "3600"]])
+        self.assertEqual(self.calls("ls"), [["ls", "-a", "-g", "--label", f"handoff-from={ME}", "--json"]])
+        self.assertEqual(self.calls("archive"), [["archive", ME]], "never --force")
+        self.assertIn("archived", r.stdout)
+
+    def test_ha_c2_retire_skips_without_successor_or_when_not_idle_or_already_archived(self):
+        for name, env, listed in (("no successor", {}, False), ("running", {"FAKE_STATUS": "running"}, True),
+                                  ("archived", {"FAKE_ARCHIVED": "1"}, True)):
+            with self.subTest(name):
+                for f in ("calls.jsonl", "successors.json"):
+                    Path(self.dir, f).unlink(missing_ok=True)
+                if listed:
+                    self.successor_listed()
+                r = self.retire(FAKE_WAIT="idle", **env)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual(self.calls("archive"), [])
+                self.assertIn("skipped", r.stdout)
+
+    def test_ha_c2_unreadable_list_or_inspect_is_71_and_no_archive(self):
+        self.successor_listed()
+        for cmd in ("ls", "inspect"):
+            with self.subTest(cmd):
+                Path(self.dir, "calls.jsonl").unlink(missing_ok=True)
+                r = self.retire(FAKE_WAIT="idle", FAKE_FAIL=cmd)
+                self.assertEqual(r.returncode, 71, r.stderr)
+                self.assertEqual(self.calls("archive"), [])
+
+    def test_ha_c3_wait_failure_never_archives(self):
+        self.successor_listed()
+        r = self.retire()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual([c[0] for c in self.calls()], ["wait"])
+        self.assertIn("skipped", r.stdout)
+
+    def test_ha_c4_usage_and_environment(self):
+        for args in (("--agent", "not-a-uuid"), ("--agent",), ("--agent", ME, "x"), ("--who", ME)):
+            with self.subTest(args):
+                self.assertEqual(self.retire(*args).returncode, 64)
+        self.assertEqual(self.retire(PASEO_CLI=None).returncode, 69)
+        self.assertEqual(self.calls(), [])
+
+    def test_ha_c1_spawn_starts_the_detached_retire_and_it_archives(self):
+        r = self.spawn(FAKE_WAIT="idle", FAKE_RUN_RECORDS="1")
+        self.assertEqual((r.returncode, r.stdout.strip(), r.stderr), (0, NEW, ""))
+        log = self.settled()
+        self.assertIsNotNone(log, "the retire log exists")
+        self.assertIn("archived", log)
+        self.assertEqual(self.calls("archive"), [["archive", ME]])
+
+    def test_ha_c1_no_retire_after_failed_detach_or_open(self):
+        for name, env, code in (("detach failed", {"FAKE_FAIL": "detach"}, 0), ("open unreadable", {"FAKE_RUN_GARBAGE": "created"}, 70),
+                                ("already opened", {}, 73)):
+            with self.subTest(name):
+                for f in ("calls.jsonl", "successors.json"):
+                    Path(self.dir, f).unlink(missing_ok=True)
+                if code == 73:
+                    self.successor_listed()
+                self.assertEqual(self.spawn(FAKE_WAIT="idle", FAKE_RUN_RECORDS="1", **env).returncode, code)
+                time.sleep(2)
+                self.assertEqual(self.calls("wait"), [], "no retire was started")
+                self.assertEqual(self.calls("archive"), [])
+
+
+    def test_ha_r2_spawn_result_stands_when_the_retire_cannot_start(self):
+        (self.root / "_workspace/relay").mkdir(parents=True)
+        (self.root / "_workspace/relay/retire").write_text("not a directory")
+        r = self.spawn(FAKE_WAIT="idle", FAKE_RUN_RECORDS="1")
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, NEW))
+        self.assertIn("this tab will not close by itself", r.stderr)
+        time.sleep(1)
+        self.assertEqual(self.calls("wait"), [])
 
 if __name__ == "__main__":
     unittest.main()

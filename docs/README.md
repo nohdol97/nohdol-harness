@@ -136,6 +136,7 @@
 | [2026-11-30-handoff-epic-workspace](specs/2026-11-30-handoff-epic-workspace.md) | 구현됨 | `.agents/hooks/session-handoff.py spawn` — 에픽을 아는 후속을 호출한 워크스페이스가 아닌 에픽 워크스페이스에서 열기(없으면 `<프로젝트> #<n> <에픽 제목>`으로 새로 만듦, 본 스펙 R96 끝 문장 개정) | — |
 | [2026-11-30-windows-site-fixes](specs/2026-11-30-windows-site-fixes.md) | 구현됨 | 사내 Windows 큐 6건 — `session-handoff_test` hang(트리 종료), `push-gate`(사내 루트 push 차단), `suite-slot` `.cmd` 해석, tdd-gate `*.e2e.*`, spawn 긴 프롬프트 파일 인계·cp949 오류 문구, `setup.py` cp949 출력 | — |
 | [2026-11-29-pending-gate-hook](specs/2026-11-29-pending-gate-hook.md) | 구현됨 | `.agents/hooks/pending-gate.py`, `.claude/settings.json`, R21 — Paseo 주 세션이 대기 기록 없이 AskUserQuestion을 부르면 차단(서브에이전트·Paseo 밖·판정 불가는 통과, 30분 mtime 창) | — |
+| [2026-12-06-handoff-archive-predecessor](specs/2026-12-06-handoff-archive-predecessor.md) | 구현됨(HA-C6 실환경 관측 대기) | `.agents/hooks/session-handoff.py spawn`·`retire` — 후속을 연 앞 세션이 마지막 턴을 끝내고 유휴가 되면 그 탭을 보관(`paseo archive`, `--force` 없음) | — |
 
 ## 운영 절차 — `docs/runbooks/`
 
