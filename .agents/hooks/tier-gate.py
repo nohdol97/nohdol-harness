@@ -7,8 +7,8 @@
    나열한 등급으로 발행하면 차단한다. 모든 도구(Claude Agent·Task, Codex
    spawn_agent)에 걸린다.
 ② **등급 모델 일치**(ADR 069, ADR 040의 「미지정 통과」를 대체) — REGISTRY.md
-   「등급 모델」 절이 그 티어의 값을 적어 두었으면, Claude `Agent`·`Task` 발행의
-   `model`이 **주 모델**과 맞아야 한다. 생략·다른 모델은 차단하고, 메시지가
+   「등급 모델」 절이 그 티어(또는 그 역할 이름 — 역할 줄이 티어 줄보다 먼저)의 값을
+   적어 두었으면, Claude `Agent`·`Task` 발행의 `model`이 **주 모델**과 맞아야 한다. 생략·다른 모델은 차단하고, 메시지가
    쓸 값을 정확히 말한다. 대체 모델(주 모델을 쓸 수 없을 때 — 사용 한도·발행
    실패)은 발행 프롬프트에 `[fallback-ok]`가 있을 때만 통과한다.
 
@@ -151,7 +151,7 @@ def message(subagent_type, tier, model, hit, overridable, mapped=None):
         "기록해 두었습니다. 사용자 전역 정책은 경량 모델을 검증·리뷰·최종 확인에서 "
         "**절대 금지**하고(false negative가 완료된 작업을 재작업시킵니다), 루트 "
         "AGENTS.md 9절도 같은 금지를 못박습니다. "
-        + (f"REGISTRY.md 「등급 모델」 절이 이 티어에 적어 둔 `{mapped}`로 다시 발행하세요. "
+        + (f"REGISTRY.md 「등급 모델」 절이 이 역할·티어에 적어 둔 `{mapped}`로 다시 발행하세요. "
            if mapped else
            "**`model`을 빼고 다시 발행하면 부모 세션 모델을 상속하며, 그 경로는 경량에 "
            "닿지 않습니다** — 9절 표의 기준을 읽고 상위·표준 중에서 고르거나, 지정하지 "
@@ -165,7 +165,7 @@ def mapping_message(subagent_type, tier, model, models, fallback_hit, review_hin
     given = f"`{model}`로" if model else "`model` 없이(세션 모델 상속)"
     lines = [
         f"[tier-gate] `{subagent_type}`({tier} 티어)를 {given} 발행하려 합니다. "
-        f"REGISTRY.md 「등급 모델」 절이 이 티어를 `{primary}`로 정해 두었습니다"
+        f"REGISTRY.md 「등급 모델」 절이 이 역할·티어를 `{primary}`로 정해 두었습니다"
         " — 루트 AGENTS.md 9절 표의 이 설치처 값입니다(ADR 069). "
         f"**`model: \"{primary}\"`로 다시 발행하세요.**",
     ]
@@ -206,15 +206,23 @@ def main():
         if not tier:
             return 0  # 티어 미선언·판독 실패는 9절 관장 밖(fail-open)
         prompt = str(tool_input.get(AGENT_PROMPT_FIELDS[tool]) or "")
+        review_tier_used = False
         if _REVIEW_MODE_RE.search(prompt):
-            tier = read_tier(base, subagent_type, REVIEW_TIER_KEY) or tier
+            review_tier = read_tier(base, subagent_type, REVIEW_TIER_KEY)
+            if review_tier:
+                tier, review_tier_used = review_tier, True
         tier_key = tier.strip().lower()
         # **우회 판정은 티어를 안 뒤에 한다.** 앞에 두면 절대 금지 티어까지
         # 표식 한 줄로 열린다(독립 검증 F1).
         overridable = tier_key not in NO_OVERRIDE_TIERS
         light_ok = overridable and OVERRIDE in prompt
         # ② 판정 입력 — Claude 도구에만 있다(Codex는 다른 라인업)
-        models = read_tier_models(base).get(tier_key) if tool in MAPPED_TOOLS else None
+        # 역할 줄이 티어 줄보다 먼저다(ADR 069 개정 2026-12-06 — reviewer만 다른 모델).
+        # 경량 금지·우회 가능 여부는 계속 티어로 판정한다. review mode가 티어를 바꾼
+        # 발행에는 역할 줄을 쓰지 않는다 — 작성 역할의 줄이 검증 발행을 열지 않게(독립 검증 F3).
+        mapping = read_tier_models(base) if tool in MAPPED_TOOLS else {}
+        role_line = None if review_tier_used else mapping.get(str(subagent_type).lower())
+        models = role_line or mapping.get(tier_key)
         # ① 경량 금지
         if normalized:
             hit = next((name for name in read_lightweight_models(base)

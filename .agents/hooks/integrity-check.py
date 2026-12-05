@@ -730,7 +730,9 @@ def check_lightweight_section(root):
         for m in re.finditer(r"^(?:review-)?tier:\s*([A-Za-z_-]+)\s*$",
                              head[:end] if end > 0 else head, re.MULTILINE):
             declared.add(m.group(1).lower())
-    unknown = sorted(set(labels) - declared) if declared else []
+    roles = {os.path.splitext(os.path.basename(p))[0].lower()
+             for p in glob.glob(os.path.join(root, ".agents", "agents", "*.md"))}
+    unknown = sorted(set(labels) - declared - roles) if declared else []
     dropped = sorted(set(labels) - set(tiers))
     if unknown or dropped:
         return out + [("R20 tier models", FAIL,
@@ -741,7 +743,7 @@ def check_lightweight_section(root):
         return out + [("R20 tier models", SKIP,
                        "REGISTRY.md has no 「등급 모델」 entries — tier-gate does not check "
                        "dispatch models against §9 tiers here (ADR 069)")]
-    uncovered = sorted(declared - set(tiers))
+    uncovered = sorted(declared - set(tiers))  # 역할 줄은 티어를 덮지 않는다
     if uncovered:
         # 표에 없는 티어는 판정하지 않는 것이 설계(스펙 R20)지만, PASS 줄은 세부를
         # 찍지 않아 design 줄이 빠져도 초록으로 보인다(독립 검증 2026-12-05 D1).

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""tier-gate 훅 회귀 테스트 — 스펙 완료 기준 C1~C42.
+"""tier-gate 훅 회귀 테스트 — 스펙 완료 기준 C1~C45.
 
 스펙: docs/specs/2026-08-03-tier-gate-hook.md
 결정: docs/adr/040-tier-gate-inversion-lightweight-ban.md, docs/adr/069-tier-gate-tier-model-mapping.md
@@ -362,6 +362,52 @@ class TierModels(unittest.TestCase):
         self.assertEqual(rc, hook.BLOCK_EXIT)
         self.assertIn("`fable`", err)
 
+    def test_c43_a_role_line_wins_over_its_tier(self):
+        # 2026-12-06 사용자 결정: architect 등 design은 fable, reviewer만 opus. 역할 줄은
+        # 그 역할에만 닿고 같은 티어의 다른 역할은 티어 줄을 따른다.
+        rows = TIER_MODELS + "- **judge** — `opus` → 대체 `fable`\n"
+        with fixture(tier_models=rows) as d:
+            self.assertEqual(run(payload("judge", model="opus"), d), (0, ""))
+            rc, err = run(payload("judge", model="fable"), d)
+            self.assertEqual(rc, hook.BLOCK_EXIT)
+            self.assertIn('model: "opus"', err)
+            rc, err = run(payload("judge", model="fable", prompt=hook.FALLBACK), d)
+            self.assertEqual((rc, err), (0, ""))
+            rc, err = run(payload("judge"), d)
+            self.assertIn('model: "opus"', err)
+            # 같은 design 티어의 다른 역할은 티어 줄(fable)을 따른다
+            with open(os.path.join(d, ".agents", "agents", "planner.md"), "w", encoding="utf-8") as f:
+                f.write("---\nname: planner\ndescription: x\ntier: design\n---\n")
+            self.assertEqual(run(payload("planner", model="fable"), d), (0, ""))
+            self.assertEqual(run(payload("planner", model="opus"), d)[0], hook.BLOCK_EXIT)
+
+    def test_c45_review_mode_ignores_the_role_line(self):
+        # 독립 검증 F3 — review mode가 티어를 design으로 바꾼 발행에 역할 줄을 적용하면
+        # 검증 발행이 역할 줄의 (작성용) 모델로 통과한다. 작성 발행에만 역할 줄이 닿는다.
+        rows = TIER_MODELS + "- **builder** — `opus`\n"
+        with fixture(tier_models=rows) as d:
+            self.assertEqual(run(payload("builder", model="opus", prompt="manifest 작성"), d), (0, ""))
+            rc, err = run(payload("builder", model="opus", prompt="review mode: manifest"), d)
+            self.assertEqual(rc, hook.BLOCK_EXIT)
+            self.assertIn('model: "fable"', err)
+            self.assertEqual(run(payload("builder", model="fable", prompt="review mode: manifest"), d), (0, ""))
+
+    def test_c43_role_name_case_is_folded(self):
+        # 독립 검증 D2 — 정의 파일 `Judge.md`·발행 `Judge`도 소문자 라벨 `judge` 줄을 쓴다.
+        rows = TIER_MODELS + "- **judge** — `opus`\n"
+        with fixture(tier_models=rows) as d:
+            with open(os.path.join(d, ".agents", "agents", "Judge.md"), "w", encoding="utf-8") as f:
+                f.write("---\nname: Judge\ndescription: x\ntier: design\n---\n")
+            self.assertEqual(run(payload("Judge", model="opus"), d), (0, ""))
+
+    def test_c44_a_role_line_does_not_open_the_lightweight_ban(self):
+        # 역할 줄에 경량을 적어도 design 티어의 절대 금지는 그대로다(우회 없음).
+        rows = TIER_MODELS + "- **judge** — `haiku`\n"
+        with fixture(tier_models=rows) as d:
+            rc, err = run(payload("judge", model="haiku", prompt=hook.OVERRIDE), d)
+        self.assertEqual(rc, hook.BLOCK_EXIT)
+        self.assertIn("우회가 없습니다", err)
+
     def test_c33_task_tool_name_is_mapped_too(self):
         with fixture(tier_models=TIER_MODELS) as d:
             rc, _ = run(payload("judge", tool_name="Task"), d)
@@ -481,10 +527,12 @@ class Wiring(unittest.TestCase):
         # ADR 069 — 이 설치처는 「등급 모델」 절을 채웠다. design의 주 모델이 있어야 한다.
         models = hook.read_tier_models(REPO)
         self.assertIn("design", models)
-        rc, _ = run(payload("reviewer"), REPO)
-        self.assertEqual(rc, hook.BLOCK_EXIT)
-        rc, err = run(payload("reviewer", model=models["design"][0]), REPO)
-        self.assertEqual((rc, err), (0, ""))
+        for role in ("reviewer", "architect"):
+            want = models.get(role, models["design"])[0]  # 역할 줄이 있으면 그 값(ADR 069 개정)
+            rc, _ = run(payload(role), REPO)
+            self.assertEqual(rc, hook.BLOCK_EXIT, role)
+            rc, err = run(payload(role, model=want), REPO)
+            self.assertEqual((rc, err), (0, ""), role)
 
     def test_real_registry_blocks_a_listed_model(self):
         listed = sorted(hook.read_lightweight_models(REPO))[0]

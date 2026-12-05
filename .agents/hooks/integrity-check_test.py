@@ -964,6 +964,22 @@ class TestLightweightSection(unittest.TestCase):
         self.assertIn("SKIP R20 tier models", out)
         self.assertIn("'design'", out)
 
+    def test_a_role_line_is_a_known_label(self):
+        # 역할 이름(.agents/agents/<이름>.md)도 「등급 모델」의 라벨이 될 수 있다(ADR 069 개정).
+        write(os.path.join(self.root, "REGISTRY.md"),
+              "# r\n\n## 등급 모델\n\n- **implement** — `sonnet`\n- **foo** — `opus`\n")
+        code, out = run_check(self.root)
+        self.assertEqual(code, 0, out)
+        self.assertIn("PASS R20 tier models", out)
+
+    def test_a_role_line_does_not_cover_a_missing_tier_line(self):
+        # R22 — 역할 줄은 티어 줄의 부재를 덮지 않는다(독립 검증 F4).
+        write(os.path.join(self.root, "REGISTRY.md"), "# r\n\n## 등급 모델\n\n- **foo** — `opus`\n")
+        code, out = run_check(self.root)
+        self.assertEqual(code, 0, out)
+        self.assertIn("SKIP R20 tier models", out)
+        self.assertIn("'implement'", out)
+
     def test_tier_models_must_name_declared_tiers(self):
         # 독립 검증 F5 — 오타 티어(`desing`)나 깨진 값으로 버려진 티어가 있으면 그
         # 티어의 판정이 초록 줄 뒤에서 잠든다. 정의 파일이 선언한 티어와 대조한다.

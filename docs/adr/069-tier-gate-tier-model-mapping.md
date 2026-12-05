@@ -2,7 +2,7 @@
 
 - **날짜**: 2026-12-05
 - **상태**: 활성
-- **관련**: [ADR 040](040-tier-gate-inversion-lightweight-ban.md)(이 ADR이 「`model` 미지정 통과」와 「티어 적합성은 범위 밖」을 대체), [ADR 037](037-tier-gate-dispatch-enforcement.md)(생략 차단의 첫 시도와 그 실패), AGENTS.md 9절, ADR 005(탈모델명), 스펙 `2026-08-03-tier-gate-hook`(R16~R21)
+- **관련**: [ADR 040](040-tier-gate-inversion-lightweight-ban.md)(이 ADR이 「`model` 미지정 통과」와 「티어 적합성은 범위 밖」을 대체), [ADR 037](037-tier-gate-dispatch-enforcement.md)(생략 차단의 첫 시도와 그 실패), AGENTS.md 9절, ADR 005(탈모델명), 스펙 `2026-08-03-tier-gate-hook`(R16~R22)
 
 ## 결정
 
@@ -31,6 +31,10 @@
 
 **근거 사례 대조(공통 규칙 15).** 실측한 발행 68건의 원래 `tool_input`을 수정한 훅에 그대로 넣었다(`CLAUDE_PROJECT_DIR`=루트, 이 설치처 REGISTRY.md). 위반 48건(생략 36, design에 `opus` 12)은 모두 exit 2로 막혔다. 맞게 지정한 20건(`implementer`+`sonnet` 15, design+`fable` 5)은 모두 통과했다.
 
+## 개정 (2026-12-06) — 역할 줄
+
+「등급 모델」의 굵은 라벨에 티어 대신 역할 이름(`.agents/agents/<이름>.md`)을 쓸 수 있다. 그 역할의 발행에는 역할 줄이 티어 줄보다 먼저다. 경량 금지와 `[light-ok]` 우회 여부는 계속 티어로 판정하므로, design 티어 역할에 역할 줄을 둬도 경량 절대 금지는 그대로다. review mode 표기로 `review-tier`를 쓴 발행에는 역할 줄을 쓰지 않는다 — 작성 역할의 줄이 검증 발행을 그 모델로 열지 않게 한다(독립 검증 F3). 이 설치처는 `reviewer` — `opus`(대체 `fable`)를 두고, architect·troubleshooter·integrator는 design 줄(`fable`)을 따른다. 사용자 결정: "architect는 fable이 맞는데, 리뷰어는 opus여도 될 거 같아." 근거와 한계: 같은 변경을 두 모델로 리뷰해 비교한 실측은 없다. 이 세션의 Fable 리뷰는 매 라운드 실제 결함을 잡았으며, Opus 리뷰의 누락률은 앞으로 관측한다. 되돌리려면 REGISTRY.md의 그 한 줄을 지운다. 티어를 새로 만들지 않은 이유: 9절 표와 `review-tier`, 경량 금지의 우회 불가 티어가 모두 티어 이름에 묶여 있어, 새 티어는 그 넷을 함께 고쳐야 한다. 역할 줄은 판정 입력 한 곳만 바꾼다.
+
 ## 결정표
 
 | 항목 | 결정 | 근거 |
@@ -54,3 +58,5 @@
 ## 영향
 
 `.agents/hooks/tier-gate.py`, `tier-gate_test.py`, `_common.py`, `_common_test.py`, `integrity-check.py`, `integrity-check_test.py`, `docs/specs/2026-08-03-tier-gate-hook.md`, `docs/adr/040-tier-gate-inversion-lightweight-ban.md`(배너), `docs/README.md`, `docs/harness-changelog.md`, `AGENTS.md`·`AGENTS.ko.md` 9절, `.agents/skills/orchestrate/SKILL.md`, `.agents/skills/metaskill/references/agent-rules.md`, `.agents/skills/harness-install/SKILL.md`, `.codex/config.toml`(주석), `REGISTRY.md`(미추적 — 「등급 모델」 절), `~/.claude/CLAUDE.md`(사용자 전역 정책, 저장소 밖)
+
+개정(2026-12-06) 영향: `.agents/hooks/tier-gate.py`, `tier-gate_test.py`, `integrity-check.py`, `integrity-check_test.py`, `AGENTS.md`·`AGENTS.ko.md` 9절, `.agents/skills/orchestrate/SKILL.md`, `.agents/skills/team-review/SKILL.md`, `.agents/skills/harness-install/SKILL.md`, `docs/specs/2026-08-03-tier-gate-hook.md`, `docs/README.md`, `docs/harness-changelog.md`, `REGISTRY.md`(미추적), `~/.claude/CLAUDE.md`(저장소 밖)
