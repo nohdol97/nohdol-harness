@@ -8,7 +8,7 @@ import { Controls, Message } from "./controls";
 import { useApprovals, useEpic } from "./query";
 import { ACTION_ICON, type IconEntry, NODE_ICON, OVERVIEW_ICON, PARALLEL_ICON, PR_ICON, REASON_ICON, TASK_ICON, toneColor } from "./logic/icons";
 import {
-  doneStats, epicWidePrs, githubUrl, foldLabel, foldEnded, heroView, isBlocked, laneOnly, logSummary, parallelView, pendingFor, plannedNode, prsByTask, requestErrorText, shown, taskHead,
+  checkMissing, doneStats, epicWidePrs, githubUrl, foldLabel, foldEnded, heroView, isBlocked, laneOnly, logSummary, parallelView, pendingFor, plannedNode, prsByTask, requestErrorText, shown, taskHead,
   taskRows, timeRange, toggleOpen, type Sourced as SourcedValue,
 } from "./logic/view";
 import { Button, Data, Freshness, Gauge, Muted, PendingCallout, ProgressBar, Row, StateBadge, Tag, ToneIcon, Warn, type Colors } from "./ui";
@@ -356,6 +356,7 @@ function Tasks({ epic, colors, now, wide, approvals, onParallel, remainingOnly, 
           {rows.map(({ task: t, status, note, verdict }) => {
             const entry = TASK_ICON[status];
             const links = prs.known ? prsByTask(prs.value.links, t.id) : [];
+            const missing = prs.known ? checkMissing(t, prs.value.links) : [];
             const reason = verdict ? parallelView(verdict) : null;
             return (
               <View key={t.ordinal} testID="task" style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
@@ -366,6 +367,7 @@ function Tasks({ epic, colors, now, wide, approvals, onParallel, remainingOnly, 
                     <Data colors={colors} lines={1} color={status === "wait" ? colors.foregroundMuted : colors.foreground}>{taskHead(t.title)}</Data>
                   </View>
                   {note ? <Data colors={colors} testID="warn" color={colors.statusWarning} size={12}>{note}</Data> : null}
+                  {missing.length ? <Data colors={colors} testID="warn" color={colors.statusWarning} size={12}>{`체크 누락 — PR ${missing.map((n) => `#${n}`).join(", ")} 머지됨`}</Data> : null}
                 </View>
                 {verdict?.candidate ? <Button label={PARALLEL_ICON.parallel.label} icon={PARALLEL_ICON.parallel} onPress={() => onParallel(verdict.id)} colors={colors} /> : null}
                 {reason ? <Tag entry={reason} colors={colors} /> : null}

@@ -359,7 +359,8 @@
                 "state": "MERGED",
                 "taskIds": [
                   "D1"
-                ]
+                ],
+                "epicTaskIds": []
               },
               {
                 "number": 53,
@@ -368,7 +369,8 @@
                 "state": "MERGED",
                 "taskIds": [
                   "D2"
-                ]
+                ],
+                "epicTaskIds": []
               },
               {
                 "number": 54,
@@ -377,7 +379,8 @@
                 "state": "MERGED",
                 "taskIds": [
                   "D3"
-                ]
+                ],
+                "epicTaskIds": []
               },
               {
                 "number": 57,
@@ -386,7 +389,8 @@
                 "state": "MERGED",
                 "taskIds": [
                   "D4"
-                ]
+                ],
+                "epicTaskIds": []
               },
               {
                 "number": 58,
@@ -395,7 +399,8 @@
                 "state": "MERGED",
                 "taskIds": [
                   "D5"
-                ]
+                ],
+                "epicTaskIds": []
               }
             ],
             "unlinked": "연결된 PR 없음"
@@ -564,7 +569,8 @@
                 "state": "MERGED",
                 "taskIds": [
                   "I1"
-                ]
+                ],
+                "epicTaskIds": []
               },
               {
                 "number": 90,
@@ -573,7 +579,8 @@
                 "state": "MERGED",
                 "taskIds": [
                   "I2"
-                ]
+                ],
+                "epicTaskIds": []
               },
               {
                 "number": 91,
@@ -582,7 +589,8 @@
                 "state": "MERGED",
                 "taskIds": [
                   "I3"
-                ]
+                ],
+                "epicTaskIds": []
               },
               {
                 "number": 92,
@@ -591,7 +599,8 @@
                 "state": "OPEN",
                 "taskIds": [
                   "I4"
-                ]
+                ],
+                "epicTaskIds": []
               }
             ],
             "unlinked": "연결된 PR 없음"
@@ -772,7 +781,8 @@
                 "state": "MERGED",
                 "taskIds": [
                   "C1"
-                ]
+                ],
+                "epicTaskIds": []
               },
               {
                 "number": 215,
@@ -781,7 +791,8 @@
                 "state": "MERGED",
                 "taskIds": [
                   "C2"
-                ]
+                ],
+                "epicTaskIds": []
               },
               {
                 "number": 219,
@@ -790,7 +801,8 @@
                 "state": "MERGED",
                 "taskIds": [
                   "C3"
-                ]
+                ],
+                "epicTaskIds": []
               },
               {
                 "number": 223,
@@ -799,7 +811,8 @@
                 "state": "MERGED",
                 "taskIds": [
                   "C4"
-                ]
+                ],
+                "epicTaskIds": []
               },
               {
                 "number": 226,
@@ -808,7 +821,8 @@
                 "state": "OPEN",
                 "taskIds": [
                   "C5"
-                ]
+                ],
+                "epicTaskIds": []
               }
             ],
             "unlinked": "연결된 PR 없음"

@@ -126,7 +126,7 @@ export const epicRpc = defineRpc({
     number: issueNumber,
     epic: sourced(epic),
     prs: sourced(z.strictObject({
-      links: z.array(z.strictObject({ number: issueNumber, title: text, url: text, state: text, taskIds: z.array(text) })),
+      links: z.array(z.strictObject({ number: issueNumber, title: text, url: text, state: text, taskIds: z.array(text), epicTaskIds: z.array(text) })),
       /** What a task with no linked PR shows: none, or unknown when the PR list hit its limit. */
       unlinked: z.enum(["연결된 PR 없음", "확인 안 됨 — 목록 잘림"]),
     })),

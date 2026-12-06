@@ -216,6 +216,8 @@ export interface PrLink {
   url: string;
   state: string;
   taskIds: string[];
+  /** `taskIds` when the title also names this epic as `#<issue>`, else empty (R144). */
+  epicTaskIds: string[];
 }
 
 export const sameLogin = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -242,7 +244,8 @@ export function linkPrs(repo: string, issue: number, taskIds: string[], prs: GhP
     );
     const viaBody = [...pr.body.matchAll(CLOSING)].some((m) => Number(m[2]) === issue && (!m[1] || sameLogin(m[1], repo)));
     const ids = taskIds.filter((id) => new RegExp(`(?<![A-Za-z0-9])${escape(id)}(?![A-Za-z0-9])`).test(pr.title));
-    if (viaRef || viaBody || ids.length) links.push({ number: pr.number, title: pr.title, url: pr.url, state: pr.state, taskIds: ids });
+    const namesEpic = new RegExp(`(?<![A-Za-z0-9/#])#${issue}(?![0-9])`).test(pr.title);
+    if (viaRef || viaBody || ids.length) links.push({ number: pr.number, title: pr.title, url: pr.url, state: pr.state, taskIds: ids, epicTaskIds: namesEpic && !/^Revert\b/.test(pr.title) ? ids : [] });
   }
   return links;
 }

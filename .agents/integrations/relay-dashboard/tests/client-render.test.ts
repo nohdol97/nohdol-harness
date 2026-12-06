@@ -696,7 +696,7 @@ test("C59 (R33): task rows show done / current / blocked / wait icons and tones,
   assert.ok(r30.byTestID("task").every((t) => iconOf(t).name !== "SquareDot"), "an ended chain has no current task");
   const closed = clone(epics[41]);
   assert.ok(closed.prs.state !== "unknown");
-  closed.prs.value.links.push({ number: 230, title: "C6 환불 API 어댑터 이전", url: "https://github.com/example/web/pull/230", state: "CLOSED", taskIds: ["C6"] });
+  closed.prs.value.links.push({ number: 230, title: "C6 환불 API 어댑터 이전", url: "https://github.com/example/web/pull/230", state: "CLOSED", taskIds: ["C6"], epicTaskIds: [] });
   const withClosed = await render({ screen: "epic", data: { epic: closed }, remainingOnly: false });
   const chip = (r: Rendered, n: number) => r.byTestID("pr").find((p) => p.text.includes(`#${n}`));
   for (const [n, icon, color] of [[212, "GitMerge", C.foreground], [226, "GitPullRequest", C.accent], [230, "GitPullRequestClosed", C.foregroundMuted]] as const) {
@@ -1962,7 +1962,7 @@ test("C173 (R100·D131): a truncated PR list is one pane-level warn, not one per
   if (hiddenOnly.prs.state === "unknown") throw new Error("fixture");
   hiddenOnly.prs.value.unlinked = "확인 안 됨 — 목록 잘림";
   const openIds = new Set(bodyOf(hiddenOnly).tasks.filter((t) => !t.done).map((t) => t.id));
-  hiddenOnly.prs.value.links = [{ number: 998, title: "open ones", url: "https://github.com/example/web/pull/998", state: "OPEN", taskIds: [...openIds] as string[] }];
+  hiddenOnly.prs.value.links = [{ number: 998, title: "open ones", url: "https://github.com/example/web/pull/998", state: "OPEN", taskIds: [...openIds] as string[], epicTaskIds: [] }];
   const hidden = await render({ screen: "epic", data: { epic: hiddenOnly } });
   assert.ok(hidden.byTestID("task").every((row) => within(row, "pr").length === 1), "every shown row has a PR");
   assert.equal(hidden.byTestID("warn").filter((w) => w.text.includes("목록 잘림")).length, 0, "done rows without a PR are hidden: no line");
@@ -1970,7 +1970,7 @@ test("C173 (R100·D131): a truncated PR list is one pane-level warn, not one per
   assert.equal(shownToo.byTestID("warn").filter((w) => w.text.includes("목록 잘림")).length, 1, "the same rows drawn: the line returns");
   const linked = clone(cut);
   if (linked.prs.state === "unknown") throw new Error("fixture");
-  linked.prs.value.links.push({ number: 999, title: "all", url: "https://github.com/example/web/pull/999", state: "OPEN", taskIds: bodyOf(linked).tasks.map((t) => t.id!) });
+  linked.prs.value.links.push({ number: 999, title: "all", url: "https://github.com/example/web/pull/999", state: "OPEN", taskIds: bodyOf(linked).tasks.map((t) => t.id!), epicTaskIds: [] });
   const full = await render({ screen: "epic", data: { epic: linked } });
   assert.equal(full.byTestID("warn").filter((w) => w.text.includes("목록 잘림")).length, 0, "every shown row has a PR: no line");
 });
@@ -2173,4 +2173,25 @@ test("C268 (R140·B1·D173): the 50-session gauge panel draws only the live S50 
   const src = readFileSync(join(PLUGIN_DIR, "client", "epic.tsx"), "utf8");
   assert.match(src, /<ContextPanel key=\{`\$\{repo\}#\$\{issue\}`\}/, "another epic starts folded");
   assert.match(src, /function ContextPanel\([^)]*\) \{\n  const \[open, setOpen\] = useState\(false\);\n  return <ContextView \{\.\.\.props\} open=\{open\} onToggle=\{\(\) => setOpen\(!open\)\} \/>;/, "the gauge pane draws from its own fold state and a press flips it");
+});
+
+test("C286 (R144): an unfinished task with a MERGED PR naming this epic shows 「체크 누락 — PR #N 머지됨」; done, OPEN and epic-less PRs show nothing", async () => {
+  const base = clone(epics[41]);
+  assert.ok(base.prs.state !== "unknown");
+  const open = bodyOf(base).tasks.find((t) => !t.done && t.id)!;
+  const done = bodyOf(base).tasks.find((t) => t.done && t.id)!;
+  const link = (number: number, state: string, ids: string[]) => ({ number, title: `x (#41 ${ids.join(" ")})`, url: `https://github.com/example/web/pull/${number}`, state, taskIds: ids, epicTaskIds: ids });
+  const warnsOf = async (links: ReturnType<typeof link>[]) => {
+    const e = clone(base);
+    if (e.prs.state === "unknown") throw new Error("fixture");
+    e.prs.value.links = links;
+    const r = await render({ screen: "epic", data: { epic: e }, remainingOnly: false });
+    const row = (id: string) => r.byTestID("task").find((t) => within(t, "data")[0].text === id)!;
+    return { open: within(row(open.id!), "warn").map((w) => w.text), done: within(row(done.id!), "warn").map((w) => w.text) };
+  };
+  assert.deepEqual((await warnsOf([link(65, "MERGED", [open.id!])])).open, ["체크 누락 — PR #65 머지됨"]);
+  assert.deepEqual((await warnsOf([link(60, "MERGED", [open.id!]), link(61, "MERGED", [open.id!])])).open, ["체크 누락 — PR #60, #61 머지됨"]);
+  assert.deepEqual((await warnsOf([link(65, "MERGED", [done.id!])])).done, [], "a done task");
+  assert.deepEqual((await warnsOf([link(65, "OPEN", [open.id!])])).open, [], "an OPEN PR");
+  assert.deepEqual((await warnsOf([{ ...link(65, "MERGED", [open.id!]), epicTaskIds: [] }])).open, [], "no epic number in the title");
 });

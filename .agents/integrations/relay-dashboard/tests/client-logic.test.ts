@@ -10,7 +10,7 @@ import { resumeModalView } from "../client/logic/resume";
 import { approvalsRpc, type ApprovalsOutput } from "../shared/contracts";
 import { QueryClient } from "@tanstack/react-query";
 import { afterRegister, parseIssueNumber, registerRepos, registerRequest, submitRegister } from "../client/logic/issue-register";
-import { controlResultView } from "../client/logic/view";
+import { checkMissing, controlResultView } from "../client/logic/view";
 import { controlResult, registerPreviewOutput, rejectReasons, resumePreviewRpc, stepOutcome, type ControlResult, type RegisterPreviewOutput } from "../shared/control-contracts";
 import type { OverviewOutput } from "../shared/contracts";
 import { HERE, PLUGIN_DIR } from "./helpers";
@@ -358,4 +358,13 @@ test("C265 (R138·R139·R140·D173): foldEnded shows only the live items and fol
   assert.equal(foldLabel("lane", 2), "끝난 레인 2개");
   assert.equal(foldLabel("session", 0), null);
   assert.equal(foldLabel("lane", 0), null);
+});
+
+test("C286 (R144): checkMissing lists the MERGED PRs whose epicTaskIds name an unfinished task", () => {
+  const l = (number: number, state: string, epicTaskIds: string[]) => ({ number, title: "t", url: "u", state, taskIds: epicTaskIds, epicTaskIds });
+  const links = [l(60, "MERGED", ["T8"]), l(61, "OPEN", ["T8"]), l(62, "MERGED", []), l(63, "MERGED", ["T8", "T1"]), l(64, "CLOSED", ["T8"])];
+  assert.deepEqual(checkMissing({ id: "T8", done: false }, links), [60, 63]);
+  assert.deepEqual(checkMissing({ id: "T8", done: true }, links), []);
+  assert.deepEqual(checkMissing({ id: null, done: false }, links), []);
+  assert.deepEqual(checkMissing({ id: "T2", done: false }, links), []);
 });

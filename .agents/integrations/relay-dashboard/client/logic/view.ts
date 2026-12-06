@@ -67,6 +67,12 @@ export function prsByTask(links: PrLinks, taskId: string | null): PrLinks {
   return taskId === null ? [] : links.filter((l) => l.taskIds.includes(taskId));
 }
 
+/** Numbers of MERGED PRs that name this epic and this unfinished task: its checkbox is missing (R144). */
+export function checkMissing(task: { id: string | null; done: boolean }, links: PrLinks): number[] {
+  if (task.done || task.id === null) return [];
+  return links.filter((l) => l.state === "MERGED" && l.epicTaskIds.includes(task.id!)).map((l) => l.number);
+}
+
 export function epicWidePrs(links: PrLinks): PrLinks {
   return links.filter((l) => l.taskIds.length === 0);
 }

@@ -41,7 +41,7 @@ A C number gets `수동 — <reason>` in its `## 테스트` row only when its ou
 
 ## 5. Running T0
 
-1. **Survey and declare first.** Run the orchestrate in-flight survey (0-2 item 7). Declare T0 on the issue like any other task. Read the issue body again immediately before `gh issue edit`, because two sessions editing it means the last writer wins.
+1. **Survey and declare first.** Run the orchestrate in-flight survey (0-2 item 7). Declare T0 on the issue like any other task. Edit the issue body only through `epic-body.py` (`set`/`tick` — work-tracker SKILL.md), which re-reads it immediately before writing, because two sessions editing it means the last writer wins.
 2. **One branch and one PR** (`branch-workflow`), owned by an implementer. `architect` writes specs but never product code. On the root harness repository, T0 is one direct-to-`main` commit (§5), and the review runs before that commit.
 3. **Review, then merge.** The `team-review` Scaffold check runs before merge, followed by Session merge.
 4. **Update the issue.** Tick T0. Fill the `## 테스트` rows with the merged test ids. Leave a progress-log comment whose 다음 is the first implementation task, so that the log and the body name a single resume point.

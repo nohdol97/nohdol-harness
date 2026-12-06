@@ -138,6 +138,7 @@
 | [2026-11-30-windows-site-fixes](specs/2026-11-30-windows-site-fixes.md) | 구현됨 | 사내 Windows 큐 6건 — `session-handoff_test` hang(트리 종료), `push-gate`(사내 루트 push 차단), `suite-slot` `.cmd` 해석, tdd-gate `*.e2e.*`, spawn 긴 프롬프트 파일 인계·cp949 오류 문구, `setup.py` cp949 출력 | — |
 | [2026-11-29-pending-gate-hook](specs/2026-11-29-pending-gate-hook.md) | 구현됨 | `.agents/hooks/pending-gate.py`, `.claude/settings.json`, R21 — Paseo 주 세션이 대기 기록 없이 AskUserQuestion을 부르면 차단(서브에이전트·Paseo 밖·판정 불가는 통과, 30분 mtime 창) | — |
 | [2026-12-06-handoff-archive-predecessor](specs/2026-12-06-handoff-archive-predecessor.md) | 구현됨(HA-C6·HA-C11 실환경 관측 대기 — 끝낸 세션 닫기 개정 포함) | `.agents/hooks/session-handoff.py spawn`·`close`·`retire` — 후속을 연 앞 세션, 후속 없이 체인을 끝낸 이어달리기 세션이 마지막 턴을 끝내고 유휴가 되면 그 탭을 보관(`paseo archive`, `--force` 없음, 사용자 답 대기 중이면 제외) | — |
+| [2026-12-06-epic-body-helper](specs/2026-12-06-epic-body-helper.md) | 구현됨 | `.agents/hooks/epic-body.py`, `work-tracker`·`branch-workflow` 「Session merge」 6항, 관제 R144 — 에픽 본문 체크·재작성·생성 도우미(lint·동시 편집 확인 내장)와 머지 직후 체크, 관제 「체크 누락」 표시 | — |
 
 ## 운영 절차 — `docs/runbooks/`
 

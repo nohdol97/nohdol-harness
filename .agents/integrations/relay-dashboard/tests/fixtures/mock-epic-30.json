@@ -163,7 +163,8 @@
               "state": "MERGED",
               "taskIds": [
                 "T1"
-              ]
+              ],
+              "epicTaskIds": []
             },
             {
               "number": 304,
@@ -172,7 +173,8 @@
               "state": "MERGED",
               "taskIds": [
                 "T2"
-              ]
+              ],
+              "epicTaskIds": []
             },
             {
               "number": 307,
@@ -181,7 +183,8 @@
               "state": "MERGED",
               "taskIds": [
                 "T3"
-              ]
+              ],
+              "epicTaskIds": []
             }
           ],
           "unlinked": "연결된 PR 없음"
