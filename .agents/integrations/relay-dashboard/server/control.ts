@@ -9,9 +9,9 @@ import {
 } from "../shared/control-contracts";
 import { delivery, type Sent } from "../shared/delivery";
 import { impactAge } from "../shared/impact";
-import { AGENT_ID, REPO, repoKey } from "../shared/patterns";
+import { AGENT_ID, repoKey } from "../shared/patterns";
 import { validateConfig, type Config } from "./config";
-import { epicLabel } from "./epic-label";
+import { epicLabel, epicOfLabel } from "./epic-label";
 import { fileOps, openGuarded, retrying } from "./file-guard";
 import { EPIC_LABEL, WORKSPACE_ID, sendableText, type ExecOutcome, type Executor, type ReadCommand, type Tools } from "./executor";
 import { NOT_FOUND_STDERR, registerFingerprint, registerVerdict } from "./issue-register";
@@ -640,11 +640,10 @@ export function createControl({ exec, readSettings, now = Date.now, files = file
     };
     const out: { repo: string; issue: number }[] = [];
     for (const label of new Set(list.value.flatMap((a) => a.labels["relay-epic"] ?? []))) {
-      const epic = Buffer.from(label, "hex").toString("utf8");
-      const at = epic.lastIndexOf("#");
-      const issue = Number(epic.slice(at + 1));
-      const repo = config.repositories.value.find((r) => repoKey(r) === repoKey(epic.slice(0, at)));
-      if (epicLabel(epic) !== label || at < 0 || !REPO.test(epic.slice(0, at)) || !/^[1-9][0-9]*$/.test(epic.slice(at + 1)) || !Number.isSafeInteger(issue) || !repo) continue;
+      const parsed = epicOfLabel(label);
+      const repo = parsed && config.repositories.value.find((r) => repoKey(r) === repoKey(parsed.repo));
+      if (!parsed || !repo) continue;
+      const { issue } = parsed;
       const infos = new Map(chainMembers(list.value, label).map((a) => {
         const t = new Date(depth(a) * 1000).toISOString();
         return [a.id, { Id: a.id, Name: a.name, Provider: "", Model: null, Status: a.status, Archived: false, CreatedAt: t, UpdatedAt: t }] as const;

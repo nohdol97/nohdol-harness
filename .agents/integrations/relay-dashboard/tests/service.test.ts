@@ -319,7 +319,8 @@ test("C14·C15·C13: epic detail from the real #43 shapes — chain, pause marke
   world.sessions = [
     { id: id(2), epic: `${REPO}#1`, from: id(1), alive: true, created: NOW - 1 * DAY },
     { id: id(1), epic: `${REPO}#1`, alive: false, created: NOW - 2 * DAY },
-    { id: id(3), from: id(2), alive: true, created: NOW },
+    // Unlabelled and not a successor (one would end id(2) — R145, C288): joins no epic.
+    { id: id(3), alive: true, created: NOW },
   ];
   marker(root, id(2), "after-task");
   const { service } = setup({ harnessRoot: root, repositories: [REPO] }, world);

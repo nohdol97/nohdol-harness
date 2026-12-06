@@ -423,6 +423,7 @@
                 "endedAt": "2026-11-27T02:48:00.000Z",
                 "predecessorId": null,
                 "successorId": "00000000-0000-4000-8000-000000000702",
+                "successorEpic": null,
                 "reason": "후속 세션으로 교대",
                 "context": {
                   "state": "fresh",
@@ -445,6 +446,7 @@
                 "endedAt": "2026-11-27T07:02:00.000Z",
                 "predecessorId": "00000000-0000-4000-8000-000000000701",
                 "successorId": null,
+                "successorEpic": null,
                 "reason": "완료",
                 "context": {
                   "state": "fresh",
@@ -623,6 +625,7 @@
                 "endedAt": "2026-11-29T01:05:00.000Z",
                 "predecessorId": null,
                 "successorId": "00000000-0000-4000-8000-000000001202",
+                "successorEpic": null,
                 "reason": "후속 세션으로 교대",
                 "context": {
                   "state": "fresh",
@@ -645,6 +648,7 @@
                 "endedAt": null,
                 "predecessorId": "00000000-0000-4000-8000-000000001201",
                 "successorId": null,
+                "successorEpic": null,
                 "reason": null,
                 "context": {
                   "state": "fresh",
@@ -845,6 +849,7 @@
                 "endedAt": "2026-11-29T01:41:00.000Z",
                 "predecessorId": null,
                 "successorId": "00000000-0000-4000-8000-000000004102",
+                "successorEpic": null,
                 "reason": "후속 세션으로 교대",
                 "context": {
                   "state": "fresh",
@@ -867,6 +872,7 @@
                 "endedAt": "2026-11-29T03:30:00.000Z",
                 "predecessorId": "00000000-0000-4000-8000-000000004101",
                 "successorId": "00000000-0000-4000-8000-000000004103",
+                "successorEpic": null,
                 "reason": "후속 세션으로 교대",
                 "context": {
                   "state": "fresh",
@@ -889,6 +895,7 @@
                 "endedAt": null,
                 "predecessorId": "00000000-0000-4000-8000-000000004102",
                 "successorId": null,
+                "successorEpic": null,
                 "reason": null,
                 "context": {
                   "state": "fresh",

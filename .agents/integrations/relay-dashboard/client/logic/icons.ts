@@ -25,6 +25,7 @@ export const STATE_ICON: Record<ChainState | "unknown", IconEntry> = {
   "종료 · 현재 태스크 뒤 멈춤": entry("Square", "idle", "현재 태스크 뒤 멈춤"),
   "종료 · 사용자 중지": entry("Square", "idle", "사용자 중지"),
   "종료 · 원인 확인 안 됨": entry("Square", "idle", "원인 확인 안 됨"),
+  "다른 에픽에서 이어짐": entry("Repeat", "idle", "다른 에픽에서 이어짐"),
   "세션 없음": entry("CircleDashed", "idle", "세션 없음"),
   "완료": entry("Check", "done", "완료"),
   unknown: entry("CircleHelp", "idle", "확인 안 됨"),
@@ -40,6 +41,7 @@ export const NODE_ICON: Record<"종료" | "진행 중" | "응답 대기" | "예�
 export const REASON_ICON: Record<(typeof endReasons)[number], IconEntry> = {
   "완료": entry("Check", "done", "완료"),
   "후속 세션으로 교대": entry("Repeat", "idle", "교대"),
+  "다른 에픽으로 교대": entry("Repeat", "idle", "다른 에픽 교대"),
   "현재 태스크 뒤 멈춤": entry("CirclePause", "idle", "태스크 뒤 멈춤"),
   "사용자 중지": entry("OctagonX", "danger", "사용자 중지"),
   "원인 확인 안 됨": entry("CircleHelp", "idle", "원인 확인 안 됨"),

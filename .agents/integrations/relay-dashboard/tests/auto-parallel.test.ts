@@ -151,6 +151,12 @@ test("C245 (R130): the tick reads one ls, no snapshot and no cache file; only an
     };
     return w;
   };
+  // R145: LAST is idle (alive by R8) but its successor went on under an epic outside the list — #43 is not a candidate.
+  const movedOn = () => {
+    const w = world();
+    w.sessions.push({ id: LANE_T5, alive: true, epic: "o/other#59", from: LAST, created: NOW - MIN });
+    return w;
+  };
   const cases: [string, ControlWorld][] = [
     ["main chain's last session ended, a lane alive (R126)", ended],
     ["lane only, no main chain session", laneOnly],
@@ -160,6 +166,7 @@ test("C245 (R130): the tick reads one ls, no snapshot and no cache file; only an
     ["#<n> not a number", badEpic("o/r#abc")],
     ["#0", badEpic("o/r#0")],
     ["repository outside the list", badEpic("o/other#43")],
+    ["C289 (R145): the live-looking idle last session handed off under another epic", movedOn()],
   ];
   for (const [name, w] of cases) {
     const s = setupControl(w);

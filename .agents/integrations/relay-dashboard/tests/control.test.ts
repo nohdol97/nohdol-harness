@@ -11,7 +11,7 @@ import { workspaceTitle } from "../server/model";
 import { approvalsRpc, epicRpc, type ApprovalsOutput, type EpicOutput } from "../shared/contracts";
 import { approveRpc, controlResult, type ControlResult } from "../shared/control-contracts";
 import { delivery } from "../shared/delivery";
-import { cardOutcome, controlResultView, goneRecordKeys, outcomeView } from "../client/logic/view";
+import { cardOutcome, chainControls, controlResultView, goneRecordKeys, outcomeView } from "../client/logic/view";
 import {
   ControlWorld, ENVELOPE, EPIC, ISSUE, LAST, NEW, NEXT, NOW, OWNER, REPO, SUCC, STOP_TEXT, TITLE,
   markerPath, setupControl, writeMarker, writeRecord,
@@ -362,7 +362,7 @@ function epicWith(pause: { honored: boolean } | null, ownerAlive: boolean): Epic
   const unknown = { state: "unknown", source: "github", checkedAt: at, reason: "확인 안 됨", detail: "" };
   const node = {
     agentId: OWNER, name: "세션", provider: "claude", model: null, status: ownerAlive ? "idle" : "closed", alive: ownerAlive,
-    createdAt: at, endedAt: ownerAlive ? null : at, predecessorId: null, successorId: null, reason: null,
+    createdAt: at, endedAt: ownerAlive ? null : at, predecessorId: null, successorId: null, successorEpic: null, reason: null,
     context: { state: "unknown", source: "context", checkedAt: at, reason: "확인 안 됨", detail: "" },
   };
   return epicRpc.output.parse({
@@ -1515,4 +1515,51 @@ test("C262 (R137): a parallel or resume run queued behind another request's 4 in
     assert.match(out.status === "failed" ? out.detail : "", /확인 안 됨 — 실행하지 않음, 다시 읽기$/, name);
     assert.equal(s.started.filter((a) => a[0] === "run").length, 0, `${name}: no paseo run`);
   }
+});
+
+// ---- C289 (R145·R14): the screen opens resume only where the gate would not refuse it with has-successor ----
+
+test("C289 (R145): a successor under another epic closes resume on the screen, as the gate refuses it", async () => {
+  const OTHER = "aaaaaaaa-0000-4000-8000-0000000000a9";
+  const crossEpic = () => {
+    const w = new ControlWorld();
+    w.sessions.push({ id: SUCC, alive: true, epic: `${REPO}#59`, from: LAST, created: NOW - 10 * MIN });
+    w.sessions.push({ id: OTHER, alive: true, epic: `${REPO}#59`, from: SUCC, created: NOW - MIN });
+    return w;
+  };
+  const unlabelled = () => {
+    const w = new ControlWorld();
+    w.sessions.push({ id: SUCC, alive: true, from: LAST, created: NOW - MIN });
+    return w;
+  };
+  // A live lane makes the state 진행 중 (R126); the last session still handed off, so resume stays closed (R14·R145).
+  const withLane = () => {
+    const w = crossEpic();
+    w.sessions.push({ id: "aaaaaaaa-0000-4000-8000-0000000000b1", alive: true, epic: EPIC, task: "T4", created: NOW - 5 * MIN });
+    return w;
+  };
+  const cases: [string, ControlWorld, boolean][] = [
+    ["no successor", new ControlWorld(), true], ["#59 successor", crossEpic(), false], ["unlabelled successor", unlabelled(), false],
+    ["#59 successor + live lane", withLane(), false],
+  ];
+  for (const [name, w, opens] of cases) {
+    const s = setupControl(w);
+    const detail = epicRpc.output.parse(await s.service.epic({ repo: REPO, issue: ISSUE }));
+    const controls = chainControls(detail, false);
+    const preview = await s.control.resumePreview({ repo: REPO, issue: ISSUE });
+    assert.equal(controls.resume, opens, `${name}: the screen's resume`);
+    assert.equal(preview.blocked === "has-successor", !opens, `${name}: the gate agrees with the screen`);
+    if (!opens) {
+      assert.equal(detail.state.state !== "unknown" && detail.state.value, name.endsWith("live lane") ? "진행 중" : "다른 에픽에서 이어짐", name);
+      assert.ok(!controls.hint?.includes("재개로 새 세션을 띄웁니다"), `${name}: hint ${controls.hint}`);
+    }
+  }
+  const s = setupControl(crossEpic());
+  const detail = epicRpc.output.parse(await s.service.epic({ repo: REPO, issue: ISSUE }));
+  assert.ok(detail.chain.state !== "unknown");
+  const last = detail.chain.value.nodes.at(-1)!;
+  assert.deepEqual([last.agentId, last.alive, last.successorId, last.successorEpic, last.reason], [LAST, false, SUCC, `${REPO}#59`, "다른 에픽으로 교대"]);
+  assert.equal(chainControls(detail, false).hint, `다른 에픽에서 이어짐 — ${REPO}#59 카드에서 제어`);
+  const bare = epicRpc.output.parse(await setupControl(unlabelled()).service.epic({ repo: REPO, issue: ISSUE }));
+  assert.equal(chainControls(bare, false).hint, "다른 에픽에서 이어짐 — 후속 세션 탭에서 제어");
 });

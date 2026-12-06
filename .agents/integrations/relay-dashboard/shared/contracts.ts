@@ -14,9 +14,9 @@ const text = z.string().max(65_536);
 export const unknownReasons = ["설정 필요", "확인 안 됨", "신뢰 안 됨"] as const;
 export const sources = ["github", "paseo", "harness", "context"] as const;
 export const chainStates = [
-  "완료", "세션 없음", "응답 대기", "종료 · 사용자 중지", "종료 · 현재 태스크 뒤 멈춤", "멈춤 예약됨", "종료 · 원인 확인 안 됨", "진행 중",
+  "완료", "세션 없음", "응답 대기", "종료 · 사용자 중지", "종료 · 현재 태스크 뒤 멈춤", "멈춤 예약됨", "종료 · 원인 확인 안 됨", "다른 에픽에서 이어짐", "진행 중",
 ] as const;
-export const endReasons = ["완료", "후속 세션으로 교대", "현재 태스크 뒤 멈춤", "사용자 중지", "원인 확인 안 됨"] as const;
+export const endReasons = ["완료", "후속 세션으로 교대", "다른 에픽으로 교대", "현재 태스크 뒤 멈춤", "사용자 중지", "원인 확인 안 됨"] as const;
 /** Why a task is not a parallel candidate, in the order of the 「병렬 가능 판정」 table (R45); server/parallel.ts re-exports it. */
 export const parallelReasons = ["deps-unparsed", "deps-pending", "t0-hold", "held-lane", "held-main", "declared", "pr-open"] as const;
 export type ParallelReason = (typeof parallelReasons)[number];
@@ -110,6 +110,8 @@ const node = z.strictObject({
   endedAt: time.nullable(),
   predecessorId: agentId.nullable(),
   successorId: agentId.nullable(),
+  /** R145: `owner/repo#n` of a successor filed under another epic label. */
+  successorEpic: z.string().max(300).nullable(),
   reason: z.enum(endReasons).nullable(),
   context: sourced(context),
 });

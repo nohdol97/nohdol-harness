@@ -1,4 +1,5 @@
 import { STALE_AFTER_MS } from "../shared/contracts";
+import { epicOfLabel } from "./epic-label";
 // Pure state model (spec R6–R9, R22): GitHub text, Paseo agents and harness records in, screen values out.
 
 export const RECENT_CLOSED_MS = 7 * 24 * 60 * 60_000;
@@ -270,7 +271,7 @@ export interface InspectInfo {
   UpdatedAt: string;
 }
 
-export type EndReason = "완료" | "후속 세션으로 교대" | "현재 태스크 뒤 멈춤" | "사용자 중지" | "원인 확인 안 됨";
+export type EndReason = "완료" | "후속 세션으로 교대" | "다른 에픽으로 교대" | "현재 태스크 뒤 멈춤" | "사용자 중지" | "원인 확인 안 됨";
 
 export interface ChainNode {
   agentId: string;
@@ -283,6 +284,8 @@ export interface ChainNode {
   endedAt: string | null;
   predecessorId: string | null;
   successorId: string | null;
+  /** R145: the epic (`owner/repo#n`) of a successor filed under another `relay-epic` label; null otherwise or when unreadable. */
+  successorEpic: string | null;
   reason: EndReason | null;
 }
 
@@ -293,8 +296,14 @@ export function chainMembers(agents: LsAgent[], label: string): LsAgent[] {
   return agents.filter((a) => a.labels["relay-epic"] === label);
 }
 
-/** Agents sharing the epic's `relay-epic` label, linked by `handoff-from`, ordered by inspect `CreatedAt`; a node with a successor is ended (R143). */
-export function buildChain(agents: LsAgent[], label: string, inspects: Map<string, InspectInfo>): ChainNode[] {
+/** The contract's cap on `successorEpic` (shared/contracts.ts): a longer epic is shown as unreadable, not sent. */
+const SUCCESSOR_EPIC_MAX = 300;
+
+/**
+ * Agents sharing the epic's `relay-epic` label, linked by `handoff-from`, ordered by inspect `CreatedAt`; a node with a successor
+ * is ended (R143). `all` is the whole `ls`: a successor outside the group (another epic label or none) also ends the node (R145).
+ */
+export function buildChain(agents: LsAgent[], label: string, inspects: Map<string, InspectInfo>, all: LsAgent[] = agents): ChainNode[] {
   const members = chainMembers(agents, label);
   const ids = new Set(members.map((m) => m.id));
   const nodes = members.map((m): ChainNode => {
@@ -313,6 +322,7 @@ export function buildChain(agents: LsAgent[], label: string, inspects: Map<strin
       endedAt: alive ? null : info.UpdatedAt,
       predecessorId: from && ids.has(from) ? from : null,
       successorId: null,
+      successorEpic: null,
       reason: null,
     };
   });
@@ -323,6 +333,19 @@ export function buildChain(agents: LsAgent[], label: string, inspects: Map<strin
       // R143: handing off is end evidence; Paseo leaves the predecessor idle, not closed (U11).
       node.successorId = next.agentId;
       node.reason = "후속 세션으로 교대";
+      node.alive = false;
+      node.endedAt ??= inspects.get(node.agentId)!.UpdatedAt;
+      continue;
+    }
+    // R145: the same end evidence the resume gate (R14 has-successor) reads globally, so the screen never offers a refused resume.
+    const away = all
+      .filter((a) => a.id !== node.agentId && !ids.has(a.id) && a.labels["handoff-from"] === node.agentId)
+      .sort((a, b) => a.id.localeCompare(b.id))[0];
+    if (away) {
+      node.successorId = away.id;
+      const epic = epicOfLabel(away.labels["relay-epic"])?.epic ?? null;
+      node.successorEpic = epic && epic.length <= SUCCESSOR_EPIC_MAX ? epic : null;
+      node.reason = "다른 에픽으로 교대";
       node.alive = false;
       node.endedAt ??= inspects.get(node.agentId)!.UpdatedAt;
     }
@@ -353,9 +376,9 @@ export function buildLanes(
     const task = rootOf(m).labels["relay-task"] ?? null;
     groups.set(task, [...(groups.get(task) ?? []), m]);
   }
-  const lanes = [...groups].flatMap(([task, group]) => (task === null ? [] : [{ task, nodes: buildChain(group, label, inspects) }]));
+  const lanes = [...groups].flatMap(([task, group]) => (task === null ? [] : [{ task, nodes: buildChain(group, label, inspects, agents) }]));
   lanes.sort((a, b) => Date.parse(a.nodes[0].createdAt) - Date.parse(b.nodes[0].createdAt) || a.task.localeCompare(b.task));
-  return { main: buildChain(groups.get(null)!, label, inspects), lanes };
+  return { main: buildChain(groups.get(null)!, label, inspects, agents), lanes };
 }
 
 export type ChainState =
@@ -366,6 +389,7 @@ export type ChainState =
   | "종료 · 현재 태스크 뒤 멈춤"
   | "멈춤 예약됨"
   | "종료 · 원인 확인 안 됨"
+  | "다른 에픽에서 이어짐"
   | "진행 중";
 
 export interface Marker {
@@ -378,7 +402,7 @@ export interface ChainInput {
   paseoKnown: boolean;
   issueClosed: boolean;
   checklist: { done: number; total: number };
-  last: { alive: boolean } | null;
+  last: { alive: boolean; reason?: EndReason | null } | null;
   /** R126: a parallel lane has a live session; the main chain's `last` alone would call the epic ended. */
   laneAlive: boolean;
   /** undefined: the pending records could not be read. */
@@ -394,6 +418,8 @@ export function deriveChainState(i: ChainInput): ChainState | { unknown: "paseo"
   // R126: a live lane keeps the epic in progress when the main chain has no live session, whatever its end marker says.
   if (i.laneAlive && !i.last?.alive) return "진행 중";
   if (!i.last) return "세션 없음";
+  // R145: the last session already went on under another epic — its markers and records no longer speak for this epic.
+  if (i.last.reason === "다른 에픽으로 교대") return "다른 에픽에서 이어짐";
   if (i.last.alive) {
     if (i.pendingCount === undefined) return { unknown: "harness" };
     if (i.pendingCount > 0) return "응답 대기";
@@ -433,6 +459,7 @@ const GROUP: Record<ChainState, number> = {
   "종료 · 사용자 중지": 2,
   "종료 · 현재 태스크 뒤 멈춤": 2,
   "종료 · 원인 확인 안 됨": 2,
+  "다른 에픽에서 이어짐": 2,
   "세션 없음": 2,
   완료: 3,
 };

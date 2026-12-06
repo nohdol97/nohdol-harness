@@ -195,13 +195,16 @@ function inspects(): Map<string, InspectInfo> {
 test("C15: chain follows relay-epic + handoff-from in CreatedAt order; unlabelled agents join no epic", () => {
   const label = epicLabel("o/r#43");
   const chain = buildChain(agents(label), label, inspects());
+  // D is unlabelled: not a node, yet as C's successor it ends C (R145 — the resume gate reads it the same way).
   assert.deepEqual(chain.map((n) => [n.agentId, n.predecessorId, n.successorId]), [
-    [A, null, B], [B, A, C], [C, B, null],
+    [A, null, B], [B, A, C], [C, B, D],
   ]);
-  assert.deepEqual(chain.map((n) => n.reason), ["후속 세션으로 교대", "후속 세션으로 교대", null]);
-  assert.deepEqual(chain.map((n) => n.alive), [false, false, true], "B is closed in ls although not archived");
+  assert.deepEqual(chain.map((n) => n.reason), ["후속 세션으로 교대", "후속 세션으로 교대", "다른 에픽으로 교대"]);
+  assert.deepEqual(chain.map((n) => n.alive), [false, false, false], "B is closed in ls although not archived");
   assert.equal(chain[0].endedAt, "2026-11-29T01:30:00.000Z");
-  assert.equal(chain[2].endedAt, null);
+  assert.equal(chain[2].endedAt, "2026-11-29T03:30:00.000Z");
+  const own = buildChain(agents(label).filter((a) => a.id !== D), label, inspects());
+  assert.deepEqual([own[2].successorId, own[2].alive, own[2].endedAt], [null, true, null], "without D the idle last session runs");
   assert.deepEqual(buildChain(agents(label), epicLabel("o/r#44"), inspects()), []);
   const real = fixture<LsAgent[]>("paseo-ls.json");
   const realLabel = epicLabel("nohdol97/nohdol-harness#43");
@@ -213,7 +216,7 @@ test("C15: chain follows relay-epic + handoff-from in CreatedAt order; unlabelle
 test("C281 (R143): a session with a successor in its chain is ended though Paseo still says idle; the last idle one stays alive", () => {
   const label = epicLabel("o/r#43");
   const idle = new Map([...inspects()].map(([id, v]) => [id, { ...v, Status: "idle", Archived: false }]));
-  const ls = agents(label).map((a) => ({ ...a, status: "idle" }));
+  const ls = agents(label).filter((a) => a.id !== D).map((a) => ({ ...a, status: "idle" }));
   const chain = buildChain(ls, label, idle);
   assert.deepEqual(chain.map((n) => [n.agentId, n.alive]), [[A, false], [B, false], [C, true]], "A and B handed off, C runs");
   assert.deepEqual(chain.map((n) => n.reason), ["후속 세션으로 교대", "후속 세션으로 교대", null]);
@@ -319,4 +322,107 @@ test("C285 (R144): epicTaskIds names a task only when the title also names this 
   const at = (issue: number, ids: string[]) => linkPrs("o/r", issue, ids, prs as any, ["nohdol97"]).map((l) => [l.number, l.taskIds, l.epicTaskIds]);
   assert.deepEqual(at(55, ["T8", "T1a"]), [[1, ["T8"], ["T8"]], [2, ["T8"], []], [3, ["T8"], []], [4, ["T1a"], ["T1a"]], [5, ["T8"], []], [6, ["T8"], []], [7, ["T8"], []]]);
   assert.deepEqual(at(45, ["T8"]).filter(([n]) => n === 1), [[1, ["T8"], []]], "another epic: the task ID alone still links (R7) but names no task of this epic");
+});
+
+// ---- R145: a successor filed under another epic (malmun #55 → #59, 2026-12-06) ----
+
+const E55 = epicLabel("o/r#55");
+const E59 = epicLabel("o/r#59");
+
+/** A (#55, ended) → B (#59, idle, archived) → C (#59, running): #55's chain cannot see B under its own label. */
+function crossEpic(aStatus = "closed"): { ls: LsAgent[]; infos: Map<string, InspectInfo> } {
+  const [shape] = fixture<LsAgent[]>("paseo-ls.json");
+  const a = (id: string, labels: Record<string, string>, status: string) => ({ ...shape, id, labels, status, name: id.slice(-1) });
+  const real = fixture<Record<string, any>>("paseo-inspect.json");
+  const [alive] = Object.values(real);
+  const info = { ...alive, Id: A, Status: aStatus, Archived: aStatus === "closed", CreatedAt: "2026-12-06T07:43:30.000Z", UpdatedAt: "2026-12-06T08:21:06.000Z" };
+  return {
+    ls: [
+      a(A, { "relay-epic": E55 }, aStatus),
+      a(B, { "relay-epic": E59, "handoff-from": A }, "idle"),
+      a(C, { "relay-epic": E59, "handoff-from": B }, "running"),
+    ],
+    infos: new Map([[A, info as InspectInfo]]),
+  };
+}
+
+test("C288 (R145): a successor under another epic label ends the node and names that epic", () => {
+  const { ls, infos } = crossEpic();
+  const { main } = buildLanes(ls, E55, infos);
+  assert.deepEqual(main.map((n) => n.agentId), [A], "B and C are #59's nodes, not #55's");
+  assert.deepEqual([main[0].alive, main[0].successorId, main[0].successorEpic, main[0].reason], [false, B, "o/r#59", "다른 에픽으로 교대"]);
+
+  const idle = crossEpic("idle");
+  const live = buildLanes(idle.ls, E55, idle.infos).main[0];
+  assert.deepEqual([live.alive, live.endedAt, live.reason], [false, "2026-12-06T08:21:06.000Z", "다른 에픽으로 교대"],
+    "an idle tip that handed off to another epic is ended at its own UpdatedAt");
+
+  const bare = crossEpic("idle");
+  bare.ls[1] = { ...bare.ls[1], labels: { "handoff-from": A } };
+  const unlabelled = buildLanes(bare.ls, E55, bare.infos).main[0];
+  assert.deepEqual([unlabelled.alive, unlabelled.successorId, unlabelled.successorEpic], [false, B, null], "an unlabelled successor still ends it");
+
+  const odd = crossEpic("idle");
+  odd.ls[1] = { ...odd.ls[1], labels: { "relay-epic": "7a7a", "handoff-from": A } };
+  assert.equal(buildLanes(odd.ls, E55, odd.infos).main[0].successorEpic, null, "a label that is not owner/repo#n is not shown");
+});
+
+test("C288 (R145): an in-chain successor wins and carries no epic; a lane's last session follows the same rule", () => {
+  const label = epicLabel("o/r#43");
+  const chain = buildChain(agents(label).filter((a) => a.id !== D), label, inspects());
+  assert.deepEqual(chain.map((n) => [n.reason, n.successorEpic]), [["후속 세션으로 교대", null], ["후속 세션으로 교대", null], [null, null]]);
+
+  const { ls, infos } = crossEpic("idle");
+  ls[0] = { ...ls[0], labels: { ...ls[0].labels, "relay-task": "T3" } };
+  const split = buildLanes(ls, E55, infos);
+  assert.deepEqual(split.lanes.map((l) => [l.task, l.nodes.map((n) => [n.alive, n.reason])]), [["T3", [[false, "다른 에픽으로 교대"]]]],
+    "a lane re-filed under another epic has no live node");
+});
+
+test("C288 (R145): the chain state of a tip that went on under another epic outranks markers and records, not 완료 or a live lane", () => {
+  const moved = { alive: false, reason: "다른 에픽으로 교대" as const };
+  const base = { paseoKnown: true, issueClosed: false, checklist: { done: 1, total: 3 }, last: moved, pendingCount: 0, marker: null, laneAlive: false } as const;
+  const cases: [string, Parameters<typeof deriveChainState>[0], ReturnType<typeof deriveChainState>][] = [
+    ["moved on", base, "다른 에픽에서 이어짐"],
+    ["moved on + stop marker", { ...base, marker: { reason: "stop", honored: true } }, "다른 에픽에서 이어짐"],
+    ["moved on + honored after-task", { ...base, marker: { reason: "after-task", honored: true } }, "다른 에픽에서 이어짐"],
+    ["moved on + unreadable marker", { ...base, marker: undefined }, "다른 에픽에서 이어짐"],
+    ["moved on + live lane", { ...base, laneAlive: true }, "진행 중"],
+    ["moved on + issue closed", { ...base, issueClosed: true }, "완료"],
+    ["in-chain handoff is not moved on", { ...base, last: { alive: false, reason: "후속 세션으로 교대" } }, "종료 · 원인 확인 안 됨"],
+  ];
+  for (const [name, input, expected] of cases) assert.deepEqual(deriveChainState(input), expected, name);
+});
+
+test("C288 (R145): of several outside successors the first by agent id wins; an in-group successor beats an outside one; an over-long epic is not sent", () => {
+  const X5 = "aaaaaaaa-0000-4000-8000-000000000005";
+  const X9 = "aaaaaaaa-0000-4000-8000-000000000009";
+  const two = crossEpic("idle");
+  two.ls.splice(1, 0, { ...two.ls[1], id: X9, labels: { "relay-epic": epicLabel("o/r#61"), "handoff-from": A } });
+  two.ls.push({ ...two.ls[1], id: X5, labels: { "relay-epic": epicLabel("o/r#60"), "handoff-from": A } });
+  const outside = two.ls.filter((a) => a.labels["handoff-from"] === A).map((a) => a.id);
+  assert.deepEqual(outside, [X9, B, X5], "ls lists the larger id first, so an unsorted pick would be wrong");
+  assert.deepEqual([buildLanes(two.ls, E55, two.infos).main[0].successorId, buildLanes(two.ls, E55, two.infos).main[0].successorEpic], [B, "o/r#59"]);
+
+  const mixed = crossEpic("idle");
+  const M = "aaaaaaaa-0000-4000-8000-000000000008";
+  mixed.ls.push({ ...mixed.ls[0], id: M, status: "idle", labels: { "relay-epic": E55, "handoff-from": A } });
+  mixed.infos.set(M, { ...mixed.infos.get(A)!, Id: M, Status: "idle", Archived: false, CreatedAt: "2026-12-06T08:30:00.000Z" });
+  const main = buildLanes(mixed.ls, E55, mixed.infos).main;
+  assert.deepEqual(main.map((n) => [n.agentId, n.successorId, n.successorEpic, n.reason]), [[A, M, null, "후속 세션으로 교대"], [M, null, null, null]]);
+
+  const long = crossEpic();
+  long.ls[1] = { ...long.ls[1], labels: { "relay-epic": epicLabel(`o/${"r".repeat(300)}#59`), "handoff-from": A } };
+  const node = buildLanes(long.ls, E55, long.infos).main[0];
+  assert.deepEqual([node.alive, node.successorId, node.successorEpic], [false, B, null]);
+});
+
+test("C288 (R145): 다른 에픽에서 이어짐 sorts with the ended states", () => {
+  const cards = [
+    { state: "완료" as const, updatedAt: "2026-12-06T09:00:00.000Z" },
+    { state: "다른 에픽에서 이어짐" as const, updatedAt: "2026-12-06T08:00:00.000Z" },
+    { state: "종료 · 원인 확인 안 됨" as const, updatedAt: "2026-12-06T07:00:00.000Z" },
+    { state: "진행 중" as const, updatedAt: "2026-12-06T06:00:00.000Z" },
+  ];
+  assert.deepEqual(sortCards(cards).map((c) => c.state), ["진행 중", "다른 에픽에서 이어짐", "종료 · 원인 확인 안 됨", "완료"]);
 });

@@ -339,6 +339,7 @@ test("C242 (R126): 「진행 중」 held only by a lane shows 「병렬 레인 �
   assert.equal(laneOnly(main), false);
   assert.equal(heroView(main).label, "지금 S2 처리 중");
   assert.deepEqual(plannedNode("진행 중", false), { label: "100k 도달 시 생성" });
+  assert.equal(plannedNode("다른 에픽에서 이어짐"), null, "C288 (R145): the chain goes on under another epic, not here");
   assert.deepEqual(taskStatus(main, undefined, Date.parse(AT)).map((t) => t.status), ["done", "current", "wait"]);
 });
 

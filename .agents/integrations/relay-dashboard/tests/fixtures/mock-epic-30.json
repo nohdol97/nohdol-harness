@@ -207,6 +207,7 @@
               "endedAt": "2026-11-28T06:02:00.000Z",
               "predecessorId": null,
               "successorId": "8b5d0c4e-7a2f-4c19-b6e8-3d9f1a2b7c62",
+              "successorEpic": null,
               "reason": "후속 세션으로 교대",
               "context": {
                 "state": "fresh",
@@ -229,6 +230,7 @@
               "endedAt": "2026-11-28T09:40:00.000Z",
               "predecessorId": "4f0e3c2a-1b7d-4e5a-9c3b-0a1d2e3f4a51",
               "successorId": null,
+              "successorEpic": null,
               "reason": "현재 태스크 뒤 멈춤",
               "context": {
                 "state": "fresh",

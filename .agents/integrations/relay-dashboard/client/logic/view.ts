@@ -140,6 +140,8 @@ export function controlTarget(epic: EpicOutput): { liveAgentId: string | null; l
   return { liveAgentId: last?.alive ? last.agentId : null, lastAgentId: last?.agentId ?? null };
 }
 
+const movedOn = (epic: string | null) => `다른 에픽에서 이어짐 — ${epic ? `${epic} 카드에서 제어` : "후속 세션 탭에서 제어"}`;
+
 /** Which controls open (R14–R17, R21, D28). `busy` = a change to this agent is in flight. */
 export function chainControls(epic: EpicOutput, busy: boolean): ChainControls {
   const closed = { liveAgentId: null, liveLabel: null, lastAgentId: null, message: false, stopNow: false, pauseAfterTask: false, cancelPause: false, resume: false };
@@ -159,8 +161,9 @@ export function chainControls(epic: EpicOutput, busy: boolean): ChainControls {
     stopNow: open,
     pauseAfterTask: open && marker === null,
     cancelPause: !busy && marker?.reason === "after-task" && !marker.honored,
-    resume: !busy && !done && (!last.alive || marker?.honored === true),
-    hint: busy ? "이 세션에 보낸 변경을 처리하는 중" : live ? null : done ? finished : "실행 중인 세션 없음 — 재개로 새 세션을 띄웁니다",
+    // R145: a last session with a successor anywhere is refused by R14's has-successor; the screen does not offer it.
+    resume: !busy && !done && last.successorId === null && (!last.alive || marker?.honored === true),
+    hint: busy ? "이 세션에 보낸 변경을 처리하는 중" : live ? null : done ? finished : last.reason === "다른 에픽으로 교대" ? movedOn(last.successorEpic) : "실행 중인 세션 없음 — 재개로 새 세션을 띄웁니다",
   };
 }
 
@@ -550,6 +553,7 @@ const PLANNED: Record<ChainState, string | null> = {
   "종료 · 현재 태스크 뒤 멈춤": "재개 대기",
   "종료 · 사용자 중지": "재개 대기",
   "종료 · 원인 확인 안 됨": "재개 대기",
+  "다른 에픽에서 이어짐": null,
   "세션 없음": null,
   "완료": null,
 };

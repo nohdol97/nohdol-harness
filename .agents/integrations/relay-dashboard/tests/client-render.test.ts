@@ -242,7 +242,8 @@ test("C46 (R37): --browser runs the given executable once per HTML without a she
 const STATE_EXPECT: [state: string, icon: string, tone: keyof typeof TONE, short: string][] = [
   ["진행 중", "CircleDot", "run", "진행 중"], ["멈춤 예약됨", "CirclePause", "run", "멈춤 예약됨"], ["응답 대기", "TriangleAlert", "warn", "응답 대기"],
   ["종료 · 현재 태스크 뒤 멈춤", "Square", "idle", "현재 태스크 뒤 멈춤"], ["종료 · 사용자 중지", "Square", "idle", "사용자 중지"],
-  ["종료 · 원인 확인 안 됨", "Square", "idle", "원인 확인 안 됨"], ["세션 없음", "CircleDashed", "idle", "세션 없음"], ["완료", "Check", "done", "완료"],
+  ["종료 · 원인 확인 안 됨", "Square", "idle", "원인 확인 안 됨"], ["다른 에픽에서 이어짐", "Repeat", "idle", "다른 에픽에서 이어짐"],
+  ["세션 없음", "CircleDashed", "idle", "세션 없음"], ["완료", "Check", "done", "완료"],
   ["unknown", "CircleHelp", "idle", "확인 안 됨"],
 ];
 
