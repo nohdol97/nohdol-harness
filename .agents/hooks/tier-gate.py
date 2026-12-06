@@ -10,7 +10,12 @@
    「등급 모델」 절이 그 티어(또는 그 역할 이름 — 역할 줄이 티어 줄보다 먼저)의 값을
    적어 두었으면, Claude `Agent`·`Task` 발행의 `model`이 **주 모델**과 맞아야 한다. 생략·다른 모델은 차단하고, 메시지가
    쓸 값을 정확히 말한다. 대체 모델(주 모델을 쓸 수 없을 때 — 사용 한도·발행
-   실패)은 발행 프롬프트에 `[fallback-ok]`가 있을 때만 통과한다.
+   실패 — ③이 정한다)은 발행 프롬프트에 `[fallback-ok]`가 있을 때만 통과한다.
+③ **주 모델 가용성**(ADR 070) — ②의 줄에 대체 모델이 있으면, 발행을 열기 전에
+   주 모델을 짧은 `claude -p` 프로브로 확인한다. 주 모델이 사용 한도·과부하
+   (HTTP 429·529)면 주 모델 발행을 막고 대체 모델 + `[fallback-ok]`로 **바로**
+   다시 발행하라고 적는다. 거꾸로 `[fallback-ok]` 발행인데 주 모델이 응답하면
+   막고 주 모델로 돌려보낸다 — 대체는 주 모델을 정말 못 쓸 때만이다.
 
 왜 ②를 더했나 — ADR 040은 "생략은 세션 모델 상속이라 경량에 닿지 않는다"며
 생략을 통과시키고 티어 적합성은 문서 규칙에 돌려줬다. 실측(2026-12-01~05,
@@ -44,14 +49,28 @@ review mode)는 발행 프롬프트가 review mode를 밝히면 그 티어로 �
 파라미터를 노출하지 않으며(실측 2026-08-03), 서브에이전트는 부모 세션의
 등급을 상속한다.
 
+왜 ③을 더했나 — 실측(2026-12-06): Fable 한도 상태에서 architect를 `fable`로
+발행하면 서브에이전트가 열린 뒤 "Agent terminated early due to an API error:
+You've hit your Fable limit"(HTTP 429)로 끝났다. 세션은 그 실패를 보고서야
+대체로 넘어가고, 표식만으로는 "정말 못 쓰는가"가 확인되지 않았다. 같은 한도
+상태의 프로브는 2초, 입력 561토큰, 비용 0으로 같은 429를 돌려줬다. 프로브는
+설정·MCP·CLAUDE.md를 싣지 않게 연다(`--setting-sources ""`, 시스템 프롬프트
+교체, 임시 디렉토리 cwd) — 기본 실행은 입력 2.6만 토큰이었다. `--bare`는
+OAuth를 쓰지 못해 "Not logged in"으로 끝났다(실측). 판정이 서지 않는 결과
+(CLI 부재·시간 초과·404 등)는 아무것도 정하지 않고 통과한다(fail-open).
+
 스펙: docs/specs/2026-08-03-tier-gate-hook.md
-결정: docs/adr/069-tier-gate-tier-model-mapping.md, docs/adr/040-tier-gate-inversion-lightweight-ban.md
+결정: docs/adr/070-tier-gate-primary-availability-probe.md, docs/adr/069-tier-gate-tier-model-mapping.md, docs/adr/040-tier-gate-inversion-lightweight-ban.md
 회귀 테스트: .agents/hooks/tier-gate_test.py (수정 시 반드시 통과)
 """
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
+import time
 
 try:
     from _common import read_lightweight_models, read_tier_models, utf8_stdio
@@ -99,6 +118,17 @@ NO_OVERRIDE_TIERS = frozenset({"design"})
 REVIEW_TIER_KEY = "review-tier"
 _REVIEW_MODE_RE = re.compile(r"review[\s_-]*mode", re.IGNORECASE)
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
+# ③ 주 모델 가용성 프로브(ADR 070). 「쓸 수 없음」은 사용 한도(429)·과부하(529)
+# 뿐이다 — 404(이름 오타·접근 없음)를 여기에 넣으면 REGISTRY 오타 하나가 모든
+# 발행을 조용히 대체 모델로 돌린다. 그런 결과는 판정 불가로 두고 통과시킨다.
+UNAVAILABLE_STATUSES = frozenset({429, 529})
+PROBE_TIMEOUT = 20  # 초 — 실측 2초. 넘으면 판정 불가(통과)
+# 캐시: 병렬 발행이 같은 확인을 되풀이하지 않게. 「쓸 수 있음」은 짧게만 믿는다 —
+# 그 사이 한도에 닿을 수 있고, 대체 발행(trust_available=False)은 아예 믿지 않는다.
+PROBE_TTL_AVAILABLE = 180
+PROBE_TTL_UNAVAILABLE = 600
+PROBE_DIR = os.path.join("_workspace", ".model-probe")
+_MODEL_NAME = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 
 
 def matches(name, model):
@@ -172,7 +202,7 @@ def mapping_message(subagent_type, tier, model, models, fallback_hit, review_hin
     if fallback_hit:
         lines.append(
             f"`{model}`는 이 티어의 대체 모델입니다. `{primary}`를 쓸 수 없을 때"
-            f"(사용 한도·발행 실패)에만 발행 프롬프트에 `{FALLBACK}`를 넣어 다시 발행하세요.")
+            f"(사용 한도·과부하 — 발행 전 확인이 정한다, ADR 070)에만 발행 프롬프트에 `{FALLBACK}`를 넣어 다시 발행하세요.")
     elif fallbacks:
         lines.append(
             f"`{primary}`를 쓸 수 없을 때의 대체는 "
@@ -181,6 +211,83 @@ def mapping_message(subagent_type, tier, model, models, fallback_hit, review_hin
     if review_hint:
         lines.append(review_hint)
     return " ".join(lines)
+
+
+def probe(model):
+    """주 모델에 한 턴짜리 요청을 보낸다. (True|False|None, 사유).
+
+    True=응답함, False=사용 한도·과부하(429·529), None=판정 불가. 설정·MCP·
+    CLAUDE.md를 싣지 않고(입력 ~560토큰 실측) 도구 없이 임시 디렉토리에서 연다 —
+    프로젝트 훅이 다시 돌지 않고 저장소를 건드리지 않는다.
+    """
+    if not _MODEL_NAME.match(model):
+        return None, ""
+    exe = shutil.which("claude")
+    if not exe:
+        return None, ""
+    cmd = [exe, "-p", "--no-session-persistence", "--setting-sources", "",
+           "--strict-mcp-config", "--system-prompt", "Reply OK.",
+           "--model", model, "--output-format", "json", "--max-turns", "1",
+           "--tools", "", "--", "OK?"]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=PROBE_TIMEOUT,
+                           cwd=tempfile.gettempdir(), stdin=subprocess.DEVNULL)
+        d = json.loads(r.stdout)
+    except Exception:
+        return None, ""
+    if not isinstance(d, dict):
+        return None, ""
+    if d.get("is_error") is False:
+        return True, ""
+    if d.get("api_error_status") in UNAVAILABLE_STATUSES:
+        text = re.sub(r"\s*(?:,\s*)?(?:or\s+)?[^.,]*https?://\S+", "", str(d.get("result") or "")[:600])
+        return False, " ".join(text.split())[:300]
+    return None, ""
+
+
+def availability(base, model, trust_available):
+    """캐시를 거친 주 모델 가용성. 캐시 나이가 음수(시계 역행)면 만료로 본다."""
+    path = os.path.join(base, PROBE_DIR, model + ".json") if _MODEL_NAME.match(model) else None
+    if path:
+        try:
+            with open(path, encoding="utf-8") as f:
+                rec = json.load(f)
+            age = time.time() - float(rec["checked_at"])
+            if 0 <= age:
+                if rec.get("available") is False and age < PROBE_TTL_UNAVAILABLE:
+                    return False, str(rec.get("message") or "")
+                if rec.get("available") is True and trust_available and age < PROBE_TTL_AVAILABLE:
+                    return True, ""
+        except Exception:
+            pass
+    ok, why = probe(model)
+    if ok is not None and path and os.path.isdir(os.path.join(base, "_workspace")):
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            tmp = "%s.%d.tmp" % (path, os.getpid())
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"checked_at": time.time(), "available": ok, "message": why}, f,
+                          ensure_ascii=False)
+            os.replace(tmp, path)
+        except Exception:
+            pass
+    return ok, why
+
+
+def unavailable_message(subagent_type, primary, fallback, why):
+    return (
+        f"[tier-gate] `{subagent_type}`의 주 모델 `{primary}`를 지금 쓸 수 없습니다"
+        f" — 발행 전 가용성 확인 결과: {(why or '사용 한도·과부하').rstrip('.')}. "
+        f"**`model: \"{fallback}\"`로, 발행 프롬프트에 `{FALLBACK}`를 넣어 바로 다시 발행하세요** "
+        "— 사용자에게 묻지 않습니다(ADR 070).")
+
+
+def available_message(subagent_type, primary, model):
+    return (
+        f"[tier-gate] `{subagent_type}`를 대체 `{model}`로 발행하려 하지만, 방금 확인한 주 모델 "
+        f"`{primary}`가 응답합니다. **`model: \"{primary}\"`로 다시 발행하세요**"
+        f"(`{FALLBACK}` 불필요). 한도로 끊긴 발행을 이어서 하는 중이면 같은 이어받기 내용을 "
+        "그대로 넣습니다(ADR 070).")
 
 
 def main():
@@ -237,10 +344,22 @@ def main():
         if light_ok or not models:
             return 0  # 사용자 명시 요청이거나 이 티어의 값이 없다(fail-open)
         if normalized and matches(models[0], normalized):
+            # ③ 대체가 있는 줄만 확인한다 — 대체가 없으면 넘어갈 곳이 없다.
+            if len(models) > 1:
+                ok, why = availability(base, models[0], trust_available=True)
+                if ok is False:
+                    print(unavailable_message(subagent_type, models[0], models[1], why),
+                          file=sys.stderr)
+                    return BLOCK_EXIT
             return 0
         fallback_hit = bool(normalized) and any(matches(f, normalized) for f in models[1:])
         if fallback_hit and FALLBACK in prompt:
-            return 0  # 주 모델을 쓸 수 없다고 밝힌 대체 발행
+            # 주 모델을 쓸 수 없다고 밝힌 대체 발행 — ③ 새로 확인해서 응답하면 돌려보낸다.
+            ok, _ = availability(base, models[0], trust_available=False)
+            if ok is True:
+                print(available_message(subagent_type, models[0], model), file=sys.stderr)
+                return BLOCK_EXIT
+            return 0
         review_hint = None
         if not _REVIEW_MODE_RE.search(prompt):
             review_tier = read_tier(base, subagent_type, REVIEW_TIER_KEY)

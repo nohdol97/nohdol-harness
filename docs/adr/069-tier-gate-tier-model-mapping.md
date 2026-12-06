@@ -2,13 +2,13 @@
 
 - **날짜**: 2026-12-05
 - **상태**: 활성
-- **관련**: [ADR 040](040-tier-gate-inversion-lightweight-ban.md)(이 ADR이 「`model` 미지정 통과」와 「티어 적합성은 범위 밖」을 대체), [ADR 037](037-tier-gate-dispatch-enforcement.md)(생략 차단의 첫 시도와 그 실패), AGENTS.md 9절, ADR 005(탈모델명), 스펙 `2026-08-03-tier-gate-hook`(R16~R22)
+- **관련**: [ADR 070](070-tier-gate-primary-availability-probe.md)(대체 모델을 쓸 때를 주 모델 가용성 확인으로 판정 — 결정 3 보강), [ADR 040](040-tier-gate-inversion-lightweight-ban.md)(이 ADR이 「`model` 미지정 통과」와 「티어 적합성은 범위 밖」을 대체), [ADR 037](037-tier-gate-dispatch-enforcement.md)(생략 차단의 첫 시도와 그 실패), AGENTS.md 9절, ADR 005(탈모델명), 스펙 `2026-08-03-tier-gate-hook`(R16~R22)
 
 ## 결정
 
 1. REGISTRY.md에 **「등급 모델」 절**을 둔다. 9절 표의 "가장 강한 모델"·"표준 모델"을 이 설치처 Claude Code 라인업의 이름으로 적는다. 첫 백틱 값이 **주 모델**이고 뒤의 값은 **대체 모델**이다. 이 설치처의 값은 design=`fable`(대체 `opus`), implement=`sonnet`, explore=`sonnet`이다.
 2. `tier-gate`는 티어가 선언된 역할을 Claude `Agent`·`Task`로 발행할 때 `model`이 그 티어의 주 모델과 맞는지 본다. **생략이나 다른 모델은 차단**하고, 차단 메시지에 써야 할 값을 그대로 적는다.
-3. 대체 모델은 발행 프롬프트에 **`[fallback-ok]`**가 있을 때만 통과한다. 주 모델을 쓸 수 없을 때(사용 한도·발행 실패)에 쓴다. 사용자 결정(2026-12-05): "fable을 못 쓸 때는 opus 모델이 대체야."
+3. 대체 모델은 발행 프롬프트에 **`[fallback-ok]`**가 있을 때만 통과한다. 주 모델을 쓸 수 없을 때(사용 한도·발행 실패)에 쓴다 — 2026-12-06부터 「쓸 수 없음」은 `tier-gate`의 발행 전 확인이 정한다(한도·과부하·판정 불가, [ADR 070](070-tier-gate-primary-availability-probe.md) 결정 7). 사용자 결정(2026-12-05): "fable을 못 쓸 때는 opus 모델이 대체야."
 4. `[light-ok]`(사용자가 "빠르게/가볍게"를 요청한 경우)는 design이 아닌 티어에서 이 판정도 함께 푼다. design에는 닿지 않는다(ADR 040 유지).
 5. 경량 금지(ADR 040)는 그대로다. Codex `spawn_agent`에는 등급 일치를 걸지 않는다. 표가 Claude 라인업의 이름이기 때문이며, Codex에는 경량 금지만 적용된다.
 

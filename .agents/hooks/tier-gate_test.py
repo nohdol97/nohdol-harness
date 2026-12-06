@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""tier-gate 훅 회귀 테스트 — 스펙 완료 기준 C1~C45.
+"""tier-gate 훅 회귀 테스트 — 스펙 완료 기준 C1~C51.
 
 스펙: docs/specs/2026-08-03-tier-gate-hook.md
 결정: docs/adr/040-tier-gate-inversion-lightweight-ban.md, docs/adr/069-tier-gate-tier-model-mapping.md
@@ -45,14 +45,21 @@ def codex_payload(agent_type=None, message="…", **extra):
     return json.dumps({"tool_name": "spawn_agent", "tool_input": ti})
 
 
-def run(raw, base=None):
-    """훅을 stdin 텍스트로 실행하고 (exit code, stderr)를 돌려준다."""
+def run(raw, base=None, avail=(None, "")):
+    """훅을 stdin 텍스트로 실행하고 (exit code, stderr)를 돌려준다.
+
+    ③ 가용성 프로브는 실제 `claude`를 부르므로 기본은 「판정 불가」로 막아 둔다 —
+    그 경로는 ③ 전용 시험(Availability·Probe)이 직접 고정한다.
+    """
     err = io.StringIO()
     env = {"CLAUDE_PROJECT_DIR": base} if base else {}
     with mock.patch("sys.stdin", io.StringIO(raw)), \
          mock.patch.dict(os.environ, env), \
+         mock.patch.object(hook, "probe", return_value=avail) as probed, \
+         mock.patch.object(hook, "PROBE_DIR", os.path.join("_workspace", ".model-probe-absent")), \
          contextlib.redirect_stderr(err):
         rc = hook.main()
+    run.probed = probed
     return rc, err.getvalue()
 
 
@@ -499,6 +506,159 @@ class Passing(unittest.TestCase):
                 rc, err = run(payload("collector", model="haiku"), d)
         self.assertEqual(rc, 0)
         self.assertEqual(err, "")
+
+
+class Availability(unittest.TestCase):
+    """③ 주 모델 가용성(ADR 070) — 대체가 있는 줄에서만, 발행 전에 확인한다."""
+
+    def test_c46_unavailable_primary_is_blocked_toward_the_fallback(self):
+        with fixture(tier_models=TIER_MODELS) as d:
+            rc, err = run(payload("judge", model="fable"), d,
+                          avail=(False, "You've hit your Fable limit · resets 8pm"))
+        self.assertEqual(rc, hook.BLOCK_EXIT)
+        self.assertIn('model: "opus"', err)
+        self.assertIn(hook.FALLBACK, err)
+        self.assertIn("hit your Fable limit", err)  # 사유를 그대로 전한다
+
+    def test_c47_available_or_undecided_primary_passes(self):
+        with fixture(tier_models=TIER_MODELS) as d:
+            for avail in ((True, ""), (None, "")):
+                rc, err = run(payload("judge", model="fable"), d, avail=avail)
+                self.assertEqual((rc, err), (0, ""), avail)
+                run.probed.assert_called_once_with("fable")
+
+    def test_c48_fallback_is_refused_while_the_primary_answers(self):
+        prompt = "이어서 설계 %s" % hook.FALLBACK
+        with fixture(tier_models=TIER_MODELS) as d:
+            rc, err = run(payload("judge", model="opus", prompt=prompt), d, avail=(True, ""))
+            self.assertEqual(rc, hook.BLOCK_EXIT)
+            self.assertIn('model: "fable"', err)
+            for avail in ((False, "limit"), (None, "")):
+                rc, err = run(payload("judge", model="opus", prompt=prompt), d, avail=avail)
+                self.assertEqual((rc, err), (0, ""), avail)
+
+    def test_c48_continuation_ignores_a_fresh_available_cache(self):
+        # 작업 중 한도(ADR 070 결정 6): 3분 안에 「씀」으로 기록된 직후 한도로 끊긴
+        # 발행을 대체로 이어서 하면, 그 캐시를 믿지 않고 새로 확인해야 통과한다.
+        prompt = "이어서 설계 %s" % hook.FALLBACK
+        with fixture(tier_models=TIER_MODELS) as d:
+            path = os.path.join(d, hook.PROBE_DIR, "fable.json")
+            os.makedirs(os.path.dirname(path))
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"checked_at": hook.time.time() - 30, "available": True}, f)
+            err = io.StringIO()
+            with mock.patch("sys.stdin", io.StringIO(payload("judge", model="opus", prompt=prompt))), \
+                 mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": d}), \
+                 mock.patch.object(hook, "probe", return_value=(False, "limit")) as p, \
+                 contextlib.redirect_stderr(err):
+                rc = hook.main()
+            self.assertEqual((rc, err.getvalue()), (0, ""))
+            p.assert_called_once_with("fable")
+
+    def test_c49_lines_without_a_fallback_never_probe(self):
+        with fixture(tier_models=TIER_MODELS) as d:
+            rc, err = run(payload("collector", model="sonnet"), d, avail=(False, "x"))
+        self.assertEqual((rc, err), (0, ""))
+        run.probed.assert_not_called()
+
+    def test_c50_cache_trust_rules(self):
+        with fixture(tier_models=TIER_MODELS) as d:
+            os.makedirs(os.path.join(d, "_workspace"))
+            path = os.path.join(d, hook.PROBE_DIR, "fable.json")
+
+            def put(available, age):
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump({"checked_at": hook.time.time() - age,
+                               "available": available, "message": "cached"}, f)
+
+            def check(trust, want_probe, probe_result=(None, "")):
+                with mock.patch.object(hook, "probe", return_value=probe_result) as p:
+                    got = hook.availability(d, "fable", trust)
+                self.assertEqual(p.called, want_probe, (trust, got))
+                return got
+
+            put(False, 60)                       # 신선한 「못 씀」은 양쪽 다 믿는다
+            self.assertEqual(check(True, False), (False, "cached"))
+            self.assertEqual(check(False, False), (False, "cached"))
+            put(True, 60)                        # 「씀」은 주 모델 발행만 믿는다
+            self.assertEqual(check(True, False), (True, ""))
+            check(False, True)                   # 대체 발행은 새로 확인
+            put(True, hook.PROBE_TTL_AVAILABLE + 1)
+            check(True, True)                    # 만료
+            put(False, hook.PROBE_TTL_UNAVAILABLE + 1)
+            check(True, True)
+            put(False, -60)                      # 미래 시각 = 만료(시계 역행)
+            check(True, True)
+            os.remove(path)
+            check(True, True, (None, ""))        # 판정 불가는 기록하지 않는다
+            self.assertFalse(os.path.exists(path))
+            check(True, True, (False, "limit"))  # 판정은 기록한다
+            with open(path, encoding="utf-8") as f:
+                self.assertIs(json.load(f)["available"], False)
+
+    def test_c50_no_workspace_means_no_cache_write(self):
+        with tempfile.TemporaryDirectory() as d:
+            with mock.patch.object(hook, "probe", return_value=(False, "x")):
+                hook.availability(d, "fable", True)
+            self.assertFalse(os.path.exists(os.path.join(d, "_workspace")))
+
+
+class Probe(unittest.TestCase):
+    """C51 — 프로브 판정. 실제 `claude`는 부르지 않는다(subprocess를 대신한다)."""
+
+    def result(self, stdout, exc=None):
+        done = subprocess.CompletedProcess([], 1, stdout=stdout, stderr="")
+        with mock.patch.object(hook.shutil, "which", return_value="/bin/claude"), \
+             mock.patch.object(hook.subprocess, "run",
+                               side_effect=exc, return_value=done) as r:
+            got = hook.probe("fable")
+        return got, r
+
+    def test_c51_classification(self):
+        ok = json.dumps({"is_error": False, "result": "OK"})
+        limit = json.dumps({"is_error": True, "api_error_status": 429,
+                            "result": "You've hit your Fable limit · resets 8pm"})
+        busy = json.dumps({"is_error": True, "api_error_status": 529, "result": "Overloaded"})
+        typo = json.dumps({"is_error": True, "api_error_status": 404, "result": "issue"})
+        self.assertEqual(self.result(ok)[0], (True, ""))
+        self.assertEqual(self.result(limit)[0], (False, "You've hit your Fable limit · resets 8pm"))
+        self.assertIs(self.result(busy)[0][0], False)
+        billed = json.dumps({"is_error": True, "api_error_status": 429, "result":
+                             "You've hit your Fable limit · resets 8pm. Switch to another model, "
+                             "or manage usage credits at https://claude.ai/settings/usage?x=1, to continue."})
+        self.assertNotIn("http", self.result(billed)[0][1])  # 결제 링크는 옮기지 않는다
+        self.assertIn("resets 8pm", self.result(billed)[0][1])
+        long = json.dumps({"is_error": True, "api_error_status": 429, "result": "x" * 40000})
+        t0 = hook.time.time()
+        self.assertIs(self.result(long)[0][0], False)
+        self.assertLess(hook.time.time() - t0, 1.0)  # 긴 오류문도 정규식 전에 자른다
+        for out in (typo, "", "not json", "[]"):
+            self.assertEqual(self.result(out)[0], (None, ""), out)
+        self.assertEqual(self.result("", subprocess.TimeoutExpired("c", 1))[0], (None, ""))
+
+    def test_c51_probe_is_minimal_and_outside_the_repo(self):
+        (_, r) = self.result(json.dumps({"is_error": False}))
+        args, kwargs = r.call_args
+        cmd = args[0]
+        for flag in ("--setting-sources", "--strict-mcp-config", "--system-prompt",
+                     "--tools", "--no-session-persistence", "--max-turns"):
+            self.assertIn(flag, cmd)
+        self.assertEqual(cmd[cmd.index("--setting-sources") + 1], "")
+        self.assertEqual(cmd[cmd.index("--tools") + 1], "")
+        self.assertEqual(cmd[cmd.index("--model") + 1], "fable")
+        self.assertEqual(kwargs["cwd"], tempfile.gettempdir())
+        self.assertEqual(kwargs["timeout"], hook.PROBE_TIMEOUT)
+        self.assertEqual(hook.PROBE_TIMEOUT, 20)  # 훅 자체 한도 안에서 끝나야 한다
+        self.assertEqual((hook.PROBE_TTL_AVAILABLE, hook.PROBE_TTL_UNAVAILABLE), (180, 600))  # R24
+        self.assertIs(kwargs["stdin"], subprocess.DEVNULL)  # 훅의 stdin을 빼앗지 않는다
+
+    def test_c51_no_cli_or_odd_name_is_undecided(self):
+        with mock.patch.object(hook.shutil, "which", return_value=None):
+            self.assertEqual(hook.probe("fable"), (None, ""))
+        with mock.patch.object(hook.subprocess, "run") as r:
+            self.assertEqual(hook.probe("fable; rm -rf"), (None, ""))
+            r.assert_not_called()
 
 
 class Wiring(unittest.TestCase):

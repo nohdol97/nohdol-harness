@@ -72,15 +72,17 @@
 - R20: **범위·실패 방향** — Codex `spawn_agent`, 로스터 밖 타입, 표에 없는 티어, 절 부재는 R16 판정을 하지 않는다(통과, 경량 금지는 그대로). 메시지는 쓸 주 모델을 `model: "<값>"` 형태로 적고, 대체가 있으면 그 이름과 `[fallback-ok]`를 함께 적는다. 정의가 `review-tier`를 선언했는데 프롬프트가 review mode를 밝히지 않았으면 그 티어와 값도 알려 준다. R6의 경량 차단 메시지는 R16이 걸리는 발행(Claude 도구 + 그 티어의 값 있음)에만 「등급 모델」 값을 안내하고, 그 밖(Codex·절 부재)에는 생략(=상속) 안내를 유지한다.
 - R22: **역할 줄(2026-12-06)** — 「등급 모델」의 굵은 라벨이 역할 이름이면 그 역할의 발행에는 그 줄이 티어 줄보다 먼저다(R16의 '그 티어의 주 모델'을 이 순서로 읽는다). 경량 금지(R5·R6)와 우회 가능 여부(R3·R18)는 계속 티어로 판정한다. review mode 표기로 `review-tier`를 쓴 발행(R14)에는 역할 줄을 쓰지 않고 그 티어 줄을 따른다(두 티어가 같아도 마찬가지). `integrity-check` R20은 에이전트 정의 파일 이름을 알려진 라벨로 받고, 역할 줄은 티어 줄의 부재를 덮지 않는다.
 - R21: **가시성** — `integrity-check` R20이 「등급 모델」 절의 상태도 드러낸다. 값이 있으면 `PASS R20 tier models`, 절이 없거나 비었으면, 또는 에이전트 정의가 선언한 티어 중 표에 줄이 없는 것이 있으면 그 티어 이름과 함께 SKIP이다(FAIL 아님 — R13과 같은 이유, 부분 표는 설계상 허용). **적었는데 판정에 안 쓰이는 줄은 FAIL이다** — 에이전트 정의(`tier`·`review-tier`)가 선언하지 않은 티어 이름(오타)과, R19로 버려진 티어. 그 티어의 게이트가 초록 줄 뒤에서 잠들기 때문이다.
+- R23: **주 모델 가용성(2026-12-06, ADR 070)** — R16의 줄에 대체 모델이 있으면 발행 전에 주 모델을 한 턴짜리 `claude -p` 프로브로 확인한다(설정·MCP·CLAUDE.md·도구 없이, 임시 디렉토리 cwd, 20초 한도). `is_error: false`면 「씀」, `api_error_status` 429·529면 「못 씀」, 그 밖은 판정 불가다. 「못 씀」의 사유는 CLI 오류문을 600자로 자른 뒤 URL(결제 링크)을 빼고 300자까지 옮긴다. 주 모델 발행은 「못 씀」이면 exit 2이고 메시지가 대체 모델 `model: "<값>"`·`[fallback-ok]`·프로브 사유를 적는다. `[fallback-ok]` 대체 발행은 「씀」이면 exit 2이고 주 모델을 적는다. 판정 불가는 양쪽 다 통과한다. 대체가 없는 줄은 확인하지 않는다. 따라서 「주 모델을 쓸 수 없음」은 확인 결과가 한도·과부하이거나 판정 불가일 때다 — 주 모델이 응답하는데 난 그 밖의 발행 실패(500 등)는 대체로 넘기지 않고 주 모델로 한 번 다시 발행하며, 다시 실패하면 세션이 보고한다(ADR 070 결정 7).
+- R24: **확인 캐시** — 판정 결과만 `_workspace/.model-probe/<모델>.json`에 기록한다(`_workspace/`가 없으면 기록하지 않음). 「못 씀」은 600초 동안 양쪽 발행이, 「씀」은 180초 동안 주 모델 발행만 믿는다. 대체 발행은 「씀」 캐시를 믿지 않고 새로 확인한다. 나이가 음수면 만료다.
 
 ## 인터페이스 / 설계 개요
 
 - 입력: stdin JSON(`tool_name`, `tool_input`). 기준 디렉토리는 `CLAUDE_PROJECT_DIR`(부재 시 cwd).
 - 판정 입력 3종: `.agents/agents/<name>.md`(티어), `REGISTRY.md` 「경량 모델」 절(등급 이름), `REGISTRY.md` 「등급 모델」 절(티어별 주·대체 모델).
 - 출력: 차단 시 stderr 한 단락 + exit 2, 그 외 무출력 exit 0.
-- 부수 효과 없음 — 파일 읽기뿐(frontmatter 4KiB + REGISTRY.md).
+- 부수 효과: 판정 입력은 파일 읽기뿐(frontmatter 4KiB + REGISTRY.md)이다. **R23부터 예외 둘** — 대체가 적힌 줄의 발행이면 `claude -p` 하위 프로세스를 한 번 띄울 수 있고(설정·도구 없이, 임시 디렉토리 cwd, 20초 한도), 판정이 선 결과를 `_workspace/.model-probe/<모델>.json`에 쓴다(R24).
 
-판정 흐름(2026-12-05 기준):
+판정 흐름(2026-12-06 기준):
 
 ```mermaid
 flowchart TD
@@ -96,9 +98,15 @@ flowchart TD
   F -- "예" --> G{"design 아님 + light-ok?"}
   G -- "예" --> P
   G -- "아니오" --> H{"model = 주 모델?"}
-  H -- "예" --> P
+  H -- "예" --> J{"대체가 적힌 줄?"}
+  J -- "아니오" --> P
+  J -- "예" --> K{"주 모델 확인(캐시)"}
+  K -- "한도·과부하" --> Z["차단: 대체 + fallback-ok로 바로 재발행"]
+  K -- "응답·판정 불가" --> P
   H -- "아니오" --> I{"대체 모델 + fallback-ok?"}
-  I -- "예" --> P
+  I -- "예" --> L{"주 모델 새로 확인(「못 씀」 캐시만 신뢰)"}
+  L -- "응답" --> W["차단: 주 모델로 재발행"]
+  L -- "한도·과부하·판정 불가" --> P
   I -- "아니오" --> Y["차단: 써야 할 값 안내"]
 ```
 
@@ -149,6 +157,12 @@ flowchart TD
 - [x] C44 (R22): 역할 줄에 경량(`haiku`)을 적어도 design 티어 역할의 경량+`[light-ok]` 발행은 차단된다(우회 없음). `integrity-check_test` `test_a_role_line_is_a_known_label`이 역할 라벨의 PASS를 고정한다.
 - [x] C45 (R22·R14): 역할 줄 `builder` — `opus`가 있어도 review mode 발행은 design 줄(`fable`)을 따른다(`opus` 차단, `fable` 통과). 작성 발행은 역할 줄 `opus`로 통과한다. `integrity-check_test` `test_a_role_line_does_not_cover_a_missing_tier_line`이 역할 줄만 있는 절의 SKIP을 고정한다.
 - [x] C25 (R14): review mode 표기가 없는 같은 정의의 발행은 선언된 `implement` 티어 그대로다 — 경량 + `[light-ok]` → 통과 무출력, 표식 없음 → 차단(stderr에 `implement`)(`test_c25_review_tier_needs_the_review_mode_marker`).
+- [x] C46 (R23): 주 모델 발행 + 「못 씀」 → exit 2, 메시지에 `model: "opus"`·`[fallback-ok]`·프로브 사유(`test_c46_unavailable_primary_is_blocked_toward_the_fallback`).
+- [x] C47 (R23): 주 모델 발행 + 「씀」·판정 불가 → 통과, 프로브는 주 모델 이름으로 한 번 불린다.
+- [x] C48 (R23): `[fallback-ok]` 대체 발행 + 「씀」 → exit 2(`model: "fable"`), 「못 씀」·판정 불가 → 통과.
+- [x] C49 (R23): 대체가 없는 줄(`sonnet`)은 프로브를 부르지 않는다.
+- [x] C50 (R24): 캐시 신뢰 규칙 — 신선한 「못 씀」은 양쪽, 「씀」은 주 모델 발행만, 만료·음수 나이는 새로 확인, 판정 불가는 기록 안 함, `_workspace/` 없으면 만들지 않음.
+- [x] C51 (R23): 프로브 판정(429·529 → 못 씀, 404·빈 출력·비 JSON·시간 초과·CLI 없음·이상한 이름 → 판정 불가)과 명령 형태(`--setting-sources ""`, `--tools ""`, 임시 디렉토리 cwd, 20초). 실환경: 2026-12-06 Fable 한도 상태에서 실제 훅이 architect+`fable`을 exit 2로 막고 `opus`+`[fallback-ok]`를 통과시켰다.
 
 ## 미해결 질문
 
@@ -168,4 +182,5 @@ flowchart TD
 | 2026-08-14 | Codex `spawn_agent`의 도구명과 실제 페이로드 필드(`agent_type`·`message`)를 판정 대상에 추가하고 R18에 드리프트 검사를 연결 | R1·R3·R4·C21·C22·미해결 질문, `.agents/hooks/tier-gate.py`, `tier-gate_test.py`, `integrity-check.py`, `integrity-check_test.py` | 1차 수정은 도구명만 맞추고 Claude 필드를 계속 읽어 Codex의 design 경량 발행이 통과했다. 실제 Codex 형식의 실패 테스트로 재현한 뒤 역할·메시지 매핑을 고정함 |
 | 2026-12-05 | **등급 모델 일치(ADR 069)** — R16~R21, C26~C42 신설(C35~C41은 독립 검증 BLOCK 반영 — 깨진 백틱 승격 F3, R18 미고정 F2, 경량 메시지 범위 F4, R20 오타 티어 F5, review mode 안내 F6, 변이 생존 F9). R2·R6·R8·C3·목표·비목표 개정(미지정 통과는 「등급 모델」 절이 없을 때만) | 전체, `.agents/hooks/tier-gate.py`, `tier-gate_test.py`, `_common.py`, `_common_test.py`, `integrity-check.py`, `integrity-check_test.py`, `REGISTRY.md`(미추적) | 사용자 지적("이어하기에서 작업별 모델 설정이 제대로 안 된다"). 12월 로스터 발행 68건 중 생략 36, design 비최상위 18(`opus` 직접 지정 12) 실측. 사용자 결정: design=Fable, 쓸 수 없으면 Opus 대체, implement=Sonnet |
 | 2026-11-27 | 모드별 티어 R14(`review-tier` 키 + review mode 표기)와 stdin UTF-8 디코딩 R15 신설, C23~C25 신설 | R14·R15, C23~C25, `.agents/hooks/tier-gate.py`, `tier-gate_test.py`, `_common.py`, `.agents/agents/infra-specialist.md`(frontmatter) | 하네스 전수 점검 — C-06: `infra-specialist`의 review mode(design 티어 검증)가 정적 `tier: implement`로 판정돼 `[light-ok]`로 경량에 열림(실측 rc=0). C-05: cp949 로케일의 stdin 디코딩이 한글 프롬프트에서 판독 실패 → fail-open으로 게이트가 꺼짐(실측) |
+| 2026-12-06 | 주 모델 가용성 R23·R24, C46~C51 신설(ADR 070). 독립 검증 BLOCK 반영 — 부수 효과 설명·흐름도 갱신(F3), 「발행 실패」 범위 명시(F4), 이어받기 캐시 시험(F2), 사유의 URL 제거(F8)·시간 초과·stdin·캐시 수명 고정(F6·N4), 정규식 전 길이 제한(N1) | R23·R24, C46~C51, 인터페이스(부수 효과·흐름도), `.agents/hooks/tier-gate.py`, `tier-gate_test.py` | 사용자 요청: 상위 모델은 쓸 수 있는지 먼저 확인하고, 못 쓰면 대체로 바로 열고, 작업 중 한도면 대체로 이어서. Fable 한도 상태에서 발행이 열린 뒤 429로 끝나는 것을 실측 |
 | 2026-12-06 | 역할 줄 R22, C43~C45 신설(독립 검증 BLOCK 반영 — 실제 REGISTRY 시험 F1, review mode에 역할 줄 미적용 F3, 역할 줄이 티어 부재를 덮지 않음 시험 F4) | R22, C43~C45, `.agents/hooks/tier-gate.py`, `tier-gate_test.py`, `integrity-check.py`, `integrity-check_test.py`, `REGISTRY.md`(미추적) | 사용자 결정: architect는 Fable, 리뷰어는 Opus. 티어 대신 역할 단위 지정이 필요했다(ADR 069 개정) |
