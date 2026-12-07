@@ -73,7 +73,7 @@ export function Overview({ colors, compact, now, navigation, ui, onUi, onOpen, o
             <RegisterSession repos={registerable} colors={colors} compact={compact} navigation={navigation} onClose={() => setPanel(null)} />
           ) : null}
           {panel === "create" && canRegister ? (
-            <CreateSession repos={registerable} colors={colors} compact={compact} navigation={navigation} onClose={() => setPanel(null)} />
+            <CreateSession repos={registerable} colors={colors} navigation={navigation} onClose={() => setPanel(null)} />
           ) : null}
           {query.isError ? <Warn colors={colors}>{requestErrorText(query.error)}</Warn> : null}
           {autoFailed || settings.saveError ? <Warn colors={colors}>{AUTO_PARALLEL_FAILED}</Warn> : null}
@@ -382,8 +382,8 @@ function RegisterSession({ repos, colors, compact, navigation, onClose }: {
  * The new-issue panel's wiring (R146–R154): `relay.providers` is read afresh every time the panel opens (no reuse), 「만들기」 sends
  * `relay.issue-create` and nothing else — no re-read, since the session creates the issue later (R154).
  */
-function CreateSession({ repos, colors, compact, navigation, onClose }: {
-  repos: RegisterRepos; colors: Colors; compact: boolean; navigation: PluginScreenProps["navigation"]; onClose(): void;
+function CreateSession({ repos, colors, navigation, onClose }: {
+  repos: RegisterRepos; colors: Colors; navigation: PluginScreenProps["navigation"]; onClose(): void;
 }) {
   const readProviders = useRpc(providersRpc);
   const create = useRpc(issueCreateRpc);
@@ -392,7 +392,7 @@ function CreateSession({ repos, colors, compact, navigation, onClose }: {
   return (
     <View style={{ gap: 8 }}>
       <CreatePanel
-        colors={colors} compact={compact} repos={repos} providers={providers.data ?? null} providersFailed={providers.isError}
+        colors={colors} repos={repos} providers={providers.data ?? null} providersFailed={providers.isError}
         result={send.data ?? null} busy={send.isPending} navigation={navigation} onClose={onClose}
         onCreate={(input) => send.mutate(input)}
         onReset={() => send.reset()}

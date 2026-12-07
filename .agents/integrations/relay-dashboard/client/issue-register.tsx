@@ -4,12 +4,13 @@ import { Text, TextInput, View } from "react-native";
 import type { ControlResult, RegisterInput, RegisterPreviewOutput } from "../shared/control-contracts";
 import { agentLink } from "./logic/agent-link";
 import { ACTION_ICON, REGISTER_ICON } from "./logic/icons";
+import { Dropdown } from "./dropdown";
 import { ModelPicker } from "./model-picker";
-import { resumeModelFor } from "./logic/resume";
+import { pickProvider } from "./logic/resume";
 import { afterRegister, parseIssueNumber, registerRequest, type RegisterRepos } from "./logic/issue-register";
 import { controlResultView } from "./logic/view";
 import { RepoPicker } from "./repo-picker";
-import { Button, Data, Lines, Muted, Row, Tag, Warn, type Colors } from "./ui";
+import { Button, Data, Lines, Row, Tag, Warn, type Colors } from "./ui";
 
 // 이슈 등록 판 (spec R50~R58): repository and number → 「미리 보기」 → verdict, provider, prompt → 「등록」 once → 「탭 열기」.
 
@@ -23,9 +24,11 @@ const INPUT = (colors: Colors) => ({
 });
 
 /** The panel without RPC wiring; `initial` lets a test draw a later stage directly. */
-export function RegisterPanel({ colors, compact = false, repos, preview, result, busy, navigation, initial, onPreview, onRegister, onOpenTab, onClose }: {
+export function RegisterPanel({ colors, compact = false, open, repos, preview, result, busy, navigation, initial, onPreview, onRegister, onOpenTab, onClose }: {
   colors: Colors;
   compact?: boolean;
+  /** A test draws this dropdown's list open first. */
+  open?: "repo" | "provider" | "model";
   repos: RegisterRepos;
   preview: RegisterPreviewOutput | null;
   result: ControlResult | null;
@@ -62,7 +65,7 @@ export function RegisterPanel({ colors, compact = false, repos, preview, result,
         <Text accessibilityRole="header" style={{ color: colors.foreground, fontSize: 13, fontWeight: "700" }}>{REGISTER_ICON.open.label}</Text>
         <Button label={ACTION_ICON.close.label} icon={ACTION_ICON.close} iconOnly onPress={onClose} colors={colors} />
       </View>
-      <RepoPicker repos={repos} picked={picked} onPick={setPicked} testID="register-repo" compact={compact} colors={colors} />
+      <RepoPicker repos={repos} picked={picked} onPick={setPicked} colors={colors} startOpen={open === "repo"} />
       <Row compact={compact}>
         <TextInput
           testID="register-issue"
@@ -93,16 +96,15 @@ export function RegisterPanel({ colors, compact = false, repos, preview, result,
             )}
             {preview.warnings.map((w) => <Tag key={w} entry={REGISTER_ICON[w]} colors={colors} />)}
           </Row>
-          <Muted colors={colors}>제공자</Muted>
-          <Row compact={compact}>
-            {preview.providers.map(({ provider: p }) => (
-              <Button key={p} label={p} active={provider === p} onPress={() => {
-                setProvider(p);
-                setModel(resumeModelFor({ defaults: null }, p));
-              }} colors={colors} />
-            ))}
-          </Row>
-          <ModelPicker provider={provider} value={model} onChange={setModel} colors={colors} />
+          <Dropdown
+            field="제공자" testID="provider" options={preview.providers.map(({ provider: p }) => ({ id: p, label: p }))} value={provider} colors={colors}
+            startOpen={open === "provider"} onChange={(p) => {
+              const next = pickProvider({ defaults: null }, p);
+              setProvider(next.provider);
+              setModel(next.model);
+            }}
+          />
+          <ModelPicker provider={provider} value={model} onChange={setModel} colors={colors} startOpen={open === "model"} />
           <TextInput
             accessibilityLabel="보낼 프롬프트"
             multiline

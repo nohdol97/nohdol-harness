@@ -110,31 +110,31 @@ test("C301 (R146): nextPanel opens one panel at a time and a second press of the
 
 // ---- C302 (R147–R149): the panel's stages and the request ----
 
-test("C302 (R147): a fixed repository is one text; several are grouped chips named by owner/name with directory names for projects", async () => {
+test("C302 (R147): a fixed repository is one text; several are a dropdown with grouped options named by owner/name, directory names for projects", async () => {
   const one = await panel({ repos: ONE });
-  assert.equal(within(one.root, "create-repo").length, 0);
+  assert.equal(within(one.root, "repo-select").length, 0);
   assert.equal(all(one.root).filter((n) => n.type === "Text" && n.text === "o/web").length, 1);
-  const many = await panel({ repos: MANY });
-  const chips = within(many.root, "create-repo");
+  const many = await panel({ repos: MANY, open: "repo" });
+  const chips = within(many.root, "repo-option");
   assert.deepEqual(chips.map((c) => c.text), ["o/harness", "web", "infra"]);
   assert.deepEqual(chips.map((c) => c.label), ["o/harness", "o/web", "o/infra"]);
   assert.ok(all(many.root).some((n) => n.type === "Text" && n.text === "관제 저장소"));
   assert.ok(all(many.root).some((n) => n.type === "Text" && n.text === "프로젝트"));
-  const onlyProjects = await panel({ repos: { choices: MANY.choices.slice(1), fixed: null } });
+  const onlyProjects = await panel({ repos: { choices: MANY.choices.slice(1), fixed: null }, open: "repo" });
   assert.ok(!all(onlyProjects.root).some((n) => n.type === "Text" && n.text === "관제 저장소"), "an empty group is not drawn");
 });
 
 test("C302 (R148): loading, unknown and failed provider reads, then the list with the model dropdown", async () => {
   const loading = await panel({ providers: null });
   assert.ok(all(loading.root).some((n) => n.type === "Text" && n.text === "제공자 읽는 중…"));
-  assert.equal(within(loading.root, "create-provider").length, 0);
+  assert.equal(within(loading.root, "provider-select").length, 0);
   for (const props of [{ providers: { known: false, providers: [] } }, { providers: null, providersFailed: true }]) {
     const r = await panel(props);
     assert.ok(within(r.root, "warn").some((w) => w.text.includes("제공자 목록 확인 안 됨")), JSON.stringify(props));
     assert.equal(run(r).disabled, true);
   }
   const ready = await panel();
-  assert.equal(within(ready.root, "create-provider").length, 2);
+  assert.equal(within(ready.root, "provider-select").length, 1);
   assert.equal(ready.byTestID("model-select").length, 1);
   assert.equal(all(ready.root).filter((n) => n.type === "TextInput" && n.label === "모델").length, 0);
 });

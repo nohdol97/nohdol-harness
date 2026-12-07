@@ -3,6 +3,7 @@ export { Approvals, ConfirmStageBody } from "../../client/approvals";
 export { Controls } from "../../client/controls";
 export { ChainView, ContextView, EpicDetail, Fold, LogItem } from "../../client/epic";
 export { Overview, OverviewBoard } from "../../client/overview";
+export { Dropdown } from "../../client/dropdown";
 export { ModelPicker } from "../../client/model-picker";
 export { ResumePanel } from "../../client/resume";
 export { RegisterPanel } from "../../client/issue-register";

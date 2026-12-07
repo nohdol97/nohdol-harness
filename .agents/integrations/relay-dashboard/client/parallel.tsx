@@ -6,8 +6,9 @@ import { parallelPreviewRpc, parallelRpc, type ControlResult, type ParallelPrevi
 import { agentLink } from "./logic/agent-link";
 import { ACTION_ICON } from "./logic/icons";
 import { keys } from "./logic/keys";
-import { resumeModelFor } from "./logic/resume";
+import { pickProvider } from "./logic/resume";
 import { controlResultView, parallelBlockedText, parallelDrift, parallelRequest, requestErrorText } from "./logic/view";
+import { Dropdown } from "./dropdown";
 import { ModelPicker } from "./model-picker";
 import { useBusy, useControl } from "./query";
 import { Button, Lines, Muted, Row, Warn, type Colors } from "./ui";
@@ -53,9 +54,11 @@ export function ParallelSession({ repo, issue, task, colors, compact, navigation
 }
 
 /** The panel without RPC wiring (C84): editable prompt and provider, 「열기」 once, then 「탭 열기」 for the new session. */
-export function ParallelPanel({ colors, compact = false, preview, result, busy, onRun, onClose, onOpenTab }: {
+export function ParallelPanel({ colors, compact = false, open, preview, result, busy, onRun, onClose, onOpenTab }: {
   colors: Colors;
   compact?: boolean;
+  /** A test draws this dropdown's list open first. */
+  open?: "provider" | "model";
   preview: ParallelPreviewOutput;
   result: ControlResult | null;
   busy: boolean;
@@ -82,16 +85,15 @@ export function ParallelPanel({ colors, compact = false, preview, result, busy, 
       </View>
       {blocked && !accepted ? <Warn colors={colors}>{blocked}</Warn> : null}
       {drift && !accepted ? <Warn colors={colors}>{drift}</Warn> : null}
-      <Muted colors={colors}>제공자</Muted>
-      <Row compact={compact}>
-        {preview.providers.map(({ provider: p }) => (
-          <Button key={p} label={p} active={provider === p} onPress={() => {
-            setProvider(p);
-            setModel(resumeModelFor(preview, p));
-          }} colors={colors} />
-        ))}
-      </Row>
-      <ModelPicker provider={provider} value={model} onChange={setModel} colors={colors} />
+      <Dropdown
+        field="제공자" testID="provider" options={preview.providers.map(({ provider: p }) => ({ id: p, label: p }))} value={provider} colors={colors}
+        startOpen={open === "provider"} onChange={(p) => {
+          const next = pickProvider(preview, p);
+          setProvider(next.provider);
+          setModel(next.model);
+        }}
+      />
+      <ModelPicker provider={provider} value={model} onChange={setModel} colors={colors} startOpen={open === "model"} />
       <TextInput
         accessibilityLabel="보낼 프롬프트"
         multiline

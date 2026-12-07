@@ -33,6 +33,11 @@ export function resumeModelFor(preview: Pick<ResumePreviewOutput, "defaults">, p
   return preview.defaults?.provider === provider ? (preview.defaults.model ?? "") : "";
 }
 
+/** The provider and model fields after choosing `provider` in any launch panel (R124 ②, R156 ④): the model goes back to the default unless it is the last session's own provider. */
+export function pickProvider(preview: Pick<ResumePreviewOutput, "defaults">, provider: string): { provider: string; model: string } {
+  return { provider, model: resumeModelFor(preview, provider) };
+}
+
 /** Why resume is closed, or null when it is open. */
 export function resumeBlockedText(preview: ResumePreviewOutput): string | null {
   if (preview.open) return null;

@@ -6,11 +6,12 @@ import { agentLink } from "./logic/agent-link";
 import { ACTION_ICON, CREATE_ICON } from "./logic/icons";
 import { afterCreate, createRequest, createTextState } from "./logic/issue-create";
 import type { RegisterRepos } from "./logic/issue-register";
-import { resumeModelFor } from "./logic/resume";
+import { pickProvider } from "./logic/resume";
 import { controlResultView } from "./logic/view";
+import { Dropdown } from "./dropdown";
 import { ModelPicker } from "./model-picker";
 import { RepoPicker } from "./repo-picker";
-import { Button, Lines, Muted, Row, Warn, type Colors } from "./ui";
+import { Button, Lines, Muted, Warn, type Colors } from "./ui";
 
 // 새 이슈 판 (spec R146~R155): repository → provider and model → text → 「만들기」 once → 「탭 열기」, 「새로 쓰기」.
 
@@ -23,9 +24,10 @@ const INPUT = (colors: Colors) => ({
 });
 
 /** The panel without RPC wiring (the model dropdown aside); `providers` null means still reading; `initial` lets a test draw a later stage directly. */
-export function CreatePanel({ colors, compact = false, repos, providers, providersFailed, result, busy, navigation, initial, onCreate, onOpenTab, onReset, onClose }: {
+export function CreatePanel({ colors, open, repos, providers, providersFailed, result, busy, navigation, initial, onCreate, onOpenTab, onReset, onClose }: {
   colors: Colors;
-  compact?: boolean;
+  /** A test draws this dropdown's list open first. */
+  open?: "repo" | "provider" | "model";
   repos: RegisterRepos;
   providers: ProvidersOutput | null;
   providersFailed: boolean;
@@ -55,21 +57,20 @@ export function CreatePanel({ colors, compact = false, repos, providers, provide
         <Text accessibilityRole="header" style={{ color: colors.foreground, fontSize: 13, fontWeight: "700" }}>{CREATE_ICON.open.label}</Text>
         <Button label={ACTION_ICON.close.label} icon={ACTION_ICON.close} iconOnly onPress={onClose} colors={colors} />
       </View>
-      <RepoPicker repos={repos} picked={picked} onPick={setPicked} testID="create-repo" compact={compact} colors={colors} />
+      <RepoPicker repos={repos} picked={picked} onPick={setPicked} colors={colors} startOpen={open === "repo"} />
       {providers === null && !providersFailed ? <Muted colors={colors}>제공자 읽는 중…</Muted> : null}
       {unknown ? <Warn colors={colors}>{PROVIDERS_UNKNOWN}</Warn> : null}
       {providers?.known ? (
         <>
-          <Muted colors={colors}>제공자</Muted>
-          <Row compact={compact}>
-            {providers.providers.map(({ provider: p }) => (
-              <Button key={p} testID="create-provider" label={p} active={provider === p} onPress={() => {
-                setProvider(p);
-                setModel(resumeModelFor({ defaults: null }, p));
-              }} colors={colors} />
-            ))}
-          </Row>
-          <ModelPicker provider={provider} value={model} onChange={setModel} colors={colors} />
+          <Dropdown
+            field="제공자" testID="provider" options={providers.providers.map(({ provider: p }) => ({ id: p, label: p }))} value={provider} colors={colors}
+            startOpen={open === "provider"} onChange={(p) => {
+              const next = pickProvider({ defaults: null }, p);
+              setProvider(next.provider);
+              setModel(next.model);
+            }}
+          />
+          <ModelPicker provider={provider} value={model} onChange={setModel} colors={colors} startOpen={open === "model"} />
         </>
       ) : null}
       <TextInput

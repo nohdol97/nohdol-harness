@@ -69,3 +69,9 @@ test("C19 client imports stay in the allowlist and client/logic stays renderer-f
     }
   }
 });
+
+test("C310 (R156 ⑤): the client's @getpaseo/plugin import subpaths are exactly the three the daemon bundler accepted before the dropdown", () => {
+  const used = new Set<string>();
+  for (const file of sources()) for (const { spec } of imports(readFileSync(file, "utf8"))) if (spec.startsWith("@getpaseo/plugin")) used.add(spec);
+  assert.deepEqual([...used].sort(), ["@getpaseo/plugin", "@getpaseo/plugin/client", "@getpaseo/plugin/client/ui"]);
+});

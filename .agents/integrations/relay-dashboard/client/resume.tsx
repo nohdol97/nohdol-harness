@@ -3,17 +3,22 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Text, TextInput, View } from "react-native";
 import { resumePreviewRpc, resumeRpc, type ResumePreviewOutput } from "../shared/control-contracts";
-import { resumeBlockedText, resumeDrift, resumeModalView, resumeModelFor, resumeRequest } from "./logic/resume";
+import { resumeBlockedText, resumeDrift, resumeModalView, pickProvider, resumeRequest } from "./logic/resume";
 import { controlResultView, requestErrorText } from "./logic/view";
 import { ACTION_ICON } from "./logic/icons";
 import { keys } from "./logic/keys";
+import { Dropdown } from "./dropdown";
 import { ModelPicker } from "./model-picker";
 import { useBusy, useControl } from "./query";
 import { Button, Lines, Muted, Row, Warn, type Colors } from "./ui";
 
 // 재개 모달 (spec R14, R23 ③): server preview, editable prompt, provider choice with the manual-only note.
 
-interface Props { repo: string; issue: number; colors: Colors; compact: boolean; onClose(): void }
+interface Props {
+  repo: string; issue: number; colors: Colors; compact: boolean; onClose(): void;
+  /** A test draws this dropdown's list open first. */
+  open?: "provider" | "model";
+}
 
 export function ResumePanel(props: Props) {
   const { repo, issue, colors } = props;
@@ -32,7 +37,7 @@ export function ResumePanel(props: Props) {
   );
 }
 
-function ResumeForm({ repo, issue, colors, compact, preview, reread }: Props & { preview: ResumePreviewOutput; reread(): void }) {
+function ResumeForm({ repo, issue, colors, compact, open, preview, reread }: Props & { preview: ResumePreviewOutput; reread(): void }) {
   const view = resumeModalView(preview);
   const blocked = resumeBlockedText(preview);
   const [provider, setProvider] = useState<string | null>(view.selected?.provider ?? null);
@@ -51,16 +56,15 @@ function ResumeForm({ repo, issue, colors, compact, preview, reread }: Props & {
     <View style={{ gap: 8 }}>
       {blocked ? <Warn colors={colors}>{blocked}</Warn> : null}
       {drift ? <Warn colors={colors}>{drift}</Warn> : null}
-      <Muted colors={colors}>제공자</Muted>
-      <Row compact={compact}>
-        {view.providerChoices.map((p) => (
-          <Button key={p} label={p} active={provider === p} onPress={() => {
-            setProvider(p);
-            setModel(resumeModelFor(preview, p));
-          }} colors={colors} />
-        ))}
-      </Row>
-      <ModelPicker provider={provider} value={model} onChange={setModel} colors={colors} />
+      <Dropdown
+        field="제공자" testID="provider" options={view.providerChoices.map((p) => ({ id: p, label: p }))} value={provider} colors={colors}
+        startOpen={open === "provider"} onChange={(p) => {
+          const next = pickProvider(preview, p);
+          setProvider(next.provider);
+          setModel(next.model);
+        }}
+      />
+      <ModelPicker provider={provider} value={model} onChange={setModel} colors={colors} startOpen={open === "model"} />
       <Text testID="note" style={{ color: colors.foregroundMuted, fontSize: 12, lineHeight: 18 }}>{view.note}</Text>
       <TextInput
         accessibilityLabel="보낼 프롬프트"
