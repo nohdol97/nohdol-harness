@@ -8,7 +8,7 @@ import { approvalsRpc, archiveListRpc, archiveSetRpc, epicRpc, overviewRpc } fro
 import { controlRpcs } from "../shared/control-contracts";
 import { relaySettings } from "../shared/settings";
 
-test("R2·R21·R87: the server entry registers the settings, the three read RPCs, the eighteen control RPCs and the two archive RPCs, nothing else", async () => {
+test("R2·R21·R87: the server entry registers the settings, the three read RPCs, the sixteen control RPCs and the two archive RPCs, nothing else", async () => {
   const handled = new Map<string, (input: unknown, ctx: unknown) => unknown>();
   const registered: unknown[] = [];
   const server = {
@@ -27,8 +27,8 @@ test("R2·R21·R87: the server entry registers the settings, the three read RPCs
   assert.ok(out.repos.state === "unknown" && out.repos.reason === "설정 필요");
 });
 
-test("C300 (R148·R150·R2): the new RPC names fit the name pattern and the handled names are 3 reads + 18 controls + 2 archive in order", () => {
-  assert.equal(controlRpcs.length, 18);
+test("C300 (R148·R150·R2): the new RPC names fit the name pattern and the handled names are 3 reads + 16 controls + 2 archive in order", () => {
+  assert.equal(controlRpcs.length, 16);
   for (const name of ["relay.providers", "relay.issue-create"]) assert.match(name, /^[a-z][a-z0-9._-]*$/);
   assert.deepEqual(controlRpcs.slice(-2).map((c) => c.name), ["relay.providers", "relay.issue-create"]);
 });

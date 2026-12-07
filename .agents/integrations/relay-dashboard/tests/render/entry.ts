@@ -6,7 +6,6 @@ export { Overview, OverviewBoard } from "../../client/overview";
 export { Dropdown } from "../../client/dropdown";
 export { ModelPicker } from "../../client/model-picker";
 export { ResumePanel } from "../../client/resume";
-export { RegisterPanel } from "../../client/issue-register";
 export { ParallelPanel } from "../../client/parallel";
 export { keys } from "../../client/logic/keys";
 export { FIRST_VIEW, writeLastView } from "../../client/logic/last-view";

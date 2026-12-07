@@ -4,7 +4,7 @@ import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { AGENT_ID, REPO, TASK } from "../shared/patterns";
-import { EPIC_LABEL, type ExecOutcome } from "./executor";
+import type { ExecOutcome } from "./executor";
 import { fileOps, openGuarded, type FileOps } from "./file-guard";
 import { redactPrivate, type GhIssue, type GhPr, type InspectInfo, type LsAgent, type Marker, type Read, type Source } from "./model";
 
@@ -26,10 +26,6 @@ export const ghIssue = z.object({
   comments: z.array(ghComment),
   author,
 }) satisfies z.ZodType<GhIssue>;
-export const ghIssueLabels = ghIssue.extend({ labels: z.array(z.object({ name: z.string() })) });
-export type GhIssueLabels = z.infer<typeof ghIssueLabels>;
-/** `gh label list --search epic`: whether a label named epic, in any case, is among them (R61) — the search also matches `epics`. */
-export const epicLabelDefined = z.array(z.object({ name: z.string() })).transform((labels) => labels.some((l) => l.name.toLowerCase() === EPIC_LABEL));
 export const ghPr = z.object({
   number: z.number().int().positive(),
   title: safe,

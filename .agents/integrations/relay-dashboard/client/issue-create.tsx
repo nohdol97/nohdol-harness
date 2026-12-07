@@ -5,12 +5,12 @@ import type { ControlResult, IssueCreateInput, ProvidersOutput } from "../shared
 import { agentLink } from "./logic/agent-link";
 import { ACTION_ICON, CREATE_ICON } from "./logic/icons";
 import { afterCreate, createRequest, createTextState } from "./logic/issue-create";
-import type { RegisterRepos } from "./logic/issue-register";
 import { pickProvider } from "./logic/resume";
 import { controlResultView } from "./logic/view";
 import { Dropdown } from "./dropdown";
 import { ModelPicker } from "./model-picker";
 import { RepoPicker } from "./repo-picker";
+import type { RepoChoices } from "./logic/repos";
 import { Button, Lines, Muted, Warn, type Colors } from "./ui";
 
 // 새 이슈 판 (spec R146~R155): repository → provider and model → text → 「만들기」 once → 「탭 열기」, 「새로 쓰기」.
@@ -28,7 +28,7 @@ export function CreatePanel({ colors, open, repos, providers, providersFailed, r
   colors: Colors;
   /** A test draws this dropdown's list open first. */
   open?: "repo" | "provider" | "model";
-  repos: RegisterRepos;
+  repos: RepoChoices;
   providers: ProvidersOutput | null;
   providersFailed: boolean;
   result: ControlResult | null;

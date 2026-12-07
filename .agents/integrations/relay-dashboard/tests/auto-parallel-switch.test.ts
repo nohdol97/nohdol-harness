@@ -20,11 +20,11 @@ const switchOf = async (input: Partial<RenderInput> = {}) => {
 const walk = (n: RNode, out: RNode[] = []): RNode[] => (out.push(n), n.children.forEach((c) => walk(c, out)), out);
 const settings = (extra: Record<string, unknown>) => ({ status: "ready", values: {}, revision: "7", saving: false, saveError: null, ...extra });
 
-test("C249 (R128): the switch sits in the top row beside 「이슈 등록」 and draws on when the key is unset", async () => {
+test("C249 (R128): the switch sits in the top row beside 「새 이슈」 and draws on when the key is unset", async () => {
   const { r, node } = await switchOf();
-  const register = r.byTestID("register-open")[0];
+  const create = r.byTestID("create-open")[0];
   const row = walk(r.root).find((n) => n.children.includes(node));
-  assert.ok(row?.children.includes(register), "same row as 이슈 등록");
+  assert.ok(row?.children.includes(create), "same row as 새 이슈");
   assert.equal(node.attrs["aria-selected"], "true", "on");
   assert.equal(node.disabled, false);
   const off = await switchOf({ settings: settings({ values: { autoParallel: false } }) });

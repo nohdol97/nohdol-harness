@@ -1,18 +1,16 @@
-import { useRpc, useSettings, type PluginCommandCapabilities, type PluginScreenProps } from "@getpaseo/plugin/client";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRpc, useSettings, type PluginScreenProps } from "@getpaseo/plugin/client";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
-import { epicRpc, overviewRpc, type ApprovalsOutput, type ArchiveSetInput, type OverviewOutput } from "../shared/contracts";
-import { issueCreateRpc, providersRpc, registerPreviewRpc, registerRpc, type IssueCreateInput, type RegisterInput } from "../shared/control-contracts";
+import type { ApprovalsOutput, ArchiveSetInput, OverviewOutput } from "../shared/contracts";
+import { issueCreateRpc, providersRpc, type IssueCreateInput } from "../shared/control-contracts";
 import { relaySettings } from "../shared/settings";
 import { CreatePanel } from "./issue-create";
-import { RegisterPanel } from "./issue-register";
 import { agentLink } from "./logic/agent-link";
 import { AUTO_PARALLEL_FAILED, autoParallelDisabled, autoParallelOn, pressAutoParallel } from "./logic/auto-parallel";
 import { useApprovals, useArchive, useArchiveSet, useOverview } from "./query";
-import { ACTION_ICON, CREATE_ICON, type IconEntry, OVERVIEW_ICON, PARALLEL_ICON, RECORD_ICON, REGISTER_ICON, STATE_ICON } from "./logic/icons";
-import { nextPanel } from "./logic/issue-create";
-import { registerRepos, submitRegister, type RegisterRepos } from "./logic/issue-register";
+import { ACTION_ICON, CREATE_ICON, type IconEntry, OVERVIEW_ICON, PARALLEL_ICON, RECORD_ICON, STATE_ICON } from "./logic/icons";
+import { repoChoices, type RepoChoices } from "./logic/repos";
 import { keys } from "./logic/keys";
 import {
   ago, archiveState, archiveView, type ArchiveView, overviewSections, type OverviewUi, pendingFor, requestErrorText, type Sourced, staleAt,
@@ -21,8 +19,11 @@ import {
 import { Button, CountPill, Data, Freshness, Gauge, Muted, PendingCallout, ProgressBar, StateBadge, ToneIcon, Warn, type Colors } from "./ui";
 
 // 전체 현황 (spec R6, R32, R82~R88): cards in project or status sections, each in the server's order, open until
-// folded; a search over the answer already received; an archive that hides cards. The top row's 「이슈 등록」 opens the
-// register panel in place (R50). The grouping, presses, query and archive toggle (`ui`) belong to the screen (D116).
+// folded; a search over the answer already received; an archive that hides cards. The top row's 「새 이슈」 opens the
+// new-issue panel in place (R146). The grouping, presses, query and archive toggle (`ui`) belong to the screen (D116).
+
+/** The accessible-name phrase of a top-row button closed because no repository is listed. */
+const NEEDS_SETTINGS = "설정 필요";
 
 type Card = OverviewOutput["cards"][number];
 type Pending = ReturnType<typeof pendingFor>;
@@ -35,13 +36,13 @@ export function Overview({ colors, compact, now, navigation, ui, onUi, onOpen, o
   const approvals = useApprovals().data;
   const archive = useArchive();
   const setArchived = useArchiveSet();
-  const [panel, setPanel] = useState<"register" | "create" | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
   const settings = useSettings(relaySettings);
   const [autoFailed, setAutoFailed] = useState(false);
   if (query.isPending) return <Muted testID="loading" colors={colors}>전체 현황을 읽는 중…</Muted>;
   if (!query.data) return <Warn colors={colors}>{requestErrorText(query.error)}</Warn>;
-  const registerable = registerRepos(query.data);
-  const canRegister = registerable.choices.length > 0;
+  const repos = repoChoices(query.data);
+  const canCreate = repos.choices.length > 0;
   return (
     <OverviewBoard
       colors={colors} compact={compact} now={now} overview={query.data} approvals={approvals}
@@ -51,14 +52,9 @@ export function Overview({ colors, compact, now, navigation, ui, onUi, onOpen, o
       actions={(
         <>
           <Button
-            testID="register-open" label={REGISTER_ICON.open.label} icon={REGISTER_ICON.open} active={panel === "register" && canRegister} disabled={!canRegister}
-            name={canRegister ? undefined : `${REGISTER_ICON.open.label} · ${REGISTER_ICON.settings.label}`}
-            onPress={() => setPanel(nextPanel(panel, "register"))} colors={colors}
-          />
-          <Button
-            testID="create-open" label={CREATE_ICON.open.label} icon={CREATE_ICON.open} active={panel === "create" && canRegister} disabled={!canRegister}
-            name={canRegister ? undefined : `${CREATE_ICON.open.label} · ${REGISTER_ICON.settings.label}`}
-            onPress={() => setPanel(nextPanel(panel, "create"))} colors={colors}
+            testID="create-open" label={CREATE_ICON.open.label} icon={CREATE_ICON.open} active={createOpen && canCreate} disabled={!canCreate}
+            name={canCreate ? undefined : `${CREATE_ICON.open.label} · ${NEEDS_SETTINGS}`}
+            onPress={() => setCreateOpen(!createOpen)} colors={colors}
           />
           <Button
             testID="auto-parallel" label={OVERVIEW_ICON.autoParallel.label} icon={OVERVIEW_ICON.autoParallel} active={autoParallelOn(settings)}
@@ -69,11 +65,8 @@ export function Overview({ colors, compact, now, navigation, ui, onUi, onOpen, o
       )}
       below={(
         <>
-          {panel === "register" && canRegister ? (
-            <RegisterSession repos={registerable} colors={colors} compact={compact} navigation={navigation} onClose={() => setPanel(null)} />
-          ) : null}
-          {panel === "create" && canRegister ? (
-            <CreateSession repos={registerable} colors={colors} navigation={navigation} onClose={() => setPanel(null)} />
+          {createOpen && canCreate ? (
+            <CreateSession repos={repos} colors={colors} navigation={navigation} onClose={() => setCreateOpen(false)} />
           ) : null}
           {query.isError ? <Warn colors={colors}>{requestErrorText(query.error)}</Warn> : null}
           {autoFailed || settings.saveError ? <Warn colors={colors}>{AUTO_PARALLEL_FAILED}</Warn> : null}
@@ -340,50 +333,11 @@ function Count({ entry, name, n, dim, colors }: { entry: IconEntry; name: string
 }
 
 /**
- * The register panel's wiring (R50–R57): 「미리 보기」 reads `relay.register-preview` afresh on every press (the latest
- * press wins), 「등록」 runs `submitRegister`, which re-reads like the other controls and stays pending until then.
- */
-function RegisterSession({ repos, colors, compact, navigation, onClose }: {
-  repos: RegisterRepos; colors: Colors; compact: boolean; navigation: PluginScreenProps["navigation"]; onClose(): void;
-}) {
-  const readPreview = useRpc(registerPreviewRpc);
-  const register = useRpc(registerRpc);
-  const overview = useRpc(overviewRpc);
-  const epic = useRpc(epicRpc);
-  const queryClient = useQueryClient();
-  // submitRegister takes the host's `rpc` shape; a screen has only the per-contract hooks, so this routes by contract.
-  const rpc = ((contract: unknown, input: never) =>
-    (contract === registerRpc ? register : contract === overviewRpc ? overview : epic)(input)) as PluginCommandCapabilities["rpc"];
-  const preview = useMutation({ mutationFn: (target: { repo: string; issue: number }) => readPreview(target) });
-  const send = useMutation({ mutationFn: (input: RegisterInput) => submitRegister({ rpc, queryClient }, input) });
-  return (
-    <View style={{ gap: 8 }}>
-      <RegisterPanel
-        colors={colors} compact={compact} repos={repos} preview={preview.data ?? null} result={send.data ?? null} busy={send.isPending}
-        navigation={navigation} onClose={onClose}
-        onPreview={(target) => {
-          send.reset();
-          preview.mutate(target);
-        }}
-        onRegister={(input) => send.mutate(input)}
-        onOpenTab={(agentId) => {
-          const link = agentLink(navigation, agentId);
-          if (link.enabled) link.press();
-        }}
-      />
-      {preview.isPending ? <Muted colors={colors}>미리 보기를 읽는 중…</Muted> : null}
-      {preview.isError ? <Warn colors={colors}>{requestErrorText(preview.error)}</Warn> : null}
-      {send.isError ? <Warn colors={colors}>{requestErrorText(send.error)}</Warn> : null}
-    </View>
-  );
-}
-
-/**
  * The new-issue panel's wiring (R146–R154): `relay.providers` is read afresh every time the panel opens (no reuse), 「만들기」 sends
  * `relay.issue-create` and nothing else — no re-read, since the session creates the issue later (R154).
  */
 function CreateSession({ repos, colors, navigation, onClose }: {
-  repos: RegisterRepos; colors: Colors; navigation: PluginScreenProps["navigation"]; onClose(): void;
+  repos: RepoChoices; colors: Colors; navigation: PluginScreenProps["navigation"]; onClose(): void;
 }) {
   const readProviders = useRpc(providersRpc);
   const create = useRpc(issueCreateRpc);

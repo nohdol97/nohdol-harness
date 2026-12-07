@@ -1,6 +1,5 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { endReasons, ParallelReason } from "../../shared/contracts";
-import type { RegisterBlocked } from "../../shared/control-contracts";
 import type { ChainState } from "./view";
 
 // Icon and tone tables (spec 「아이콘 집합」·「상태 색 토큰」, D50·D51): the one place Lucide names and tone colors are decided.
@@ -101,26 +100,6 @@ export const PARALLEL_ICON = {
   "pr-open": entry("GitPullRequest", "idle", "PR 열림"),
 } satisfies Record<ParallelReason | "parallel" | "lane", IconEntry>;
 
-/** #47 (D93, R58 「아이콘과 짧은 문구」): the register button, the panel's buttons, the verdict reasons, the no-tasks warning and the label state. */
-export const REGISTER_ICON = {
-  open: entry("ListPlus", "idle", "이슈 등록"),
-  preview: entry("Search", "idle", "미리 보기"),
-  run: entry("Play", "run", "등록"),
-  settings: entry("CircleHelp", "idle", "설정 필요"),
-  "github-unknown": entry("CircleHelp", "idle", "확인 안 됨"),
-  "not-found": entry("SearchX", "idle", "이슈 없음"),
-  "not-issue": entry("GitPullRequest", "idle", "PR 번호"),
-  closed: entry("CircleSlash", "idle", "닫힌 이슈"),
-  untrusted: entry("UserX", "warn", "신뢰 밖 작성자"),
-  "paseo-unknown": entry("CircleHelp", "idle", "확인 안 됨"),
-  "has-session": entry("Layers", "idle", "세션 있음"),
-  busy: entry("Lock", "idle", "진행 중"),
-  "no-tasks": entry("TriangleAlert", "warn", "태스크 절 없음"),
-  labeled: entry("Tag", "idle", "라벨 있음"),
-  unlabeled: entry("Tag", "run", "라벨 추가"),
-  "label-missing": entry("Tag", "run", "라벨 만듦"),
-} satisfies Record<"open" | "preview" | "run" | RegisterBlocked | "no-tasks" | "labeled" | "unlabeled" | "label-missing", IconEntry>;
-
 /** 2026-12-07 새 이슈 만들기 revision (R155, 「아이콘과 짧은 문구 — 새 이슈」): the header button, the run button and the reset button. */
 export const CREATE_ICON = {
   open: entry("SquarePen", "idle", "새 이슈"),
@@ -146,7 +125,7 @@ export const OVERVIEW_ICON = {
 const ENTRIES = [
   ...Object.values(STATE_ICON), ...Object.values(NODE_ICON), ...Object.values(REASON_ICON), ...Object.values(TASK_ICON),
   PR_ICON("MERGED"), PR_ICON("OPEN"), PR_ICON("CLOSED"), ...Object.values(RECORD_ICON), ...Object.values(ACTION_ICON),
-  ...Object.values(PARALLEL_ICON), ...Object.values(REGISTER_ICON), ...Object.values(CREATE_ICON), ...Object.values(OVERVIEW_ICON),
+  ...Object.values(PARALLEL_ICON), ...Object.values(CREATE_ICON), ...Object.values(OVERVIEW_ICON),
 ];
 
 /** Every Lucide name the tables use: the list C51 checks against the names confirmed in the Paseo bundle. */

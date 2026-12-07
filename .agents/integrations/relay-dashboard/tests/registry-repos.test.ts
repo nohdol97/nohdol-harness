@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { z } from "zod";
 import { originRepo, readRegistry, validateConfig } from "../server/config";
 import { epicLabel } from "../server/epic-label";
-import { controlArgv, createExecutor, readArgv } from "../server/executor";
+import { createExecutor, readArgv } from "../server/executor";
 import { REPO } from "../shared/patterns";
 import { relaySettings } from "../shared/settings";
 import { HERE, PLUGIN_DIR, fakeRunner, harnessRoot, registryText, writeRegistry } from "./helpers";
@@ -280,12 +280,8 @@ test("C138 (R75): every gh argv carries the GHE repository as one argument, and 
   const argvs = [
     readArgv({ kind: "gh-issue-list", repo: GHE }, tools),
     readArgv({ kind: "gh-issue-view", repo: GHE, issue: 5 }, tools),
-    readArgv({ kind: "gh-issue-labels", repo: GHE, issue: 5 }, tools),
     readArgv({ kind: "gh-pr-list", repo: GHE }, tools),
     readArgv({ kind: "gh-repo-owner", repo: GHE }, tools),
-    readArgv({ kind: "gh-label-list", repo: GHE }, tools),
-    controlArgv({ kind: "gh-create-epic-label", repo: GHE }, tools),
-    controlArgv({ kind: "gh-add-epic-label", repo: GHE, issue: 5 }, tools),
   ];
   const at = (args: string[]) => args.indexOf(GHE);
   for (const { command, args } of argvs) {
@@ -294,18 +290,16 @@ test("C138 (R75): every gh argv carries the GHE repository as one argument, and 
     const i = at(args);
     assert.ok(i > 0 && (["-R", "--repo"].includes(args[i - 1]) || args.slice(0, 2).join(" ") === "repo view"), args.join(" "));
   }
-  assert.deepEqual(argvs.map((a) => a.args.slice(0, 2).join(" ")), ["issue list", "issue view", "issue view", "pr list", "repo view", "label list", "label create", "issue edit"]);
+  assert.deepEqual(argvs.map((a) => a.args.slice(0, 2).join(" ")), ["issue list", "issue view", "pr list", "repo view"]);
 
   const before = process.env.GH_HOST;
   delete process.env.GH_HOST;
   try {
     const { run, calls } = fakeRunner(() => "[]");
     const exec = createExecutor(run);
-    for (const kind of ["gh-issue-list", "gh-pr-list", "gh-repo-owner", "gh-label-list"] as const) await exec({ kind, repo: GHE }, tools);
+    for (const kind of ["gh-issue-list", "gh-pr-list", "gh-repo-owner"] as const) await exec({ kind, repo: GHE }, tools);
     await exec({ kind: "gh-issue-view", repo: GHE, issue: 5 }, tools);
-    await exec({ kind: "gh-add-epic-label", repo: GHE, issue: 5 }, tools);
-    await exec({ kind: "gh-create-epic-label", repo: GHE }, tools);
-    assert.equal(calls.length, 7);
+    assert.equal(calls.length, 4);
     for (const call of calls) assert.equal("GH_HOST" in (call.options.env as NodeJS.ProcessEnv), false);
   } finally {
     if (before !== undefined) process.env.GH_HOST = before;

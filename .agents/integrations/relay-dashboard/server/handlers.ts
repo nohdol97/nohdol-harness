@@ -2,13 +2,13 @@ import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { approvalsRpc, archiveListRpc, archiveSetRpc, epicRpc, overviewRpc } from "../shared/contracts";
 import {
   answerRpc, approveRpc, cancelPauseRpc, closeRecordRpc, messageRpc, parallelPreviewRpc, parallelRpc, pauseAfterTaskRpc,
-  issueCreateRpc, providerModelsRpc, providersRpc, recheckRpc, registerPreviewRpc, registerRpc, rejectRpc, resumePreviewRpc, resumeRpc, stopNowRpc,
+  issueCreateRpc, providerModelsRpc, providersRpc, recheckRpc, rejectRpc, resumePreviewRpc, resumeRpc, stopNowRpc,
 } from "../shared/control-contracts";
 import type { Archive } from "./archive";
 import type { Control } from "./control";
 import type { createService } from "./service";
 
-// RPC registration (spec R2, R21, R47, R50, R87): the three read RPCs, the eighteen control RPCs and the two archive RPCs.
+// RPC registration (spec R2, R21, R47, R87): the three read RPCs, the sixteen control RPCs and the two archive RPCs.
 // The control service and the archive parse every input again with the same contract, so a handler is only a pass-through.
 
 export function registerHandlers(
@@ -31,8 +31,6 @@ export function registerHandlers(
   server.handle(closeRecordRpc, (input) => control.closeRecord(input));
   server.handle(parallelPreviewRpc, (input) => control.parallelPreview(input));
   server.handle(parallelRpc, (input) => control.parallel(input));
-  server.handle(registerPreviewRpc, (input) => control.registerPreview(input));
-  server.handle(registerRpc, (input) => control.register(input));
   server.handle(providerModelsRpc, (input) => control.providerModels(input));
   server.handle(providersRpc, (input) => control.providers(input));
   server.handle(issueCreateRpc, (input) => control.issueCreate(input));

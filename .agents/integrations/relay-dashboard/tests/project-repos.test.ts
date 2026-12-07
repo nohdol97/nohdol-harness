@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { validateConfig } from "../server/config";
 import { harnessRoot, MIN, viaRegistry } from "./helpers";
-import { RegisterWorld, setupRegister } from "./register-world";
 import { NOW, ServiceWorld, epicIssue, progressLog, setupService, sid, type WSession } from "./service-world";
 
 // 2026-11-30 revision 「프로젝트 저장소·초기 로딩」: C109–C110 (R59 repository list) and C115–C116 (R64·R65 parallel reads).
@@ -84,7 +83,7 @@ test("C109 (R59·R74): a bad harnessRoot makes the list 「설정 필요」; bad
   assert.deepEqual(repositories({ harnessRoot: root, repositories: [] }), { repos: ["o/alpha"], projects: { "o/alpha": "alpha" } });
 });
 
-// ---- C110 (R59·D96): the list reaches the overview, the epic detail and the register preview ----
+// ---- C110 (R59·D96): the list reaches the overview, and the epic detail ----
 
 const PROJECT_REPO = "o/alpha";
 
@@ -116,16 +115,6 @@ test("C110 (R59·D96·R81): the project repository's epic detail is not blanked 
   assert.ok(outside.epic.state === "unknown" && outside.epic.detail === "관제 저장소에 없는 저장소", JSON.stringify(outside.epic));
   const overview = await t.service.overview();
   assert.ok(overview.repos.state === "fresh" && !overview.repos.value.some((r) => r.repo === "x/y"), "an outside repository is not in the overview");
-});
-
-test("C110 (R59): the register preview of a project repository passes row 1; an outside repository is still settings", async () => {
-  const root = projectRoot({ alpha: origin(`https://github.com/${PROJECT_REPO}.git`) });
-  const s = setupRegister(new RegisterWorld(), root);
-  const inside = await s.control.registerPreview({ repo: PROJECT_REPO, issue: 43 });
-  assert.notEqual(inside.blocked, "settings");
-  assert.equal(inside.blocked, null, JSON.stringify(inside));
-  const outside = await s.control.registerPreview({ repo: "x/y", issue: 43 });
-  assert.equal(outside.blocked, "settings");
 });
 
 // ---- C115 (R64): the overview reads repositories and cards at once ----

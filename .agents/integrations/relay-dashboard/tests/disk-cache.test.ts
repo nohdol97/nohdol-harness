@@ -377,8 +377,8 @@ test("C126 (R71): a symlinked cache directory is not written through", async () 
   assert.deepEqual(readdirSync(outside), []);
 });
 
-test("C127 (R72): the controls and the registration read their own sources — none of them imports a value from the cache or the read service", () => {
-  for (const file of ["control.ts", "issue-register.ts", "executor.ts", "parallel.ts"]) {
+test("C127 (R72): the controls read their own sources — none of them imports a value from the cache or the read service", () => {
+  for (const file of ["control.ts", "executor.ts", "parallel.ts"]) {
     const text = readFileSync(join(PLUGIN_DIR, "server", file), "utf8");
     assert.doesNotMatch(text, /import\s+(?!type\b)[^;]*?from\s+"\.\/(cache|service)"/, file);
   }

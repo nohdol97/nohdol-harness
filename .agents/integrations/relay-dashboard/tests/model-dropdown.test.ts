@@ -44,14 +44,11 @@ const PARALLEL_PREVIEW = {
 const parallel = (models: Record<string, ProviderModelsOutput>, onRun: (input: any) => void = () => {}) =>
   draw("ParallelPanel", { preview: PARALLEL_PREVIEW, result: null, busy: false, onRun, onClose() {}, onOpenTab() {} }, { models });
 
-const REGISTER_PREVIEW = {
-  repo: "o/web", issue: 47, open: true, blocked: null, title: "t", labeled: true, labelReady: true, warnings: [], next: null, prompt: "p", fingerprint: "0123456789abcdef",
-  providers: [{ provider: "claude", hasModes: true }, { provider: "codex", hasModes: false }],
-};
-const register = (provider: string, models: Record<string, ProviderModelsOutput>, onRegister: (input: any) => void = () => {}) =>
-  draw("RegisterPanel", {
-    repos: { choices: [{ repo: "o/web", project: null }], fixed: "o/web" }, preview: REGISTER_PREVIEW, result: null, busy: false,
-    initial: { repo: "o/web", issue: "47", provider }, onPreview() {}, onRegister, onOpenTab() {}, onClose() {},
+const CREATE_PROVIDERS = { known: true, providers: [{ provider: "claude", hasModes: true }, { provider: "codex", hasModes: false }] };
+const create = (provider: string, models: Record<string, ProviderModelsOutput>, onCreate: (input: any) => void = () => {}, props: Record<string, unknown> = {}) =>
+  draw("CreatePanel", {
+    repos: { choices: [{ repo: "o/web", project: null }], fixed: "o/web" }, providers: CREATE_PROVIDERS, providersFailed: false, result: null, busy: false,
+    initial: { repo: "o/web", provider, text: "내용" }, onCreate, onOpenTab() {}, onReset() {}, onClose() {}, ...props,
   }, { models });
 
 test("C225 (R124): ModelPicker opens with 「제공자 기본값」 first and the list's labels after it; a press hands back the id, the default hands back the empty string", async () => {
@@ -72,33 +69,33 @@ test("C225 (R124): the resume dialog's model control is a dropdown showing the l
   assert.match(trigger(r).text, /GPT 5 Codex/);
 });
 
-test("C226 (R124): the parallel and register dialogs have the dropdown too, not a text input", async () => {
+test("C226 (R124): the parallel and new-issue panels have the dropdown too, not a text input", async () => {
   const p = await parallel({ claude: CLAUDE_MODELS });
   assert.deepEqual(modelTextInputs(p), []);
   assert.match(trigger(p).text, /Opus 5(?!\.)/, "the last session's model, by label");
-  const g = await register("claude", { claude: CLAUDE_MODELS });
+  const g = await create("claude", { claude: CLAUDE_MODELS });
   assert.deepEqual(modelTextInputs(g), []);
-  assert.equal(trigger(g).text, `${DEFAULT_MODEL} ▾`, "a register starts on the provider default");
+  assert.equal(trigger(g).text, `${DEFAULT_MODEL} ▾`, "a new issue starts on the provider default");
 });
 
 test("C227 (R124): the model list is kept per provider — another provider's list is not shown, and switching to a provider with no last-session model gives the default", async () => {
   assert.equal(resumeModelFor({ defaults: PARALLEL_PREVIEW.defaults }, "codex"), "");
   assert.equal(resumeModelFor({ defaults: PARALLEL_PREVIEW.defaults }, "claude"), "claude-opus-5");
-  const other = await register("codex", { claude: CLAUDE_MODELS });
+  const other = await create("codex", { claude: CLAUDE_MODELS });
   assert.ok(has(other, MODELS_LOADING), "codex has no list yet while claude's is cached");
-  const same = await register("claude", { claude: CLAUDE_MODELS });
+  const same = await create("claude", { claude: CLAUDE_MODELS });
   assert.equal(has(same, MODELS_LOADING), false);
 });
 
 for (const [name, unreadable, text] of [["loading", false, MODELS_LOADING], ["unreadable", true, MODELS_UNKNOWN]] as const) {
-  test(`C228 (R124): while the list is ${name} the state is shown and 「제공자 기본값」 still launches (parallel, register, resume)`, async () => {
+  test(`C228 (R124): while the list is ${name} the state is shown and 「제공자 기본값」 still launches (parallel, new issue, resume)`, async () => {
     const models: Record<string, ProviderModelsOutput> = unreadable ? { claude: UNKNOWN, codex: UNKNOWN } : {};
     const p = await parallel(models);
     assert.ok(has(p, text), "parallel shows the state");
     assert.equal(all(p.root).find((n) => n.type === "Pressable" && n.text === "열기")!.disabled, false);
-    const g = await register("claude", models);
-    assert.ok(has(g, text), "register shows the state");
-    assert.equal(g.byTestID("register-run")[0].disabled, false);
+    const g = await create("claude", models);
+    assert.ok(has(g, text), "new issue shows the state");
+    assert.equal(g.byTestID("create-run")[0].disabled, false);
     const r = await resume(models);
     assert.ok(has(r, text), "resume shows the state");
     assert.equal(all(r.root).find((n) => n.type === "Pressable" && n.text === "새 세션 띄우기")!.disabled, false);
@@ -171,39 +168,25 @@ test("C309 (R156 ④): resume and parallel draw one provider dropdown pre-select
   assert.ok(noChips(resumed) && noChips(parallelled));
 });
 
-test("C309 (R156 ④): register and new-issue draw provider and repository dropdowns with nothing chosen for the user; one repository is fixed text", async () => {
+test("C309 (R156 ④): the new-issue panel draws provider and repository dropdowns with nothing chosen for the user; one repository is fixed text", async () => {
   const MANY = { choices: [{ repo: "o/web", project: null }, { repo: "o/app", project: "app" }], fixed: null };
-  const reg = (props: Record<string, unknown>) => draw("RegisterPanel", {
-    repos: MANY, preview: REGISTER_PREVIEW, result: null, busy: false, onPreview() {}, onRegister() {}, onOpenTab() {}, onClose() {}, ...props,
+  const panel = (props: Record<string, unknown>) => draw("CreatePanel", {
+    repos: MANY, providers: CREATE_PROVIDERS, providersFailed: false, result: null, busy: false, onCreate() {}, onOpenTab() {}, onReset() {}, onClose() {}, ...props,
   });
-  const fresh = await reg({});
-  assert.equal(providerSelect(fresh)[0].text, "선택 ▾");
+  const fresh = await panel({});
+  assert.equal(fresh.byTestID("repo-select").length, 1);
   assert.equal(fresh.byTestID("repo-select")[0].text, "선택 ▾");
   assert.equal(fresh.byTestID("repo-select")[0].label, "저장소: 선택 안 됨");
-  assert.deepEqual(providerOptions(await reg({ open: "provider" })), ["claude", "codex"]);
-  assert.equal(fresh.byTestID("register-run")[0].disabled, true, "closed until a provider and a repository are chosen");
-  const set = await reg({ initial: { repo: "o/web", issue: "47", provider: "codex" } });
-  assert.equal(set.byTestID("repo-select")[0].text, "o/web ▾");
-  assert.equal(set.byTestID("repo-select")[0].label, "저장소: o/web");
-  assert.equal(providerSelect(set)[0].text, "codex ▾");
-  assert.equal(set.byTestID("register-run")[0].disabled, false);
-  assert.equal((await reg({ repos: { choices: [MANY.choices[0]], fixed: "o/web" } })).byTestID("repo-select").length, 0);
-  assert.ok(noChips(fresh) && noChips(set));
-
-  const create = (props: Record<string, unknown>) => draw("CreatePanel", {
-    repos: MANY, providers: { known: true, providers: [{ provider: "claude", hasModes: true }, { provider: "pi", hasModes: false }] }, providersFailed: false,
-    result: null, busy: false, onCreate() {}, onOpenTab() {}, onReset() {}, onClose() {}, ...props,
-  });
-  const made = await create({});
-  assert.equal(made.byTestID("repo-select").length, 1);
-  assert.equal(providerSelect(made)[0].text, "선택 ▾");
-  assert.deepEqual(providerOptions(await create({ open: "provider" })), ["claude", "pi"]);
-  assert.equal(made.byTestID("create-run")[0].disabled, true);
-  const ready = await create({ initial: { repo: "o/app", provider: "pi", text: "내용" } });
+  assert.equal(providerSelect(fresh)[0].text, "선택 ▾");
+  assert.deepEqual(providerOptions(await panel({ open: "provider" })), ["claude", "codex"]);
+  assert.equal(fresh.byTestID("create-run")[0].disabled, true, "closed until a repository, a provider and a text are chosen");
+  const ready = await panel({ initial: { repo: "o/app", provider: "codex", text: "내용" } });
+  assert.equal(ready.byTestID("repo-select")[0].text, "app ▾");
+  assert.equal(ready.byTestID("repo-select")[0].label, "저장소: app");
+  assert.equal(providerSelect(ready)[0].text, "codex ▾");
   assert.equal(ready.byTestID("create-run")[0].disabled, false);
-  assert.equal(providerSelect(ready)[0].text, "pi ▾");
-  assert.equal((await create({ repos: { choices: [MANY.choices[0]], fixed: "o/web" } })).byTestID("repo-select").length, 0);
-  assert.ok(noChips(made) && noChips(ready));
+  assert.equal((await panel({ repos: { choices: [MANY.choices[0]], fixed: "o/web" } })).byTestID("repo-select").length, 0);
+  assert.ok(noChips(fresh) && noChips(ready));
 });
 
 test("C309 (R156 ②): choosing an option hands the id to onChange once and sends the close step", () => {

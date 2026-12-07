@@ -40,10 +40,10 @@ test("C44: the element tables list the 97 ids once each, with a decision and a n
   }
 });
 
-// ---- #47 T0 scaffold (ADR 067): C105 (R30·R58) and a T0 coverage guard ----
+// ---- icon tables read from the spec (C305) and a coverage guard ----
 
-/** The rows of 「아이콘과 짧은 문구」 (R58): key, Lucide name, tone, short phrase. */
-function registerIconRows(heading = /^#### 아이콘과 짧은 문구 \(R58\)/): Record<string, { icon: string; tone: string; label: string }> {
+/** The rows of an icon table of 「아이콘과 짧은 문구」: key, Lucide name, tone, short phrase. */
+function iconRows(heading: RegExp): Record<string, { icon: string; tone: string; label: string }> {
   const lines = readFileSync(SPEC, "utf8").split("\n");
   const start = lines.findIndex((l) => heading.test(l));
   assert.notEqual(start, -1, `the spec has the ${heading} table`);
@@ -58,41 +58,11 @@ function registerIconRows(heading = /^#### 아이콘과 짧은 문구 \(R58\)/):
   return rows;
 }
 
-// Holds today: it reads the spec table, which is the criterion's source.
-test("C105 (R58·R61): the spec's icon table has the sixteen rows (3 buttons, 9 verdicts, 4 flags)", () => {
-  const rows = registerIconRows();
-  assert.deepEqual(Object.keys(rows).sort(), [
-    "busy", "closed", "github-unknown", "has-session", "label-missing", "labeled", "no-tasks", "not-found", "not-issue", "open", "paseo-unknown", "preview", "run", "settings",
-    "unlabeled", "untrusted",
-  ]);
-});
-
-test("C105 (R30·R58): REGISTER_ICON equals the spec table, ICON_NAMES holds the six new names, and every icon the panel draws is in ICON_NAMES", async () => {
-  const { ICON_NAMES, REGISTER_ICON } = await import("../client/logic/icons");
-  assert.deepEqual(REGISTER_ICON, registerIconRows());
-  for (const name of ["ListPlus", "Search", "SearchX", "CircleSlash", "UserX", "Tag"]) assert.ok(ICON_NAMES.includes(name), `ICON_NAMES has ${name}`);
-  const { renderScreen } = await import("./render/render");
-  const preview = {
-    repo: "o/web", issue: 47, open: true, blocked: null, title: "t", labeled: false, labelReady: false, warnings: ["no-tasks"], next: null, prompt: "p", fingerprint: "0123456789abcdef",
-    providers: [{ provider: "claude", hasModes: true }],
-  };
-  for (const blocked of [null, "has-session", "untrusted", "not-found", "closed", "busy", "settings"]) {
-    const r = await renderScreen({
-      screen: { component: "RegisterPanel", props: {
-        repos: { choices: [{ repo: "o/web", project: null }], fixed: "o/web" }, preview: { ...preview, blocked, open: blocked === null }, result: null, busy: false,
-        initial: { repo: "o/web", issue: "47", provider: "claude" }, onPreview() {}, onRegister() {}, onOpenTab() {}, onClose() {},
-      } },
-      data: {}, now: "2026-11-29T05:05:00.000Z",
-    });
-    for (const node of r.byType("Icon")) assert.ok(ICON_NAMES.includes(node.attrs["data-icon"]), `Icon ${node.attrs["data-icon"]} is in ICON_NAMES`);
-  }
-});
-
 // ---- 2026-12-07 새 이슈 만들기 revision: C305 (R155) ----
 
 test("C305 (R155·R30): CREATE_ICON equals the spec's three rows, ICON_NAMES holds SquarePen and RotateCcw, and every icon the panel draws is in ICON_NAMES", async () => {
   const { CREATE_ICON, ICON_NAMES } = await import("../client/logic/icons");
-  const rows = registerIconRows(/^#### 아이콘과 짧은 문구 — 새 이슈 \(R155\)/);
+  const rows = iconRows(/^#### 아이콘과 짧은 문구 — 새 이슈 \(R155\)/);
   assert.deepEqual(Object.keys(rows).sort(), ["again", "open", "run"]);
   assert.deepEqual(CREATE_ICON, rows);
   for (const name of ["SquarePen", "RotateCcw"]) assert.ok(ICON_NAMES.includes(name), `ICON_NAMES has ${name}`);
@@ -113,11 +83,9 @@ test("C305 (R155·R30): CREATE_ICON equals the spec's three rows, ICON_NAMES hol
   }
 });
 
-// Holds today. Not a C106 test: C106 (independent review + integrity-check) is manual; this guard only keeps the other criteria's tests findable.
-test("T0 guard: every criterion C90–C105 and C108 has a test whose name starts with its number", () => {
+// C106 (independent review + integrity-check) is manual; this guard only keeps the criteria that survived R157 (C90–C105 retired) findable.
+test("T0 guard: criterion C108 has a test whose name starts with its number", () => {
   const titles = readdirSync(HERE).filter((f) => f.endsWith(".test.ts")).flatMap((f) =>
     readFileSync(join(HERE, f), "utf8").split("\n").filter((l) => /^\s*test\(/.test(l)));
-  const wanted = [...Array.from({ length: 16 }, (_, i) => 90 + i), 108];
-  const missing = wanted.filter((n) => !titles.some((t) => new RegExp("^\\s*test\\([\"`]C" + n + " ").test(t)));
-  assert.deepEqual(missing, [], "criteria without a test");
+  assert.ok(titles.some((t) => /^\s*test\(["`]C108 /.test(t)), "C108 has a test");
 });

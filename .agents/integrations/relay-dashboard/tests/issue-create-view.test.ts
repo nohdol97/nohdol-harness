@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { afterCreate, createRequest, createTextState, nextPanel } from "../client/logic/issue-create";
+import { afterCreate, createRequest, createTextState } from "../client/logic/issue-create";
 import type { OverviewOutput } from "../shared/contracts";
 import { CREATE_TEXT_MAX_BYTES, type ControlResult, type ProvidersOutput } from "../shared/control-contracts";
 import { HERE } from "./helpers";
@@ -81,16 +81,16 @@ const overviewWith = (repos: string[] | "unknown"): OverviewOutput => {
 
 // ---- C301 (R146): the entry ----
 
-test("C301 (R146): the top row has one 「새 이슈」 SquarePen button right after 「이슈 등록」; unread or empty repositories close it with 「설정 필요」", async () => {
+test("C301 (R146): the top row has one 「새 이슈」 SquarePen button right before 「자동 병렬」 and no 「이슈 등록」; unread or empty repositories close it with 「설정 필요」", async () => {
   const r = await renderScreen({ screen: "overview", data: { overview: overviewWith(["o/web"]) }, now: NOW });
   const [create] = r.byTestID("create-open");
-  const [register] = r.byTestID("register-open");
   assert.equal(r.byTestID("create-open").length, 1);
   assert.deepEqual(iconNames(create), ["SquarePen"]);
   assert.ok(create.text.includes("새 이슈"), create.text);
   assert.equal(create.disabled, false);
-  const order = all(r.root).filter((n) => n.testID === "register-open" || n.testID === "create-open" || n.type === "Pressable");
-  assert.equal(order[order.indexOf(register) + 1], create, "right after the register button");
+  assert.equal(r.byTestID("register-open").length, 0);
+  const order = all(r.root).filter((n) => n.type === "Pressable");
+  assert.equal(order[order.indexOf(create) + 1].testID, "auto-parallel", "right before the auto-parallel switch");
   for (const repos of ["unknown", []] as ("unknown" | string[])[]) {
     const closed = await renderScreen({ screen: "overview", data: { overview: overviewWith(repos) }, now: NOW });
     const [btn] = closed.byTestID("create-open");
@@ -100,12 +100,13 @@ test("C301 (R146): the top row has one 「새 이슈」 SquarePen button right a
   }
 });
 
-test("C301 (R146): nextPanel opens one panel at a time and a second press of the same one folds it", () => {
-  assert.equal(nextPanel(null, "create"), "create");
-  assert.equal(nextPanel("create", "create"), null);
-  assert.equal(nextPanel("register", "create"), "create");
-  assert.equal(nextPanel("create", "register"), "register");
-  assert.equal(nextPanel("register", "register"), null);
+test("C301 (R146·R157): the overview's top row has 「새 이슈」 closed at first and no 「이슈 등록」", async () => {
+  const r = await renderScreen({ screen: "overview", data: { overview: UI.data.overview }, now: NOW });
+  const [open] = r.byTestID("create-open");
+  assert.equal(open.attrs["aria-selected"], "false");
+  assert.equal(open.disabled, false);
+  assert.equal(r.byTestID("create-panel").length, 0, "the panel is closed until the button is pressed");
+  assert.equal(r.byTestID("register-open").length, 0);
 });
 
 // ---- C302 (R147–R149): the panel's stages and the request ----

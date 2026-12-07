@@ -30,8 +30,3 @@ export function afterCreate(result: ControlResult): { launched: boolean; agentId
     agentId: result.status === "accepted" ? result.newAgentId : null,
   };
 }
-
-/** The panel the top row shows after a press: the same one folds it, the other one replaces it (R146). */
-export function nextPanel(open: "register" | "create" | null, pressed: "register" | "create"): "register" | "create" | null {
-  return open === pressed ? null : pressed;
-}

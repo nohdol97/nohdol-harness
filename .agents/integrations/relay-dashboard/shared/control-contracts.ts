@@ -46,11 +46,11 @@ export const rejectReasons = [
   "confirm-word", "impact-expired", "owner-ended", "owner-alive", "owner-unknown", "not-ended", "before-log",
   "has-successor", "next-changed", "provider-invalid", "model-invalid", "marker-exists", "not-cancellable",
   "not-candidate", "task-changed", "lane-busy",
-  "not-found", "not-issue", "closed", "untrusted", "has-session", "issue-changed",
+  "has-session",
 ] as const;
 
 export const stepOutcome = z.strictObject({
-  step: z.enum(["marker", "stop", "send", "run", "detach", "successors", "label-create", "label", "workspace"]),
+  step: z.enum(["marker", "stop", "send", "run", "detach", "successors", "workspace"]),
   ok: z.boolean(),
 });
 
@@ -137,36 +137,6 @@ export const closeRecordRpc = defineRpc({ name: "relay.close-record", input: z.s
 export const parallelPreviewRpc = defineRpc({ name: "relay.parallel-preview", input: z.strictObject({ repo, issue, task: taskId }), output: parallelPreviewOutput });
 export const parallelRpc = defineRpc({ name: "relay.parallel", input: parallelInput, output: controlResult });
 
-// ---- register an existing issue (#47 R50–R55; the server side is server/control.ts registerPreview·register) ----
-
-/** The verdict table's reasons in row order (R51). */
-export const registerBlocked = ["settings", "github-unknown", "not-found", "not-issue", "closed", "untrusted", "paseo-unknown", "has-session", "busy"] as const;
-
-export const registerPreviewOutput = z.strictObject({
-  repo,
-  issue,
-  open: z.boolean(),
-  blocked: z.enum(registerBlocked).nullable(),
-  title: text.nullable(),
-  labeled: z.boolean().nullable(),
-  /** The repository defines the epic label (R61): true when the issue already has it, null when not read or unreadable. */
-  labelReady: z.boolean().nullable(),
-  warnings: z.array(z.enum(["no-tasks"])),
-  next: text.nullable(),
-  prompt: text,
-  fingerprint: fingerprint.nullable(),
-  providers: z.array(z.strictObject({ provider: text, hasModes: z.boolean() })),
-});
-
-export const registerInput = z.strictObject({
-  repo,
-  issue,
-  expectedFingerprint: fingerprint,
-  prompt: z.string().min(1).max(8192),
-  provider: flagValue,
-  model: model.nullable(),
-});
-
 // ---- the model dropdown (R124; the server side is server/control.ts providerModels) ----
 
 /** One provider's models for a dropdown: `known` is false when the provider is not listed or the list could not be read. */
@@ -175,9 +145,6 @@ export const providerModelsOutput = z.strictObject({
   models: z.array(z.strictObject({ id: text, label: text })),
 });
 export const providerModelsRpc = defineRpc({ name: "relay.provider-models", input: z.strictObject({ provider: flagValue }), output: providerModelsOutput });
-
-export const registerPreviewRpc = defineRpc({ name: "relay.register-preview", input: z.strictObject({ repo, issue }), output: registerPreviewOutput });
-export const registerRpc = defineRpc({ name: "relay.register", input: registerInput, output: controlResult });
 
 // ---- a new issue through a launched session (R146–R155; the server side is server/control.ts providers·issueCreate) ----
 
@@ -201,7 +168,7 @@ export const issueCreateRpc = defineRpc({ name: "relay.issue-create", input: iss
 
 export const controlRpcs = [
   resumePreviewRpc, resumeRpc, messageRpc, stopNowRpc, pauseAfterTaskRpc, cancelPauseRpc,
-  approveRpc, rejectRpc, answerRpc, recheckRpc, closeRecordRpc, parallelPreviewRpc, parallelRpc, registerPreviewRpc, registerRpc, providerModelsRpc,
+  approveRpc, rejectRpc, answerRpc, recheckRpc, closeRecordRpc, parallelPreviewRpc, parallelRpc, providerModelsRpc,
   providersRpc, issueCreateRpc,
 ] as const;
 
@@ -210,9 +177,6 @@ export type ParallelPreviewOutput = z.infer<typeof parallelPreviewOutput>;
 export type ProvidersOutput = z.infer<typeof providersOutput>;
 export type IssueCreateInput = z.infer<typeof issueCreateInput>;
 export type ProviderModelsOutput = z.infer<typeof providerModelsOutput>;
-export type RegisterPreviewOutput = z.infer<typeof registerPreviewOutput>;
-export type RegisterInput = z.infer<typeof registerInput>;
-export type RegisterBlocked = (typeof registerBlocked)[number];
 export type ParallelInput = z.infer<typeof parallelInput>;
 export type ControlResult = z.infer<typeof controlResult>;
 export type StepOutcome = z.infer<typeof stepOutcome>;

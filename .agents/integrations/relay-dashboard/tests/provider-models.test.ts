@@ -2,10 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { windowsCommandLine } from "../server/windows-command";
 import { controlArgv, createExecutor, READ_KINDS, readArgv } from "../server/executor";
-import { providerModelsOutput, controlResult, resumeInput as resumeContract, controlRpcs, providerModelsRpc, registerPreviewOutput, type ControlResult } from "../shared/control-contracts";
+import { providerModelsOutput, controlResult, resumeInput as resumeContract, controlRpcs, providerModelsRpc, type ControlResult } from "../shared/control-contracts";
 import { ControlWorld, ENVELOPE, ISSUE, LAST, MODELS, NEXT, REPO, TITLE, setupControl } from "./control-world";
 import { fakeRunner } from "./helpers";
-import { RegisterWorld, previewOf, registerInputFrom, setupRegister } from "./register-world";
 
 // R124 server side: the model list read (C218–C220), the model check before run (C221–C224).
 
@@ -96,25 +95,7 @@ test("C222 (R124): parallel refuses an unlisted id with model-invalid before run
   assert.equal(ok.ran("run")[0].args[4], `claude/${ID}`);
 });
 
-async function registerReady(model: string | null) {
-  const world = new RegisterWorld();
-  world.body = "## 태스크\n- [x] T1 하나\n- [ ] T2 둘\n";
-  const s = setupRegister(world);
-  const preview = registerPreviewOutput.parse(await previewOf(s));
-  assert.equal(preview.open, true);
-  return { s, input: registerInputFrom(preview, { model }) };
-}
-
-test("C223 (R124): register refuses an unlisted id before any write, and runs a listed one", async () => {
-  const bad = await registerReady("claude-nonexistent");
-  rejected(await bad.s.control.register(bad.input), "model-invalid");
-  assert.deepEqual(bad.s.writes(), [], "no label edit and no run");
-  const ok = await registerReady(ID);
-  assert.equal(controlResult.parse(await ok.s.control.register(ok.input)).status, "accepted");
-  assert.equal(ok.s.runs().length, 1);
-});
-
-test("C224 (R124): with a model chosen and the list unreadable, resume, parallel and register fail without run", async () => {
+test("C224 (R124): with a model chosen and the list unreadable, resume and parallel fail without run", async () => {
   const resume = setupControl();
   resume.world.models.claude = undefined as never;
   failedResult(await resume.control.resume(resumeInput()));
@@ -123,10 +104,6 @@ test("C224 (R124): with a model chosen and the list unreadable, resume, parallel
   parallelS.world.models.claude = undefined as never;
   failedResult(await parallelS.control.parallel(parallelInput()));
   assert.equal(parallelS.ran("run").length, 0);
-  const reg = await registerReady(ID);
-  reg.s.world.models.claude = undefined as never;
-  failedResult(await reg.s.control.register(reg.input));
-  assert.deepEqual(reg.s.writes(), []);
 });
 
 // ---- F1: a measured id with brackets (the 1M-context models) ----

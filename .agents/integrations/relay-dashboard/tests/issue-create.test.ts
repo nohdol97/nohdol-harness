@@ -260,7 +260,7 @@ test("C296 (R152·R96): a failing workspace ls gives accepted with the R96 warni
 
 // ---- C297 (R153): the lock ----
 
-test("C297 (R153): a second create on one repository is busy and paseo run is called once; another repository and register or resume are not busy", async () => {
+test("C297 (R153): a second create on one repository is busy and paseo run is called once; another repository and a resume are not busy", async () => {
   const w = new ControlWorld();
   let release!: () => void;
   w.runGate = new Promise<void>((r) => (release = r));
@@ -274,10 +274,9 @@ test("C297 (R153): a second create on one repository is busy and paseo run is ca
   const resume = s.control.resume({
     repo: REPO, issue: 43, lastAgentId: LAST, expectedNext: null, prompt: "p", provider: "claude", model: null, mode: null, thinking: null,
   });
-  const register = s.control.register({ repo: REPO, issue: 44, expectedFingerprint: "0123456789abcdef", prompt: "p", provider: "claude", model: null });
   await until(() => s.started.filter((a) => a[0] === "run").length >= 2, "another repository reaches run");
   release();
-  const results = await Promise.all([first, other, resume, register]);
+  const results = await Promise.all([first, other, resume]);
   assert.equal(results[0].status, "accepted");
   assert.equal(results[1].status, "accepted");
   for (const r of results.slice(2)) assert.notDeepEqual(r, { status: "rejected", reason: "busy" });
