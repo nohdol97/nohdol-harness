@@ -179,13 +179,36 @@ export const providerModelsRpc = defineRpc({ name: "relay.provider-models", inpu
 export const registerPreviewRpc = defineRpc({ name: "relay.register-preview", input: z.strictObject({ repo, issue }), output: registerPreviewOutput });
 export const registerRpc = defineRpc({ name: "relay.register", input: registerInput, output: controlResult });
 
+// ---- a new issue through a launched session (R146–R155; the server side is server/control.ts providers·issueCreate) ----
+
+/** R149: the user's issue text in UTF-8 bytes — the fixed wrapper (R151) takes the rest of the 8 KiB positional limit. */
+export const CREATE_TEXT_MAX_BYTES = 6144;
+
+export const providersOutput = z.strictObject({
+  known: z.boolean(),
+  providers: z.array(z.strictObject({ provider: text, hasModes: z.boolean() })),
+});
+export const providersRpc = defineRpc({ name: "relay.providers", input: z.strictObject({}), output: providersOutput });
+
+export const issueCreateInput = z.strictObject({
+  repo,
+  // UTF-16 units; the UTF-8 byte check is in the server body.
+  text: z.string().min(1).max(CREATE_TEXT_MAX_BYTES),
+  provider: flagValue,
+  model: model.nullable(),
+});
+export const issueCreateRpc = defineRpc({ name: "relay.issue-create", input: issueCreateInput, output: controlResult });
+
 export const controlRpcs = [
   resumePreviewRpc, resumeRpc, messageRpc, stopNowRpc, pauseAfterTaskRpc, cancelPauseRpc,
   approveRpc, rejectRpc, answerRpc, recheckRpc, closeRecordRpc, parallelPreviewRpc, parallelRpc, registerPreviewRpc, registerRpc, providerModelsRpc,
+  providersRpc, issueCreateRpc,
 ] as const;
 
 export type ResumePreviewOutput = z.infer<typeof resumePreviewOutput>;
 export type ParallelPreviewOutput = z.infer<typeof parallelPreviewOutput>;
+export type ProvidersOutput = z.infer<typeof providersOutput>;
+export type IssueCreateInput = z.infer<typeof issueCreateInput>;
 export type ProviderModelsOutput = z.infer<typeof providerModelsOutput>;
 export type RegisterPreviewOutput = z.infer<typeof registerPreviewOutput>;
 export type RegisterInput = z.infer<typeof registerInput>;

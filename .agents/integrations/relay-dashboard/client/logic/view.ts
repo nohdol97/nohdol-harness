@@ -178,7 +178,7 @@ export function pauseView(epic: EpicOutput): string | null {
 
 export type ControlAction =
   | "resume" | "message" | "stop-now" | "pause-after-task" | "cancel-pause"
-  | "approve" | "reject" | "answer" | "recheck" | "close-record" | "parallel" | "register";
+  | "approve" | "reject" | "answer" | "recheck" | "close-record" | "parallel" | "register" | "issue-create";
 
 const REJECTED: Record<RejectReason, string> = {
   "invalid-input": "입력이 형식에 맞지 않음",

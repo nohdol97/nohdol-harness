@@ -146,7 +146,7 @@ interface Sent {
   text: string | null;
 }
 
-export function setupControl(world = new ControlWorld(), root = harnessRoot()) {
+export function setupControl(world = new ControlWorld(), root = harnessRoot(), repositories: string[] = [REPO]) {
   const fake = fakeRunner(world.route);
   const sent: Sent[] = [];
   /** Every command's argv in launch order, recorded before `hold` (a held command is not in `calls` until it answers). */
@@ -164,7 +164,7 @@ export function setupControl(world = new ControlWorld(), root = harnessRoot()) {
     return fake.run(command, args, options);
   };
   // The REGISTRY.md section is written here, before a test watches the root's files (C38): the server only reads it.
-  const settings = viaRegistry({ harnessRoot: root, repositories: [REPO], paseoCli: "paseo" });
+  const settings = viaRegistry({ harnessRoot: root, repositories, paseoCli: "paseo" });
   const deps = {
     exec: createExecutor(run),
     readSettings: async () => settings,

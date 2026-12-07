@@ -366,6 +366,8 @@ const LUCIDE = new Set([
   "ListPlus", "Search", "SearchX", "CircleSlash", "UserX", "Tag",
   // 2026-11-30 묶음·보관 revision (R90): confirmed in the same bundle (「아이콘 집합」 note under the table).
   "Archive", "ArchiveRestore", "ChevronDown", "ChevronRight", "Folder", "LayoutList",
+  // 2026-12-07 새 이슈 만들기 revision (R155): confirmed in the same bundle (「아이콘 집합」 note under the table).
+  "SquarePen", "RotateCcw",
 ]);
 
 function clientTsx(): string[] {
@@ -381,8 +383,8 @@ function clientTsx(): string[] {
   return out;
 }
 
-test("C51 (R30): no color literals in client tsx, Lucide names only from the icons table, ICON_NAMES inside the 47 checked names", async () => {
-  assert.equal(LUCIDE.size, 47);
+test("C51 (R30): no color literals in client tsx, Lucide names only from the icons table, ICON_NAMES inside the 49 checked names", async () => {
+  assert.equal(LUCIDE.size, 49);
   for (const file of clientTsx()) {
     const source = readFileSync(file, "utf8");
     const where = file.slice(PLUGIN_DIR.length + 1);

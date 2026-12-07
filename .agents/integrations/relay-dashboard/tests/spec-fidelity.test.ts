@@ -43,10 +43,10 @@ test("C44: the element tables list the 97 ids once each, with a decision and a n
 // ---- #47 T0 scaffold (ADR 067): C105 (R30·R58) and a T0 coverage guard ----
 
 /** The rows of 「아이콘과 짧은 문구」 (R58): key, Lucide name, tone, short phrase. */
-function registerIconRows(): Record<string, { icon: string; tone: string; label: string }> {
+function registerIconRows(heading = /^#### 아이콘과 짧은 문구 \(R58\)/): Record<string, { icon: string; tone: string; label: string }> {
   const lines = readFileSync(SPEC, "utf8").split("\n");
-  const start = lines.findIndex((l) => /^#### 아이콘과 짧은 문구 \(R58\)/.test(l));
-  assert.notEqual(start, -1, "the spec has the R58 table");
+  const start = lines.findIndex((l) => heading.test(l));
+  assert.notEqual(start, -1, `the spec has the ${heading} table`);
   const end = lines.findIndex((l, i) => i > start && /^#{1,4} /.test(l));
   const rows: Record<string, { icon: string; tone: string; label: string }> = {};
   for (const line of lines.slice(start, end === -1 ? undefined : end)) {
@@ -81,6 +81,31 @@ test("C105 (R30·R58): REGISTER_ICON equals the spec table, ICON_NAMES holds the
       screen: { component: "RegisterPanel", props: {
         repos: { choices: [{ repo: "o/web", project: null }], fixed: "o/web" }, preview: { ...preview, blocked, open: blocked === null }, result: null, busy: false,
         initial: { repo: "o/web", issue: "47", provider: "claude" }, onPreview() {}, onRegister() {}, onOpenTab() {}, onClose() {},
+      } },
+      data: {}, now: "2026-11-29T05:05:00.000Z",
+    });
+    for (const node of r.byType("Icon")) assert.ok(ICON_NAMES.includes(node.attrs["data-icon"]), `Icon ${node.attrs["data-icon"]} is in ICON_NAMES`);
+  }
+});
+
+// ---- 2026-12-07 새 이슈 만들기 revision: C305 (R155) ----
+
+test("C305 (R155·R30): CREATE_ICON equals the spec's three rows, ICON_NAMES holds SquarePen and RotateCcw, and every icon the panel draws is in ICON_NAMES", async () => {
+  const { CREATE_ICON, ICON_NAMES } = await import("../client/logic/icons");
+  const rows = registerIconRows(/^#### 아이콘과 짧은 문구 — 새 이슈 \(R155\)/);
+  assert.deepEqual(Object.keys(rows).sort(), ["again", "open", "run"]);
+  assert.deepEqual(CREATE_ICON, rows);
+  for (const name of ["SquarePen", "RotateCcw"]) assert.ok(ICON_NAMES.includes(name), `ICON_NAMES has ${name}`);
+  const { renderScreen } = await import("./render/render");
+  const accepted = {
+    status: "accepted", steps: [{ step: "run", ok: true }], warnings: [], notice: null, newAgentId: "29a613f7-4c19-4290-8416-8f4a3c2801b4", delivery: null, sent: null,
+  };
+  for (const props of [{ providers: null }, { providers: { known: false, providers: [] } }, { result: null }, { result: accepted }, { result: { status: "rejected", reason: "busy" } }]) {
+    const r = await renderScreen({
+      screen: { component: "CreatePanel", props: {
+        repos: { choices: [{ repo: "o/web", project: "web" }], fixed: "o/web" }, providers: { known: true, providers: [{ provider: "claude", hasModes: true }] },
+        providersFailed: false, result: null, busy: false, initial: { repo: "o/web", provider: "claude", text: "t" },
+        onCreate() {}, onOpenTab() {}, onReset() {}, onClose() {}, ...props,
       } },
       data: {}, now: "2026-11-29T05:05:00.000Z",
     });

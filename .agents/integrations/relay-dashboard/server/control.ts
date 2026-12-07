@@ -4,8 +4,8 @@ import { join, win32 } from "node:path";
 import { z } from "zod";
 import {
   answerRpc, approveRpc, cancelPauseRpc, closeRecordRpc, messageRpc, parallelPreviewRpc, parallelRpc, pauseAfterTaskRpc,
-  providerModelsRpc, recheckRpc, registerPreviewRpc, registerRpc, rejectRpc, resumePreviewRpc, resumeRpc, stopNowRpc,
-  type ControlResult, type ParallelPreviewOutput, type ProviderModelsOutput, type RegisterPreviewOutput, type RejectReason, type ResumePreviewOutput, type StepOutcome,
+  CREATE_TEXT_MAX_BYTES, issueCreateRpc, providerModelsRpc, providersRpc, recheckRpc, registerPreviewRpc, registerRpc, rejectRpc, resumePreviewRpc, resumeRpc, stopNowRpc,
+  type ControlResult, type ParallelPreviewOutput, type ProviderModelsOutput, type ProvidersOutput, type RegisterPreviewOutput, type RejectReason, type ResumePreviewOutput, type StepOutcome,
 } from "../shared/control-contracts";
 import { delivery, type Sent } from "../shared/delivery";
 import { impactAge } from "../shared/impact";
@@ -16,7 +16,7 @@ import { fileOps, openGuarded, retrying } from "./file-guard";
 import { EPIC_LABEL, WORKSPACE_ID, sendableText, type ExecOutcome, type Executor, type ReadCommand, type Tools } from "./executor";
 import { NOT_FOUND_STDERR, registerFingerprint, registerVerdict } from "./issue-register";
 import {
-  buildLanes, chainMembers, isAlive, parseChecklist, parseComments, resumePrompt, sameLogin, taskLine, workspaceTitle, type ChainNode, type GhIssue, type LsAgent, type Read,
+  buildLanes, chainMembers, isAlive, issueCreatePrompt, issueCreateTitle, parseChecklist, parseComments, resumePrompt, sameLogin, taskLine, workspaceTitle, type ChainNode, type GhIssue, type LsAgent, type Read,
 } from "./model";
 import { epicVerdict, nextHeadTask, type Verdict } from "./parallel";
 import { INSPECT_CONCURRENCY, OWNER_TTL_MS, limiter } from "./read-limits";
@@ -48,6 +48,10 @@ export interface Control {
   register(input: unknown): Promise<ControlResult>;
   /** R124: the models one listed provider offers, for the dialogs' model dropdown. */
   providerModels(input: unknown): Promise<ProviderModelsOutput>;
+  /** R148: the providers `paseo provider ls` lists, for the new-issue panel; `known` is false when they could not be read. */
+  providers(input: unknown): Promise<ProvidersOutput>;
+  /** R150–R153: the new-issue run — a session launched with a fixed prompt plus the user's text; lock key `create:<repo>`. */
+  issueCreate(input: unknown): Promise<ControlResult>;
   /** R130: from one `paseo ls`, the listed epics whose main chain's last session is alive; no GitHub read. */
   autoTargets(): Promise<{ repo: string; issue: number }[]>;
   /** R131: the tasks the auto-parallel tick may launch for one epic, in verdict order, without the ledger's `skip` tasks; empty when anything is unclear. */
@@ -101,6 +105,8 @@ const workspaceList = z.array(z.object({ workspaceId: z.string(), name: z.string
 const agentWorkspaces = z.array(z.object({ id: z.string(), labels: z.record(z.string(), z.string()).default({}), workspaceId: z.string().optional() }));
 const WORKSPACE_WARNING = "워크스페이스 이름 확인 안 됨 — Paseo에서 바꾸세요";
 const REUSE_WARNING = "에픽 워크스페이스 확인 안 됨 — 새 워크스페이스로 열었음";
+/** R152: `run` timed out or its id was unreadable, so a session may exist and a second press could make a second issue. */
+const CREATE_MAYBE = "세션이 떴을 수 있음 — Paseo에서 확인한 뒤 다시 만들기";
 const runOutput = z.object({ agentId: z.string().regex(AGENT_ID) });
 
 type Blocked = NonNullable<ResumePreviewOutput["blocked"]>;
@@ -377,9 +383,20 @@ export function createControl({ exec, readSettings, now = Date.now, files = file
   const settingsReady = (config: Config, repo: string) =>
     config.harnessRoot.ok && config.paseoCli.ok && config.repositories.ok && config.repositories.value.includes(repo);
 
-  async function providerChoices(tools: Tools) {
+  /** The listed providers, or null when the list could not be read. */
+  async function providerEntries(tools: Scoped): Promise<ProvidersOutput["providers"] | null> {
     const providers = await read({ kind: "paseo-provider-ls" }, tools, providerList, "paseo");
-    return providers.ok ? providers.value.map((p) => ({ provider: p.provider, hasModes: !!p.modes?.trim() })) : [];
+    return providers.ok ? providers.value.map((p) => ({ provider: p.provider, hasModes: !!p.modes?.trim() })) : null;
+  }
+
+  const providerChoices = async (tools: Tools) => (await providerEntries(tools)) ?? [];
+
+  async function providers(raw: unknown): Promise<ProvidersOutput> {
+    const parsed = providersRpc.input.safeParse(raw);
+    if (!parsed.success) return { known: false, providers: [] };
+    const { tools } = await setup();
+    const list = await providerEntries(tools);
+    return list ? { known: true, providers: list } : { known: false, providers: [] };
   }
 
   /** R124: `paseo provider models` for a provider already known to be listed; null when it cannot be read. */
@@ -401,7 +418,7 @@ export function createControl({ exec, readSettings, now = Date.now, files = file
 
   type LaunchInput = { provider: string; model: string | null; mode: string | null; thinking: string | null; prompt: string };
   /** `workspaceName`: R97's title for a workspace this run creates; the rest goes to `paseo run`. */
-  type LaunchTarget = { epic: string; handoffFrom: string | null; task?: string; workspaceName: string };
+  type LaunchTarget = { epic?: string; handoffFrom: string | null; task?: string; workspaceName: string };
 
   /** R14's provider and mode checks, before anything is written (D90): the mode to pass, or the result that ends the change. */
   async function providerCheck(tools: Tools, input: LaunchInput, info: InspectSettings | null): Promise<{ mode: string | null } | { result: ControlResult }> {
@@ -465,15 +482,16 @@ export function createControl({ exec, readSettings, now = Date.now, files = file
    * a readable id) or timed out (R55).
    */
   async function start(scoped: Scoped, input: LaunchInput, { workspaceName, ...target }: LaunchTarget): Promise<{ result: ControlResult; held: boolean }> {
-    // Both reads at once (R135); `workspace ls` is launched first.
+    // Both reads at once (R135); `workspace ls` is launched first. Without an epic there is no workspace to reuse (R152), so no `ls`.
+    const { epic } = target;
     const [before, agents] = await Promise.all([
       read({ kind: "paseo-workspace-ls" }, scoped, workspaceList, "paseo"),
-      read({ kind: "paseo-ls" }, scoped, agentWorkspaces, "paseo"),
+      epic === undefined ? null : read({ kind: "paseo-ls" }, scoped, agentWorkspaces, "paseo"),
     ]);
     // R137: a spent budget runs nothing; from `run` on nothing is cut, so the rest goes without it (D166).
     if (scoped.budget?.expired) return { result: failed([], [], "Paseo 확인 안 됨 — 실행하지 않음, 다시 읽기"), held: false };
     const tools: Tools = { paseoCli: scoped.paseoCli, harnessRoot: scoped.harnessRoot };
-    const reuse = before.ok && agents.ok ? epicWorkspace(before.value, agents.value, target.epic, tools.harnessRoot) : null;
+    const reuse = before.ok && agents?.ok ? epicWorkspace(before.value, agents.value, epic!, tools.harnessRoot) : null;
     const run = await exec({
       kind: "paseo-run", provider: input.provider, model: input.model, mode: input.mode, thinking: input.thinking,
       cwd: tools.harnessRoot, ...target, ...(reuse ? { workspace: reuse } : {}), prompt: input.prompt,
@@ -487,7 +505,7 @@ export function createControl({ exec, readSettings, now = Date.now, files = file
     const newAgentId = started.value.agentId;
     const detach = await exec({ kind: "paseo-detach", agentId: newAgentId }, tools);
     const named = reuse ? { steps: [], warnings: [] } : await nameWorkspace(tools, before, workspaceName);
-    const warnings = before.ok && !agents.ok ? [REUSE_WARNING, ...named.warnings] : named.warnings;
+    const warnings = before.ok && agents && !agents.ok ? [REUSE_WARNING, ...named.warnings] : named.warnings;
     return { result: accepted({ steps: [{ step: "run", ok: true }, { step: "detach", ok: detach.ok }, ...named.steps], warnings, newAgentId }), held: true };
   }
 
@@ -553,6 +571,17 @@ export function createControl({ exec, readSettings, now = Date.now, files = file
     });
     if (held && input.lastAgentId === null) recordRoot(exec, epic, now());
     return result;
+  }));
+
+  const issueCreate = change(issueCreateRpc.input, (i) => `create:${i.repo}`, (input) => budgeted(RUN_BUDGET_MS, async (budget) => {
+    if (!input.text.trim() || Buffer.byteLength(input.text, "utf8") > CREATE_TEXT_MAX_BYTES) return rejected("invalid-input");
+    const { config, tools } = await setup(budget);
+    if (!settingsReady(config, input.repo)) return rejected("settings");
+    const { result, held } = await launch(tools, {
+      provider: input.provider, model: input.model, mode: null, thinking: null,
+      prompt: issueCreatePrompt(input.repo, config.projects.get(input.repo) ?? null, input.text),
+    }, null, { handoffFrom: null, workspaceName: issueCreateTitle(input.repo, config.projects) });
+    return held && result.status === "failed" ? { ...result, warnings: [...result.warnings, CREATE_MAYBE] } : result;
   }));
 
   /** The trusted issue, the chain and R45's verdict as they are now — the issue uncached, the chain re-read (R47, R134), all at once (R135). */
@@ -943,5 +972,5 @@ export function createControl({ exec, readSettings, now = Date.now, files = file
     return accepted({ steps: [] });
   });
 
-  return { resumePreview, resume, message, stopNow, pauseAfterTask, cancelPause, approve, reject, answer, recheck, closeRecord, parallelPreview, parallel, registerPreview, register, providerModels, autoTargets, autoCandidates, autoOpen };
+  return { resumePreview, resume, message, stopNow, pauseAfterTask, cancelPause, approve, reject, answer, recheck, closeRecord, parallelPreview, parallel, registerPreview, register, providerModels, providers, issueCreate, autoTargets, autoCandidates, autoOpen };
 }

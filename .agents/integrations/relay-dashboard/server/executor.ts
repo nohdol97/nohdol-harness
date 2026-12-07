@@ -52,7 +52,7 @@ export type ReadCommand =
 
 /** Control commands (spec R14–R17, R19; 「시험 접점 (T0)」); argv built by `controlArgv`. */
 export type ControlCommand =
-  | { kind: "paseo-run"; provider: string; model: string | null; mode: string | null; thinking: string | null; cwd: string; workspace?: string; handoffFrom: string | null; epic: string; task?: string; prompt: string }
+  | { kind: "paseo-run"; provider: string; model: string | null; mode: string | null; thinking: string | null; cwd: string; workspace?: string; handoffFrom: string | null; epic?: string; task?: string; prompt: string }
   | { kind: "paseo-send"; agentId: string; behavior: "interrupt" | "steer"; message: string }
   | { kind: "paseo-stop"; agentId: string }
   | { kind: "paseo-detach"; agentId: string }
@@ -208,7 +208,7 @@ export function controlArgv(cmd: ControlCommand, tools: Tools): { command: strin
       args.push("--cwd", absolute(cmd.cwd));
       if (cmd.workspace !== undefined) args.push("--workspace", workspace(cmd.workspace));
       if (cmd.handoffFrom !== null) args.push("--label", `handoff-from=${agent(cmd.handoffFrom)}`);
-      args.push("--label", `relay-epic=${epic(cmd.epic)}`);
+      if (cmd.epic !== undefined) args.push("--label", `relay-epic=${epic(cmd.epic)}`);
       if (cmd.task !== undefined) args.push("--label", `relay-task=${laneTask(cmd.task)}`);
       args.push(text(cmd.prompt));
       return paseoArgv(tools, args);

@@ -8,6 +8,7 @@ import { ModelPicker } from "./model-picker";
 import { resumeModelFor } from "./logic/resume";
 import { afterRegister, parseIssueNumber, registerRequest, type RegisterRepos } from "./logic/issue-register";
 import { controlResultView } from "./logic/view";
+import { RepoPicker } from "./repo-picker";
 import { Button, Data, Lines, Muted, Row, Tag, Warn, type Colors } from "./ui";
 
 // 이슈 등록 판 (spec R50~R58): repository and number → 「미리 보기」 → verdict, provider, prompt → 「등록」 once → 「탭 열기」.
@@ -61,23 +62,7 @@ export function RegisterPanel({ colors, compact = false, repos, preview, result,
         <Text accessibilityRole="header" style={{ color: colors.foreground, fontSize: 13, fontWeight: "700" }}>{REGISTER_ICON.open.label}</Text>
         <Button label={ACTION_ICON.close.label} icon={ACTION_ICON.close} iconOnly onPress={onClose} colors={colors} />
       </View>
-      {repos.fixed ? (
-        <Data colors={colors}>{repos.fixed}</Data>
-      ) : (
-        // R60·R80: section repositories by owner/name, then project repositories by directory name; an empty group is not drawn.
-        [{ name: "관제 저장소", group: repos.choices.filter((c) => c.project === null) }, { name: "프로젝트", group: repos.choices.filter((c) => c.project !== null) }]
-          .filter(({ group }) => group.length > 0)
-          .map(({ name, group }) => (
-            <View key={name} style={{ gap: 4 }}>
-              <Muted colors={colors}>{name}</Muted>
-              <Row compact={compact}>
-                {group.map(({ repo: r, project }) => (
-                  <Button key={r} testID="register-repo" label={project ?? r} name={r} active={picked === r} onPress={() => setPicked(r)} colors={colors} />
-                ))}
-              </Row>
-            </View>
-          ))
-      )}
+      <RepoPicker repos={repos} picked={picked} onPick={setPicked} testID="register-repo" compact={compact} colors={colors} />
       <Row compact={compact}>
         <TextInput
           testID="register-issue"

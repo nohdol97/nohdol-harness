@@ -735,15 +735,15 @@ test("C100 (R50·R52): the RPC names fit the pattern and the inputs are strict o
   }
 });
 
-test("C100 (R21): the server entry registers both RPCs, so there are 16 control RPCs", async () => {
-  assert.equal(controlRpcs.length, 16);
+test("C100 (R21): the server entry registers both RPCs, so there are 18 control RPCs", async () => {
+  assert.equal(controlRpcs.length, 18);
   const names = controlRpcs.map((r) => r.name);
   assert.ok(names.includes("relay.register-preview") && names.includes("relay.register"));
   const handled = new Map<string, unknown>();
   const server = { handle: (contract: { name: string }, handler: unknown) => handled.set(contract.name, handler) };
   const s = setupRegister();
   registerHandlers(server as any, { service: s.service, control: s.control, archive: {} as Archive });
-  assert.equal(handled.size, 21, "three reads, sixteen controls and the two archive RPCs");
+  assert.equal(handled.size, 23, "three reads, eighteen controls and the two archive RPCs");
   assert.ok(handled.has("relay.register-preview") && handled.has("relay.register"));
 });
 

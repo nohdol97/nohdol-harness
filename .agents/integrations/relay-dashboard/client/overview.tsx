@@ -1,16 +1,19 @@
 import { useRpc, useSettings, type PluginCommandCapabilities, type PluginScreenProps } from "@getpaseo/plugin/client";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { epicRpc, overviewRpc, type ApprovalsOutput, type ArchiveSetInput, type OverviewOutput } from "../shared/contracts";
-import { registerPreviewRpc, registerRpc, type RegisterInput } from "../shared/control-contracts";
+import { issueCreateRpc, providersRpc, registerPreviewRpc, registerRpc, type IssueCreateInput, type RegisterInput } from "../shared/control-contracts";
 import { relaySettings } from "../shared/settings";
+import { CreatePanel } from "./issue-create";
 import { RegisterPanel } from "./issue-register";
 import { agentLink } from "./logic/agent-link";
 import { AUTO_PARALLEL_FAILED, autoParallelDisabled, autoParallelOn, pressAutoParallel } from "./logic/auto-parallel";
 import { useApprovals, useArchive, useArchiveSet, useOverview } from "./query";
-import { ACTION_ICON, type IconEntry, OVERVIEW_ICON, PARALLEL_ICON, RECORD_ICON, REGISTER_ICON, STATE_ICON } from "./logic/icons";
+import { ACTION_ICON, CREATE_ICON, type IconEntry, OVERVIEW_ICON, PARALLEL_ICON, RECORD_ICON, REGISTER_ICON, STATE_ICON } from "./logic/icons";
+import { nextPanel } from "./logic/issue-create";
 import { registerRepos, submitRegister, type RegisterRepos } from "./logic/issue-register";
+import { keys } from "./logic/keys";
 import {
   ago, archiveState, archiveView, type ArchiveView, overviewSections, type OverviewUi, pendingFor, requestErrorText, type Sourced, staleAt,
   toggleSection, unknownLabel,
@@ -32,7 +35,7 @@ export function Overview({ colors, compact, now, navigation, ui, onUi, onOpen, o
   const approvals = useApprovals().data;
   const archive = useArchive();
   const setArchived = useArchiveSet();
-  const [registering, setRegistering] = useState(false);
+  const [panel, setPanel] = useState<"register" | "create" | null>(null);
   const settings = useSettings(relaySettings);
   const [autoFailed, setAutoFailed] = useState(false);
   if (query.isPending) return <Muted testID="loading" colors={colors}>전체 현황을 읽는 중…</Muted>;
@@ -48,9 +51,14 @@ export function Overview({ colors, compact, now, navigation, ui, onUi, onOpen, o
       actions={(
         <>
           <Button
-            testID="register-open" label={REGISTER_ICON.open.label} icon={REGISTER_ICON.open} active={registering && canRegister} disabled={!canRegister}
+            testID="register-open" label={REGISTER_ICON.open.label} icon={REGISTER_ICON.open} active={panel === "register" && canRegister} disabled={!canRegister}
             name={canRegister ? undefined : `${REGISTER_ICON.open.label} · ${REGISTER_ICON.settings.label}`}
-            onPress={() => setRegistering(!registering)} colors={colors}
+            onPress={() => setPanel(nextPanel(panel, "register"))} colors={colors}
+          />
+          <Button
+            testID="create-open" label={CREATE_ICON.open.label} icon={CREATE_ICON.open} active={panel === "create" && canRegister} disabled={!canRegister}
+            name={canRegister ? undefined : `${CREATE_ICON.open.label} · ${REGISTER_ICON.settings.label}`}
+            onPress={() => setPanel(nextPanel(panel, "create"))} colors={colors}
           />
           <Button
             testID="auto-parallel" label={OVERVIEW_ICON.autoParallel.label} icon={OVERVIEW_ICON.autoParallel} active={autoParallelOn(settings)}
@@ -61,8 +69,11 @@ export function Overview({ colors, compact, now, navigation, ui, onUi, onOpen, o
       )}
       below={(
         <>
-          {registering && canRegister ? (
-            <RegisterSession repos={registerable} colors={colors} compact={compact} navigation={navigation} onClose={() => setRegistering(false)} />
+          {panel === "register" && canRegister ? (
+            <RegisterSession repos={registerable} colors={colors} compact={compact} navigation={navigation} onClose={() => setPanel(null)} />
+          ) : null}
+          {panel === "create" && canRegister ? (
+            <CreateSession repos={registerable} colors={colors} compact={compact} navigation={navigation} onClose={() => setPanel(null)} />
           ) : null}
           {query.isError ? <Warn colors={colors}>{requestErrorText(query.error)}</Warn> : null}
           {autoFailed || settings.saveError ? <Warn colors={colors}>{AUTO_PARALLEL_FAILED}</Warn> : null}
@@ -362,6 +373,34 @@ function RegisterSession({ repos, colors, compact, navigation, onClose }: {
       />
       {preview.isPending ? <Muted colors={colors}>미리 보기를 읽는 중…</Muted> : null}
       {preview.isError ? <Warn colors={colors}>{requestErrorText(preview.error)}</Warn> : null}
+      {send.isError ? <Warn colors={colors}>{requestErrorText(send.error)}</Warn> : null}
+    </View>
+  );
+}
+
+/**
+ * The new-issue panel's wiring (R146–R154): `relay.providers` is read afresh every time the panel opens (no reuse), 「만들기」 sends
+ * `relay.issue-create` and nothing else — no re-read, since the session creates the issue later (R154).
+ */
+function CreateSession({ repos, colors, compact, navigation, onClose }: {
+  repos: RegisterRepos; colors: Colors; compact: boolean; navigation: PluginScreenProps["navigation"]; onClose(): void;
+}) {
+  const readProviders = useRpc(providersRpc);
+  const create = useRpc(issueCreateRpc);
+  const providers = useQuery({ queryKey: keys.providers(), queryFn: () => readProviders({}), refetchInterval: false, staleTime: 0, gcTime: 0 });
+  const send = useMutation({ mutationFn: (input: IssueCreateInput) => create(input) });
+  return (
+    <View style={{ gap: 8 }}>
+      <CreatePanel
+        colors={colors} compact={compact} repos={repos} providers={providers.data ?? null} providersFailed={providers.isError}
+        result={send.data ?? null} busy={send.isPending} navigation={navigation} onClose={onClose}
+        onCreate={(input) => send.mutate(input)}
+        onReset={() => send.reset()}
+        onOpenTab={(agentId) => {
+          const link = agentLink(navigation, agentId);
+          if (link.enabled) link.press();
+        }}
+      />
       {send.isError ? <Warn colors={colors}>{requestErrorText(send.error)}</Warn> : null}
     </View>
   );

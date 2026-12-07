@@ -15,3 +15,4 @@ export { Screen } from "../../client/screen";
 export { SidebarItem } from "../../client/sidebar";
 export { Freshness, Gauge, PendingCallout, ProgressBar, StateBadge } from "../../client/ui";
 export { hostState } from "./host";
+export { CreatePanel } from "../../client/issue-create";

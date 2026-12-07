@@ -181,10 +181,28 @@ export function resumePrompt(repo: string, issue: number, title: string, next: s
  * without one, the repository name after its last `/`. Control characters become spaces, at most 80 code points.
  */
 export function workspaceTitle(repo: string, projects: ReadonlyMap<string, string>, issue: number, title: string | null, task?: string): string {
-  const full = [projects.get(repo) ?? repo.slice(repo.lastIndexOf("/") + 1), `#${issue}`, task, title].filter(Boolean).join(" ")
-    .replace(/\p{Cc}/gu, " ").replace(/\s+/g, " ").trim();
+  return clipTitle([projectName(repo, projects), `#${issue}`, task, title]);
+}
+
+const projectName = (repo: string, projects: ReadonlyMap<string, string>) => projects.get(repo) ?? repo.slice(repo.lastIndexOf("/") + 1);
+
+function clipTitle(parts: (string | undefined | null)[]): string {
+  const full = parts.filter(Boolean).join(" ").replace(/\p{Cc}/gu, " ").replace(/\s+/g, " ").trim();
   const points = [...full];
   return points.length > 80 ? `${points.slice(0, 79).join("")}…` : full;
+}
+
+/** R152: the title `<project> 새 이슈` of the workspace a 「새 이슈」 run creates (same name and clipping rules as R97). */
+export function issueCreateTitle(repo: string, projects: ReadonlyMap<string, string>): string {
+  return clipTitle([projectName(repo, projects), "새 이슈"]);
+}
+
+/** R151: the first prompt of a 「새 이슈」 session — a fixed wrapper, then the user's text byte for byte (no envelope: the user wrote it here). */
+export function issueCreatePrompt(repo: string, project: string | null, text: string): string {
+  const head = project === null ? repo : `${repo} (프로젝트 ${project})`;
+  return `새 이슈 등록 — ${head}. 사용자가 이어달리기 관제의 「새 이슈」에서 직접 요청했다.\n`
+    + "아래 「요청」을 work-tracker 스킬(.agents/skills/work-tracker/SKILL.md)의 등록 절차(Flow 1 — Register)로 이 저장소의 이슈로 등록하라. 등록을 마치면 이슈 번호와 URL만 보고하고 멈춘다 — 구현·브랜치·PR 등 다른 작업은 시작하지 않는다.\n\n"
+    + `요청:\n${text}`;
 }
 
 // ---- Issues and PRs ----

@@ -121,6 +121,13 @@ export const REGISTER_ICON = {
   "label-missing": entry("Tag", "run", "라벨 만듦"),
 } satisfies Record<"open" | "preview" | "run" | RegisterBlocked | "no-tasks" | "labeled" | "unlabeled" | "label-missing", IconEntry>;
 
+/** 2026-12-07 새 이슈 만들기 revision (R155, 「아이콘과 짧은 문구 — 새 이슈」): the header button, the run button and the reset button. */
+export const CREATE_ICON = {
+  open: entry("SquarePen", "idle", "새 이슈"),
+  run: entry("Play", "run", "만들기"),
+  again: entry("RotateCcw", "idle", "새로 쓰기"),
+} satisfies Record<"open" | "run" | "again", IconEntry>;
+
 /** 2026-11-30 묶음·보관 revision (R82~R90, 「아이콘 집합」 note): grouping, section heads, search and the archive. */
 export const OVERVIEW_ICON = {
   project: entry("Folder", "idle", "프로젝트"),
@@ -139,7 +146,7 @@ export const OVERVIEW_ICON = {
 const ENTRIES = [
   ...Object.values(STATE_ICON), ...Object.values(NODE_ICON), ...Object.values(REASON_ICON), ...Object.values(TASK_ICON),
   PR_ICON("MERGED"), PR_ICON("OPEN"), PR_ICON("CLOSED"), ...Object.values(RECORD_ICON), ...Object.values(ACTION_ICON),
-  ...Object.values(PARALLEL_ICON), ...Object.values(REGISTER_ICON), ...Object.values(OVERVIEW_ICON),
+  ...Object.values(PARALLEL_ICON), ...Object.values(REGISTER_ICON), ...Object.values(CREATE_ICON), ...Object.values(OVERVIEW_ICON),
 ];
 
 /** Every Lucide name the tables use: the list C51 checks against the names confirmed in the Paseo bundle. */

@@ -1,6 +1,6 @@
 # 스펙: 이어달리기 관제 대시보드 (Paseo 연계)
 
-- 날짜: 2026-11-29 / 상태: 구현됨(화면 충실도 개정 #45·사전 로딩·병렬 세션 개정 #46·기존 이슈 등록 개정 #47·프로젝트 저장소·초기 로딩 개정(2026-11-30)·읽기 캐시 개정(2026-11-30)·에픽 상세 핵심 보기 개정(2026-11-30)·새 워크스페이스 이름 개정(2026-11-30)·자동 병렬 열기 개정(2026-12-01)·관제 요청 시간 한도 개정(2026-12-01)·긴 체인 접기 개정(2026-12-04)·최근 3개 개정·진행 중만 개정(2026-12-06)·다른 에픽 후속 개정(2026-12-06) 포함)
+- 날짜: 2026-11-29 / 상태: 구현됨(화면 충실도 개정 #45·사전 로딩·병렬 세션 개정 #46·기존 이슈 등록 개정 #47·프로젝트 저장소·초기 로딩 개정(2026-11-30)·읽기 캐시 개정(2026-11-30)·에픽 상세 핵심 보기 개정(2026-11-30)·새 워크스페이스 이름 개정(2026-11-30)·자동 병렬 열기 개정(2026-12-01)·관제 요청 시간 한도 개정(2026-12-01)·긴 체인 접기 개정(2026-12-04)·최근 3개 개정·진행 중만 개정(2026-12-06)·다른 에픽 후속 개정(2026-12-06)·새 이슈 만들기 개정(2026-12-07 — 실제 앱 확인 C307 남음) 포함)
 - 관련: 에픽 [#43](https://github.com/nohdol97/nohdol-harness/issues/43) (이 스펙이 T1), 개정 [#45](https://github.com/nohdol97/nohdol-harness/issues/45)(화면 충실도 — 이 개정이 T1), 개정 [#46](https://github.com/nohdol97/nohdol-harness/issues/46)(사전 로딩·병렬 세션 — 이 개정이 T1), 개정 [#47](https://github.com/nohdol97/nohdol-harness/issues/47)(기존 이슈 등록 — 이 개정이 T1), 선행 [2026-10-15-paseo-paperclip-panel](2026-10-15-paseo-paperclip-panel.md)·[2026-10-15-paseo-paperclip-actions](2026-10-15-paseo-paperclip-actions.md)(폐기, 보안 자세만 재사용), [ADR 064](../adr/064-session-merge-and-continuous-run.md)(이어 달리기), [ADR 066](../adr/066-retire-paperclip-integration.md)(패널 폐기)
 
 ## 배경
@@ -35,6 +35,7 @@ Claude Design 목업(홈·에픽 상세 4상태·승인 대기함·체인 시각
 - 플러그인 시험 묶음을 Windows에서 돌리기(D149).
 - 임의 URL·임의 명령 실행, 셸 경유 실행, 다른 사용자 플러그인 설치, Paseo 데몬·릴레이·인증 설정 변경. **예외**: 전역 플러그인 스위치 `pluginsEnabled` 켜기와 이 플러그인 설치·설정은 사용자 결정 D0으로 허용한다.
 - 다중 사용자 권한 격리. 데몬 호스트의 로컬 사용자를 신뢰하는 Paseo 전제를 그대로 따른다.
+- 대시보드가 직접 이슈를 만드는 것(`gh issue create`)과, 「새 이슈」로 띄운 세션의 자리 카드(2026-12-07 「새 이슈 만들기」 개정 — R146~R155). 이슈 글의 형식·라벨·에픽 본문 검사(R142)는 띄운 세션이 work-tracker 절차로 맡는다 — 플러그인의 GitHub 쓰기는 여전히 R63의 argv 둘뿐이다(D177). 아직 번호가 없는 이슈는 전체 현황에 자리가 없고, 세션이 `epic` 라벨 이슈로 등록을 마치면 다음 읽기에서 보통 카드로 나타난다(D180). 이슈 내용의 임시 저장·초안 목록·첨부·템플릿 고르기·라벨 고르기도 두지 않는다.
 
 ## 요구사항
 
@@ -284,6 +285,19 @@ Claude Design 목업(홈·에픽 상세 4상태·승인 대기함·체인 시각
 - R143 (교대한 세션은 끝남 — 2026-12-06): 본 체인이나 한 병렬 레인 안에서 후속 세션(`handoff-from`이 이 세션을 가리키는 같은 무리의 세션)이 있는 세션은 Paseo `status`와 상관없이 끝난 것이다 — `alive`가 거짓, `endedAt`은 그 세션의 `UpdatedAt`, 종료 사유는 「후속 세션으로 교대」. 이 판정은 체인을 만드는 `buildChain` 한 곳에서 하므로 노드 배지(「종료」), 게이지 판(큰 게이지 대신 「마지막 측정값」 막대), 레인 생사(R126 `laneAlive`·자동 병렬의 살아 있는 레인 판정), 접기(R138~R140)가 모두 같은 값을 쓴다. 승인 대기함의 주인 세션 판정(R9)과 재개의 후속 검사(R14 `has-successor`)는 따로 읽으므로 바뀌지 않는다. 같은 무리 밖(다른 `relay-epic` 라벨 또는 라벨 없음)의 후속은 R145가 다룬다. 즉시 중지의 전달 확인(R20a)은 R143만으로 끝난 노드를 「반영됨」으로 보지 않는다 — 후속이 있는 노드는 Paseo `status`가 `closed`일 때만 「반영됨」이다(아니면 중지가 먹지 않았는데도 반영된 것처럼 보인다). 이유: 후속 세션을 띄운 앞 세션은 Paseo에서 `closed`가 되지 않고 `idle`로 남는다(U11 T8a 관측). 그래서 이미 넘긴 세션이 「진행 중」 배지와 큰 게이지로 그려지고, 100k를 넘긴 값은 「교대 중」으로 보였다(사용자 지적 2026-12-06).
 - R144 (체크 누락 표시 — 2026-12-06): `linkPrs`의 각 연결은 `epicTaskIds`를 더 가진다 — PR 제목이 `#<이 에픽 번호>`(앞이 영숫자·`/`·`#`가 아니고 뒤에 숫자가 없음)를 적었고 `Revert`로 시작하지 않을 때만 `taskIds`와 같고, 아니면 빈 배열이다(되돌리기 PR은 태스크를 끝내지 않는다 — 독립 리뷰 F3). 태스크 화면은 미완료 태스크마다 `state`가 `MERGED`이고 `epicTaskIds`에 그 태스크가 있는 연결이 있으면 그 줄 아래에 경고색 「체크 누락 — PR #N 머지됨」(여럿이면 번호를 `, `로 잇는다)을 보인다. 완료 태스크, `OPEN`·`CLOSED` PR, 에픽 번호 없이 태스크 ID만 적은 제목은 표시하지 않는다. 이 표시는 화면만 바꾸고 병렬 판정(R45~R48)은 바꾸지 않는다. 이유: 2026-12-06 malmun #55의 T0b·T1a·T1b·T8이 머지됐는데 본문 체크가 빠져 미완료로 보였다(루트 스펙 `2026-12-06-epic-body-helper.md`). 태스크 ID만으로 맞추면 `#45 T1`과 `#55 T1`처럼 같은 저장소의 다른 에픽 PR이 서로 걸리므로, 「이미 끝났다」고 단정하는 이 표시에는 에픽 번호를 함께 요구한다(기존 PR 칩 연결 R7은 그대로 둔다).
 - R145 (다른 에픽으로 이어진 세션 — 2026-12-06): 본 체인이나 한 병렬 레인의 세션에 같은 무리의 후속(R143)이 없어도, 이미 읽은 `paseo ls -a -g --json` 전체 목록에 `handoff-from`이 이 세션을 가리키는 같은 무리 밖의 세션이 있으면(대개 `relay-epic`이 이 에픽과 다르거나 없음 — 같은 라벨이 무리 밖에 있는 것은 `handoff-from` 순환뿐이다) 이 세션은 끝난 것이다 — `alive` 거짓, `endedAt`은 자기 `UpdatedAt`, 종료 사유 「다른 에픽으로 교대」, `successorId`는 그 세션, 노드의 `successorEpic`은 그 세션의 `relay-epic` 값을 R13의 역(16진 UTF-8)으로 되돌린 `owner/repo#n`이다(라벨이 없거나, 되돌린 값이 R130과 같은 검사를 통과하지 못하거나, 300자를 넘으면(계약 한도) `null`, 같은 무리 후속의 노드도 `null`). 같은 무리 후속이 있으면 R143이 먼저이고, 바깥 후속이 여럿이면 에이전트 id 순으로 첫 것이다. 새 Paseo 호출은 없다. 이 판정은 `buildChain` 한 곳에서 하므로 레인 생사(R126 `laneAlive`)·자동 대상 에픽 앞 거르기(R130)·접기(R138~R140)가 같은 값을 쓴다. 본 체인 마지막 세션이 이렇게 끝났으면 체인 상태는 `다른 에픽에서 이어짐`이다(「체인 상태 도출」 — 레인 규칙(R126)과 `세션 없음` 다음, 대기 기록·표지보다 앞). 본 체인 마지막 세션에 이런 후속이 있으면 체인 상태와 상관없이(살아 있는 레인으로 `진행 중`일 때 포함) 재개가 닫히고(R14 — 제어 줄 「시작/재개…」·상세 자동 열림·카드 「재개…」 단추 모두 없음), 살아 있는 세션이 없을 때 제어 줄 안내는 「다른 에픽에서 이어짐 — <successorEpic> 카드에서 제어」(`successorEpic`이 `null`이면 「다른 에픽에서 이어짐 — 후속 세션 탭에서 제어」)이며, 상태가 `다른 에픽에서 이어짐`이면 점선 후속 노드(F-N5)를 그리지 않고, 진행 막대에 실행 칸이 없고, 재개 지점 라벨은 끝난 상태와 같은 「다음 세션 첫 행동」(F-D5)이며, 정렬은 `종료 · …`와 같은 묶음이다. R14의 `has-successor` 검사는 바꾸지 않는다(전역 읽기 그대로). 불변식: 같은 `ls`에서 화면이 재개를 열면(`resume` 참) 재개 미리 보기가 `has-successor`로 거절하지 않는다. 이유: 2026-12-06 malmun #55 — 두 에픽(#55·#59)을 맡은 상시 지시의 세션이 `spawn --epic nohdol97/malmun#59`로 후속을 띄워, #55의 마지막 세션 `85073eaf`의 후속 `7cd8737d`(→ 실행 중 `f6972ee8`이 #55 일을 계속함)가 #59 라벨을 가졌다. 같은 라벨만 보는 `buildChain`은 후속을 못 봐 「종료 · 원인 확인 안 됨」과 「실행 중인 세션 없음 — 재개로 새 세션을 띄웁니다」를 보였고, 전역으로 읽는 재개 검사는 「마지막 세션에 이미 후속 세션이 있음」으로 거절했다(원인 조사 `_workspace/relay-resume-successor/phase1_troubleshooter_report.md`, 미추적). R13이 `--epic`으로 다른 라벨을 허용하므로 에픽 전환은 언제든 다시 생긴다.
+
+**새 이슈 만들기 (2026-12-07 개정 — 「새 이슈 만들기」 절)**
+
+- R146 (입구): 전체 현황 맨 위 줄, 「이슈 등록」 단추(R50) 바로 뒤에 「새 이슈」 단추(`SquarePen`)를 두고, 누르면 같은 화면 안에 새 이슈 판을 펼친다(모달 없음 — D81과 같음). 다시 누르거나 판의 「닫기」를 누르면 접힌다. 등록 판(R50)과 새 이슈 판은 한 번에 하나만 펼친다 — 한쪽 단추를 누르면 다른 쪽 판은 접힌다. 저장소 목록(R59)을 읽지 못했거나 비었으면 단추가 닫히고 접근성 이름에 「설정 필요」가 붙는다(R50과 같은 조건).
+- R147 (저장소 고르기): 저장소는 등록 판과 같은 목록·같은 모양이다 — 전체 현황 응답의 `repos`(R59), 1개면 고정해 보이고 여럿이면 「관제 저장소」·「프로젝트」 두 묶음(R60·R80), 미리 고른 값 없음(D82). 저장소를 고를 때까지 「만들기」가 닫힌다.
+- R148 (제공자·모델): 판은 읽기 RPC `relay.providers`(입력 `{}`)로 제공자 목록을 받는다. 서버는 `paseo provider ls`(R14)를 읽어 `{ known: true, providers: [{ provider, hasModes }] }`(목록 순서 그대로)를 돌려주고, 읽기·파싱이 실패하면(설정 `paseoCli`가 미비할 때 포함) `{ known: false, providers: [] }`다. 판을 열 때마다 새로 읽는다(재사용 없음). 제공자 기본값은 없다 — 사용자가 고를 때까지 「만들기」가 닫힌다(D88과 같음). 읽는 중이면 「제공자 읽는 중…」을, `known: false`이거나 요청이 실패하면 경고 줄 「제공자 목록 확인 안 됨 — 판을 닫았다 다시 열기」를 보이고 「만들기」는 닫힌 채다. 모델 칸은 R124의 드롭다운 그대로다(첫 항목 「제공자 기본값」, 제공자를 바꾸면 기본값으로 돌아감). `--mode`·`--thinking`은 넘기지 않는다(D88).
+- R149 (내용 입력): 내용은 여러 줄 입력 하나다(접근성 이름 「이슈 내용」). 앞뒤 공백을 뺀 글이 비지 않고, 쓴 글 전체가 UTF-8로 6144바이트(6 KiB) 이하일 때만 받는다 — 서버가 앞에 붙이는 고정 문구(R151)와 합쳐 위치 인자 한도 8 KiB(R14)에 들게 하려는 값이다(D179). `-`로 시작해도 받는다(고정 문구 뒤에 놓이므로 인자의 첫 글자가 아니다). 한도를 넘으면 경고 줄 「내용이 너무 김 — 6 KiB 이하로 줄이기」를 보이고 「만들기」가 닫힌다. 서버 계약의 `text`는 `z.string().min(1).max(6144)`이고, 서버가 공백뿐인 글과 바이트 한도를 다시 본다.
+- R150 (실행 직전 검사): `relay.issue-create`(입력 `z.strictObject({ repo, text, provider, model })` — `model`은 null 가능, 출력은 다른 제어와 같은 `controlResult`)는 화면 값을 믿지 않고 아래 순서로 다시 본다. ① 계약 밖 입력 → `invalid-input` ② 잠금(R153) → `busy` ③ 공백뿐인 내용·6144바이트 초과 → `invalid-input` ④ 설정 미비(R3)이거나 저장소가 저장소 목록(R59) 밖 → `settings` ⑤ `paseo provider ls` 읽기 실패 → `failed`(「Paseo 제공자 목록 확인 안 됨 — 실행하지 않음, 다시 읽기」), 제공자가 목록에 없음 → `provider-invalid` ⑥ `model`이 null이 아니면 R124 ③ 그대로 — 목록에 없음 `model-invalid`, 목록 읽기 실패 `failed`. 어느 거절·실패도 `paseo run`을 부르지 않는다. `paseo run` 전의 읽기·검사는 R137의 실행 한도(요청 시작에서 15초, `RUN_BUDGET_MS`)를 받는다 — 넘으면 `run`을 부르지 않고 `failed`다(D184).
+- R151 (프롬프트): 새 세션의 첫 프롬프트는 서버가 만든다 — 클라이언트는 프롬프트를 보내지 않는다. 글은 「새 이슈 만들기」 절 「프롬프트」의 고정 문구(저장소와, 있으면 프로젝트 디렉터리 이름을 넣음) 뒤에 사용자가 쓴 내용을 한 글자도 바꾸지 않고 붙인 것이다(`server/model.ts` `issueCreatePrompt`). 내용은 사용자가 이 화면에 직접 쓴 지시라 외부 텍스트 봉투(R14)를 두르지 않는다(D179). 합친 글이 실행기의 위치 인자 검사(8 KiB — R14)에 걸리면 `invalid-input`이고 실행하지 않는다. win32 명령 스크립트 대상에서는 R113이 그대로 적용된다(같은 `paseo run` 경로 — 고정 문구에 줄바꿈이 있어 파일로 넘어간다).
+- R152 (세션 띄우기): 검사를 통과하면 `paseo run --no-wait --json --provider <p>[/<m>] --cwd <harnessRoot> <프롬프트>`를 실행한다. `--label`이 하나도 없고(`relay-epic`·`handoff-from`·`relay-task` 없음 — 아직 이슈 번호가 없다, D180) `--workspace`·`--mode`·`--thinking`도 없다. 이를 위해 실행기의 `paseo-run` 명령은 `epic`을 선택 값으로 받고, 없을 때만 `relay-epic` 라벨을 뺀다 — `epic`이 있는 기존 호출(재개·병렬·등록)의 argv는 그대로이고, 형식 밖 `epic` 값은 지금처럼 거절한다. 이어서 새 id를 `paseo agent detach`하고(R14), R96의 규칙 그대로 이 실행이 새로 만든 워크스페이스가 정확히 하나일 때만 이름을 `<프로젝트> 새 이슈`로 바꾼다(`<프로젝트>`는 R97과 같은 값 — `project`, 없으면 저장소 이름의 마지막 `/` 뒤. 제어 문자·80자·`-` 시작 규칙과 경고도 R96·R97 그대로). 에픽 워크스페이스 찾기(R125)는 하지 않으므로 `paseo ls`를 읽지 않고 R125의 경고도 없다(D182). 결과는 R14와 같다 — 성공 `accepted`(단계 `run`·`detach`, 이름을 바꾸려 했으면 `workspace`, 그리고 `newAgentId`), `run` 실패 `failed`(단계 `run` 실패), `run`이 0인데 새 id를 못 읽으면 `failed`(단계 `run` 성공). `run`이 시간 초과였거나 새 id를 못 읽었으면 세션이 떴을 수 있으므로 경고 「세션이 떴을 수 있음 — Paseo에서 확인한 뒤 다시 만들기」를 더한다(확인 없이 다시 누르면 같은 이슈가 둘 생길 수 있다). 뿌리 보유(R55)·띄운 기록(R47)은 남기지 않는다.
+- R153 (잠금과 다시 만들기): R21 대상 잠금 키는 `create:<repo>`다 — 같은 저장소의 새 이슈 실행이 진행 중이면 두 번째는 `busy`이고 `paseo run`은 한 번만 불린다. 다른 저장소는 막지 않고, 실행이 끝나면 풀린다(보유 없음 — 같은 저장소에 이슈를 잇달아 만들 수 있다, D181). 화면은 요청이 진행 중이거나 결과의 `run` 단계가 성공했으면 「만들기」를 닫는다(같은 내용을 두 번 띄우지 않는다). 새 id가 있으면 「탭 열기」(R18)를 보이고, `run` 단계가 성공한 결과에는 「새로 쓰기」를 보인다 — 누르면 내용과 결과를 비우고 「만들기」가 다시 열린다(저장소·제공자·모델 선택은 남는다). 그 밖의 거절·실패에서는 내용을 그대로 둔다(R21).
+- R154 (경계와 반영): 이 기능에서 플러그인은 `gh`를 한 번도 실행하지 않는다 — 읽기도 쓰기도 없다. R56·R63의 GitHub 쓰기 경계(argv 둘)는 그대로다. 이슈를 만드는 것은 띄운 세션이고, 세션이 work-tracker 절차로 `epic` 라벨 이슈를 만들면 그 이슈는 다음 전체 현황 읽기(R40·R43)에서 보통 카드로 나타난다. 대시보드는 실행 뒤 따로 다시 읽지 않고(읽을 번호가 없다) 만들어지는 중인 이슈의 자리 카드도 두지 않는다. 내용은 서버의 메모리 장부나 디스크에 남기지 않는다(R5 — win32의 R113 프롬프트 파일은 기존 규칙 그대로다).
+- R155 (화면 글자·아이콘): 판의 고정 문구는 R29(B1~B7)를, 아이콘·색은 R30을 따른다. 단추의 아이콘·tone·짧은 문구는 「새 이슈 만들기」 절 「아이콘과 짧은 문구 — 새 이슈」 표의 값이다(`client/logic/icons.ts` `CREATE_ICON`). 결과의 단계 줄과 경고·안내 글은 조건 줄(`Lines`·`Warn` — B2 예외)이고, 거절 글은 기존 `REJECTED`를 그대로 쓴다(새 거절 이유·새 단계 이름 없음).
 
 ## 인터페이스 / 설계 개요
 
@@ -556,6 +570,7 @@ Paseo `Icon`은 Lucide 이름을 받는다. 설치된 Paseo 0.18.1 앱 번들을
 | 병렬 세션 (#46) | 후보 수 / 「병렬」 단추 / 살아 있는 레인 수 | `GitFork` / `GitFork` / `Layers` | run | 숫자 / 병렬 / 숫자 (카드의 접근성 이름에 두 수를 모두 넣음) |
 | 병렬 판정 이유 (#46) | 해석 불가 / 선행 대기 / T0 먼저 / 진행 중·본 체인 / 선언됨 / PR 열림 | `CircleHelp` / `Hourglass` / `FlaskConical` / `Lock` / `Flag` / `GitPullRequest` | idle | 「병렬 가능 판정」 표의 짧은 문구 |
 | 기존 이슈 등록 (#47) | 단추 / 판정 이유 / 경고 / 라벨 | `ListPlus`·`Search`·`Play` / `CircleHelp`·`SearchX`·`GitPullRequest`·`CircleSlash`·`UserX`·`Layers`·`Lock` / `TriangleAlert` / `Tag` | 「기존 이슈 등록」 절 「아이콘과 짧은 문구」 표 | 같은 표 |
+| 새 이슈 만들기 (2026-12-07) | 머리 단추 / 실행 / 새로 쓰기 | `SquarePen` / `Play` / `RotateCcw` | 「새 이슈 만들기」 절 「아이콘과 짧은 문구 — 새 이슈」 표 | 같은 표 |
 
 #46이 더한 이름 5개(`GitFork`·`Hourglass`·`Lock`·`Flag`·`FlaskConical`)도 같은 번들에서 `Object.defineProperty(f,"<이름>",…)` 내보내기로 있음을 확인했다(2026-11-29, D77).
 
@@ -564,6 +579,8 @@ Paseo `Icon`은 Lucide 이름을 받는다. 설치된 Paseo 0.18.1 앱 번들을
 묶음·보관 개정(R82~R90)이 더한 이름 6개(`Archive`·`ArchiveRestore`·`ChevronDown`·`ChevronRight`·`Folder`·`LayoutList`)도 같은 번들(`index-3589b5….js`)에서 `defineProperty(f,"<이름>"` 각 1건으로 확인했다(2026-11-30, 대조 `NoSuchIconZz` 0건). 쓰임: 묶음 전환 「프로젝트」 `Folder`·「상태」 `LayoutList`(idle, 고르면 run), 구역 머리 `ChevronRight`(접힘)·`ChevronDown`(펼침)(idle), 보관 `Archive`·보관 해제 `ArchiveRestore`(idle), 「보관함」 토글 `Archive`(idle, 켜면 run — 묶음 전환과 같은 선택 표시), 검색 `Search`·지우기 `X`·결과 없음 `SearchX`(idle).
 
 에픽 상세 핵심 보기 개정(R91~R95)은 새 이름을 더하지 않는다. 「남은 것만」 체크박스는 `Square`(끔)·`SquareCheck`(켬), 진행 로그 항목 펼치기는 `ChevronRight`(접힘)·`ChevronDown`(펼침)으로 이미 쓰는 이름이다 — 설치된 앱(Paseo 0.18.1)의 현재 번들 `index-13c4cc….js`에서도 각 1건으로 다시 확인했다(2026-11-30, 대조 `NoSuchIconZz` 0건).
+
+새 이슈 만들기 개정(R146~R155)이 더한 이름 2개(`SquarePen`·`RotateCcw`)도 설치된 앱의 현재 번들(`index-406f66….js`)에서 `defineProperty(f,"<이름>"` 각 1건으로 확인했다(2026-12-07, 대조 `NoSuchIconZz` 0건 — D183). 화면에 그려지는지는 U14 그대로다.
 
 #### 상태 색 토큰
 
@@ -777,6 +794,7 @@ stateDiagram-v2
 | E24 「보관함」 토글·「보관 목록 …」·「보관 실패 — …」 경고 줄 | 기록된 변경(묶음·보관 개정 추가) | R88·R89·D118·D119 |
 | E25 태스크 판의 「남은 것만」 체크박스와 「남은 태스크 없음」 줄 | 기록된 변경(핵심 보기 개정 추가) | R92·D123·D126 |
 | E26 진행 로그 항목의 펼치기·접기 | 기록된 변경(핵심 보기 개정 추가) | R94·D125 |
+| E27 전체 현황 맨 위 「새 이슈」 단추와 새 이슈 판 | 기록된 변경(새 이슈 만들기 개정 추가) | R146·R155·D176 |
 
 
 ### 사전 로딩·병렬 세션 (#46)
@@ -1356,6 +1374,127 @@ flowchart TD
 **최근 3개 개정(2026-12-06)**: 사용자 지시 「컨텍스트 사용량, 세션 체인은 가장 최근 3개만 노출하고 접어둬」. 2026-12-04 판은 두 곳에서 3개를 넘겼다. ① 앞에 접을 것이 1개면 접지 않아 노드 4개가 보였다. ② 게이지 판은 살아 있는 큰 게이지 1개 + 끝난 막대 3개로 4개 세션이 보였다. 개정은 1개도 접고, 게이지 판은 살아 있는 세션까지 합쳐 최근 3개를 센다(D171). 세션 체인 판과 게이지 판이 같은 세 세션(S48·S49·S50)을 보이게 된다.
 
 **진행 중만 개정(2026-12-06, 같은 날 두 번째)**: 사용자 지시 「컨텍스트 사용량, 세션 체인은 진행 중인 것만 보이게 하자. 3개 제한은 없애 줘」. 위 표가 이 개정 뒤의 모양이다. 3개 수(`RECENT_SHOWN`)를 없애고, 나누기 함수는 `foldEnded`(살아 있는 것은 보이고 끝난 것은 모두 접음)가 된다(D173). 끝난 세션은 지우지 않는다 — 단추로 모두 펼쳐진다.
+
+### 새 이슈 만들기 (2026-12-07 개정)
+
+사용자 지시(2026-12-07): 「이어달리기 관제에서 이슈 등록하기 버튼 추가해줘. 프로젝트 선택하고, llm 모델 선택하고, 텍스트 입력해서 생성할 수 있게 하면 될거 같아.」 지금 관제의 「이슈 등록」(R50)은 이미 있는 이슈 번호를 받아 이름표(`epic` 라벨)를 달아 주는 일이라, 아직 없는 이슈를 만들 길은 관제에 없다.
+
+비유하면 「이슈 등록」은 이미 쓴 서류에 접수 도장을 찍는 창구이고, 「새 이슈」는 메모 한 장을 건네면 담당자(새 세션)가 양식에 맞춰 서류(이슈)를 써 주는 창구다. 양식(배경·태스크 절·라벨·에픽 본문 검사 R142)은 담당자가 아는 것이라 관제는 메모와 「어느 저장소인지, 누가 쓸지(제공자·모델)」만 받는다. 비유가 어긋나는 곳이 하나 있다 — 담당자가 서류를 다 쓰기 전에는 관제에 접수증(카드)이 없다. 그동안은 결과의 「탭 열기」로 그 세션을 직접 본다.
+
+#### 실측 (2026-12-07, `main` 33993d6, Paseo 앱 번들 `index-406f66….js`)
+
+| 확인 | 결과 | 설계에 준 영향 |
+|---|---|---|
+| `server/executor.ts` `paseo-run` | `epic: string`이 필수이고 항상 `--label relay-epic=<16진>`을 붙인다 | 이슈 번호가 없는 실행에는 붙일 값이 없다 → `epic`을 선택 값으로(R152). 기존 호출은 그대로 |
+| `server/control.ts` `start`·`providerCheck` | `providerCheck`는 에픽 없이 쓸 수 있다. `start`는 R125(에픽 워크스페이스 찾기)에 `epic`과 `paseo ls`를 쓴다 | `epic`이 없으면 R125 읽기를 건너뛰고 R96 이름 붙이기만 한다(R152) |
+| 제공자 목록의 출구 | `providerChoices`는 재개·병렬·등록 미리 보기 응답에만 실려 나간다 — 셋 다 이슈 번호가 필요하다 | 번호 없이 읽는 `relay.providers`를 더한다(R148, D178) |
+| 계약 `rejectReasons`·`stepOutcome` | 쓸 값(`invalid-input`·`settings`·`busy`·`provider-invalid`·`model-invalid`, `run`·`detach`·`workspace`)이 모두 이미 있다 | 두 목록을 고치지 않는다(R155) |
+| `tests/spec-fidelity.test.ts` C105 | 「아이콘과 짧은 문구 (R58)」 표를 머리글로 찾아 `REGISTER_ICON`과 통째로 대조한다(16행) | 그 표에 행을 더하지 않고 새 표를 따로 둔다(R155) |
+| 설치된 앱 번들의 Lucide 내보내기 | `SquarePen`·`RotateCcw`·`FilePlus` 각 1건, 대조 `NoSuchIconZz` 0건 | 새 아이콘(D183) |
+| C235·U56 | 데몬 플러그인이 `paseo run --workspace <id>`를 세션 밖에서 부르는 동작은 아직 실환경에서 확인되지 않았다 | 새 이슈 세션끼리 워크스페이스를 재사용하지 않는다(D182) |
+
+#### 만들기의 흐름 (R146~R154)
+
+만들기는 행위자 6(사용자·대시보드·서버·Paseo·새 세션·GitHub)에 메시지 3개 이상이고, 실행 전 검사와 `run` 실패 분기가 있다.
+
+```mermaid
+sequenceDiagram
+    actor U as 사용자
+    participant C as 대시보드(전체 현황)
+    participant S as 플러그인 서버
+    participant P as Paseo 데몬
+    participant A as 새 세션
+    participant G as GitHub
+    U->>C: 「새 이슈」
+    C->>S: relay.providers
+    S->>P: provider ls
+    S-->>C: 제공자 목록
+    U->>C: 저장소 · 제공자 · 모델 · 내용 → 「만들기」
+    C->>S: relay.issue-create (repo, text, provider, model)
+    alt 계약 밖 · 잠금 · 내용 한도 · 저장소 목록 밖
+        S-->>C: 거절 (이유)
+    else 제공자 · 모델 검사
+        S->>P: provider ls · provider models
+        alt 목록에 없음 · 읽기 실패 · 15초 한도
+            S-->>C: 거절 또는 failed (run 안 부름)
+        else 통과
+            S->>P: workspace ls
+            S->>P: paseo run --no-wait (라벨 없음, 고정 문구 + 내용)
+            alt run 실패
+                S-->>C: failed (시간 초과면 경고)
+            else run 성공
+                S->>P: agent detach (새 id)
+                S->>P: workspace ls · 새 워크스페이스 이름 바꾸기
+                S-->>C: 접수됨 (새 id) → 「탭 열기」 · 「새로 쓰기」
+                A->>G: work-tracker 등록 절차로 이슈 만들기
+                Note over C,G: epic 라벨 이슈면 다음 전체 현황 읽기에서 카드로 보임
+            end
+        end
+    end
+```
+
+#### 프롬프트 (R151)
+
+`issueCreatePrompt(repo, project, text)`가 만드는 글이다. `<repo>`는 고른 저장소, `<project>`는 그 저장소의 프로젝트 디렉터리 이름(R59), `<내용>`은 사용자가 쓴 글 그대로다. 줄바꿈은 LF 하나, 「요청:」 앞에 빈 줄 하나가 있다.
+
+프로젝트가 있을 때:
+
+```text
+새 이슈 등록 — <repo> (프로젝트 <project>). 사용자가 이어달리기 관제의 「새 이슈」에서 직접 요청했다.
+아래 「요청」을 work-tracker 스킬(.agents/skills/work-tracker/SKILL.md)의 등록 절차(Flow 1 — Register)로 이 저장소의 이슈로 등록하라. 등록을 마치면 이슈 번호와 URL만 보고하고 멈춘다 — 구현·브랜치·PR 등 다른 작업은 시작하지 않는다.
+
+요청:
+<내용>
+```
+
+프로젝트가 없을 때(`project`가 `null`)는 첫 줄이 `새 이슈 등록 — <repo>. 사용자가 이어달리기 관제의 「새 이슈」에서 직접 요청했다.`이고 나머지는 같다.
+
+첫 줄의 「직접 요청했다」는 work-tracker의 등록 조건(사용자가 명시적으로 요청한 작업)을 채우는 말이고, 스킬 파일 경로는 스킬을 자동으로 싣지 않는 세션(신뢰 결정 없는 Pi 등)도 절차를 읽게 하려는 것이다. 고정 문구는 `-`로 시작하지 않으므로 내용이 `-`로 시작해도 위치 인자 검사를 지난다.
+
+#### 실행 결과 (R150·R152·R153)
+
+| 경우 | Paseo | 결과 | 화면 |
+|---|---|---|---|
+| 계약 밖 입력·공백뿐인 내용·6144바이트 초과 | 실행 없음 | `rejected`(`invalid-input`) | 이유 표시, 내용 유지 |
+| 같은 저장소에 실행이 진행 중 | 실행 없음 | `rejected`(`busy`) | 이유 표시, 내용 유지 |
+| 설정 미비·저장소 목록 밖 | 실행 없음 | `rejected`(`settings`) | 이유 표시 |
+| 제공자·모델이 목록에 없음 | `provider ls`(·`provider models`)만 | `rejected`(`provider-invalid`·`model-invalid`) | 이유 표시 |
+| `provider ls`·모델 목록 읽기 실패, 15초 한도 | `run` 없음 | `failed` | 다시 읽기 안내, 내용 유지 |
+| `run`이 0이 아닌 종료 | 세션 없음 | `failed`, 단계 `run` 실패 | 내용 유지, 다시 누를 수 있음 |
+| `run` 시간 초과 | 받았을 수 있음 | `failed`, 단계 `run` 실패, 「세션이 떴을 수 있음 — …」 경고 | 내용 유지, Paseo에서 확인 |
+| `run` 0, 새 id 못 읽음 | 세션 있음 | `failed`, 단계 `run` 성공, 같은 경고 | 「만들기」 닫힘, 「새로 쓰기」 |
+| 성공 | 새 세션(라벨 없음) | `accepted`, 새 id, 단계 `run`·`detach`(·`workspace`) | 「탭 열기」, 「새로 쓰기」 |
+
+#### 아이콘과 짧은 문구 — 새 이슈 (R155)
+
+`client/logic/icons.ts` `CREATE_ICON`의 원본이다(C305가 이 표를 읽어 대조한다). 「탭 열기」·「닫기」는 기존 `ACTION_ICON`(`MessageSquare`·`X`)을 쓴다. 「설정 필요」는 기존 `REGISTER_ICON.settings`의 문구를 쓴다.
+
+| 키 | 쓰는 곳 | Lucide 이름 | tone | 짧은 문구 |
+|---|---|---|---|---|
+| `open` | 전체 현황 머리 단추, 판의 머리글 | `SquarePen` | idle | 새 이슈 |
+| `run` | 판의 실행 단추 | `Play` | run | 만들기 |
+| `again` | `run`이 성공한 결과 뒤 내용 비우기 | `RotateCcw` | idle | 새로 쓰기 |
+
+판의 그 밖의 고정 문구는 묶음 이름 「관제 저장소」·「프로젝트」(R60·R80), 「제공자」, 「모델」(R124), 「제공자 읽는 중…」이고 모두 12자 이하다(B2). 「제공자 목록 확인 안 됨 — 판을 닫았다 다시 열기」·「내용이 너무 김 — 6 KiB 이하로 줄이기」는 조건 줄(`Warn`)이다.
+
+#### 새 이슈 만들기 접점
+
+| 파일 | 접점 |
+|---|---|
+| `shared/control-contracts.ts` | `CREATE_TEXT_MAX_BYTES = 6144`. `providersOutput = z.strictObject({ known: z.boolean(), providers: z.array(z.strictObject({ provider: text, hasModes: z.boolean() })) })`, `providersRpc = defineRpc({ name: "relay.providers", input: z.strictObject({}), output: providersOutput })`. `issueCreateInput = z.strictObject({ repo, text: z.string().min(1).max(CREATE_TEXT_MAX_BYTES), provider: flagValue, model: model.nullable() })`, `issueCreateRpc = defineRpc({ name: "relay.issue-create", input: issueCreateInput, output: controlResult })`. `controlRpcs` 끝에 두 RPC를 더한다(제어 18개). 형식 `ProvidersOutput`·`IssueCreateInput` |
+| `server/executor.ts` | `paseo-run` 명령의 `epic?: string` — 없으면 `relay-epic` 라벨을 넣지 않는다. 그 밖의 argv·검사는 그대로 |
+| `server/model.ts` (순수) | `issueCreatePrompt(repo: string, project: string \| null, text: string): string`(「프롬프트」 절 그대로), `issueCreateTitle(repo: string, projects: ReadonlyMap<string, string>): string`(`<프로젝트> 새 이슈`, R97의 프로젝트 이름·제어 문자·80자 규칙) |
+| `server/control.ts` | `providers(input) → ProvidersOutput`, `issueCreate(input) → ControlResult`(잠금 `create:<repo>`, `RUN_BUDGET_MS` 안). `LaunchTarget`의 `epic`이 선택 값이 되고, 없으면 `start`가 `paseo ls`(R125)를 읽지 않는다. 경고 상수 「세션이 떴을 수 있음 — Paseo에서 확인한 뒤 다시 만들기」 |
+| `server/handlers.ts` | 두 RPC를 더 등록한다 |
+| `client/logic/issue-create.ts` (새, React 없음) | `createTextState(text: string): "empty" \| "ok" \| "too-long"`; `createRequest(repo: string \| null, providers: ProvidersOutput \| undefined, form: { provider: string \| null; model: string; text: string }): IssueCreateInput \| null`(저장소를 골랐고, 제공자가 읽은 목록에 있고, 내용이 `ok`일 때만 — 앞뒤 공백을 뺀 `model`이 빈 글이면 `null`, `text`는 쓴 그대로); `afterCreate(result: ControlResult): { launched: boolean; agentId: string \| null }`(`launched`는 거절이 아니고 `run` 단계가 성공); `nextPanel(open: "register" \| "create" \| null, pressed: "register" \| "create"): "register" \| "create" \| null`(같은 것을 누르면 `null`, 다른 것을 누르면 그것) |
+| `client/logic/icons.ts` | `CREATE_ICON: Record<"open" \| "run" \| "again", IconEntry>`(위 표 그대로). `ENTRIES`에 더해 `ICON_NAMES`가 새 이름 2개를 담는다 |
+| `client/logic/keys.ts`·`view.ts` | `keys.providers()`. `ControlAction`에 `"issue-create"` |
+| `client/repo-picker.tsx` (새) | 등록 판의 저장소 고르기(R60·R80)를 그대로 옮긴 `RepoPicker` — 두 판이 함께 쓴다. 칩의 `testID`는 인자다(등록 판은 지금의 `register-repo`) |
+| `client/issue-create.tsx` (새) | `CreatePanel(props: { colors; compact?; repos: RegisterRepos; providers: ProvidersOutput \| null; providersFailed: boolean; result: ControlResult \| null; busy: boolean; navigation; initial?: { repo?: string; provider?: string; text?: string }; onCreate(input: IssueCreateInput): void; onOpenTab(agentId: string): void; onReset(): void; onClose(): void })` — RPC 연결 없는 판이다(`providers`가 `null`이면 읽는 중). testID: `create-panel`, `create-repo`, `create-provider`, `create-text`, `create-run`, `create-again` |
+| `client/overview.tsx` | 맨 위 줄의 `create-open` 단추, 두 판 중 하나만 여는 상태(`nextPanel`), `relay.providers`·`relay.issue-create`를 잇는 컨테이너. 컨테이너의 RPC 연결은 시험이 없다(등록 판과 같은 방식) |
+| `tests/render/entry.ts` | `CreatePanel`을 다시 내보낸다 |
+
+시험 파일: `tests/issue-create.test.ts`(C291~C299, 공용 대역은 `tests/control-world.ts`), `tests/index.test.ts`(C300), `tests/issue-create-view.test.ts`(C301~C304), `tests/spec-fidelity.test.ts`(C305). 시험 이름은 C 번호로 시작한다.
 
 ### 시험 접점 (T0)
 
@@ -1978,6 +2117,26 @@ T0(#48)은 아래 이름만 부른다. 접점이 없는 동안은 같은 서명�
 - [x] C289 (R145·R14): 같은 모양(마지막 세션의 후속이 #59 라벨, 또는 라벨 없음)의 에픽 상세 RPC는 상태 `다른 에픽에서 이어짐`, 마지막 노드 `successorEpic`을 낸다. 그 상세의 `chainControls`는 `resume` 거짓이고 안내에 E59와 「카드에서 제어」가 있으며 「재개로 새 세션을 띄웁니다」가 없다. 같은 `ls`에서 관제의 재개 미리 보기는 `has-successor`다 — 화면이 재개를 닫은 경우와 게이트가 거절하는 경우가 일치한다. 살아 있는 레인이 있어 상태가 `진행 중`이어도 같다(불변식, `tests/control.test.ts` C289). R130 자동 대상은 마지막 세션이 `idle`이어도 바깥 후속이 있는 에픽을 넣지 않는다(`tests/auto-parallel.test.ts` C289).
 - [x] C290 (R145, §13-3 — 수동): 독립 리뷰 PASS. 가드 변이 — 바깥 후속 검색 제거, 상태 규칙을 표지 뒤로 옮기기, `chainControls`의 후속 조건 제거 — 가 각각 C288·C289를 빨갛게 만든다. 충족(2026-12-06): 독립 리뷰 1차 REWORK(F1 — 재개 닫힘을 상태에 걸어 레인이 살아 있을 때 게이트와 어긋남, F2 — 정렬·같은 무리 우선·정렬 묶음·예정 노드에 가드 없음 등 7건) 반영 뒤 델타 PASS. 세 변이와 정렬 제거·`continue` 제거·묶음 2→1·예정 노드 값·300자 한도 제거 변이 모두 빨강.
 
+**새 이슈 만들기 개정 (2026-12-07)**
+
+- [x] C291 (R152·R20): `epic`이 없는 `paseo-run` 명령(`provider` `claude`, `model` `m`, `mode`·`thinking`·`handoffFrom` null, `cwd` 절대 경로, 프롬프트 `p`)의 `paseo` 인자가 `run --no-wait --json --provider claude/m --cwd <cwd> p`와 정확히 같다(`--label` 0개). 같은 명령에 `epic: "o/r#47"`을 주면 `--cwd <cwd>` 뒤, 프롬프트 앞에 `--label relay-epic=<16진>`이 있다(기존 C23·C94의 argv 단언은 고치지 않고 통과한다). `epic`이 형식 밖(`"o/r"`)이면 실행하지 않고 `rejected`다.
+- [x] C292 (R148): `relay.providers`가 `provider ls` fixture의 제공자를 그 순서대로 `{ provider, hasModes }`로 돌려주고 `known: true`다. `provider ls`가 실패하거나 형식 밖이거나 `paseoCli` 설정이 미비하면 `{ known: false, providers: [] }`다. 모르는 키가 든 입력도 `known: false`이고 아무것도 실행하지 않는다. 어느 경우에도 `gh`를 실행하지 않는다. 결과가 계약을 통과한다.
+- [x] C293 (R149·R150·R21): `relay.issue-create` 입력은 `z.strictObject`다 — 모르는 키(`prompt`, `epic`, `label` 각 1건), 빈 `text`, 공백·줄바꿈뿐인 `text`, ASCII 6145자 `text`, UTF-16 길이는 6144 이하인데 UTF-8이 6144바이트를 넘는 한글 `text`, `REPO` 밖 저장소(`-o/r`), `-`로 시작하는 `provider`, 형식 밖 `model`은 모두 `invalid-input`이고 실행기 호출이 0건이다. 한글로 정확히 6144바이트인 `text`와 `-`로 시작하는 `text`(`- [ ] 할 일`)는 받아들여져 `paseo run`에 이른다.
+- [x] C294 (R150·R154): 다음 사례마다 `paseo run`을 부르지 않는다(실행기 기록으로 확인, 사례마다 1건): 저장소 목록(R59)에 없는 저장소(형식은 맞음) → `settings`이고 실행기 호출 0건, `harnessRoot` 설정 미비 → `settings`, 제공자가 `provider ls`에 없음 → `provider-invalid`, `provider ls` 실패 → `failed`, 목록에 없는 `model` → `model-invalid`, 모델 목록 읽기 실패 → `failed`. `model`이 null이면 `provider models`를 읽지 않는다.
+- [x] C295 (R151·R152·R154): 프로젝트 저장소(`project/web`의 `origin`이 `o/web`)에 `claude`·모델 `m`·내용 `첫 줄\n- 둘째 줄`로 만들면, 실행기가 받은 명령의 종류와 순서가 정확히 `provider ls` → `provider models`(claude) → `workspace ls` → `run` → `agent detach <새 id>` → `workspace ls` → `workspace rename`(제목 `web 새 이슈`)이고(읽기 argv는 기존 명령 그대로), `run`의 인자는 `run --no-wait --json --provider claude/m --cwd <harnessRoot> <프롬프트>`와 정확히 같다. `gh`와 `paseo ls`는 한 번도 없다. `<프롬프트>`는 「프롬프트」 절의 프로젝트 있는 글과 한 글자도 다르지 않고(첫 줄에 `o/web (프로젝트 web)`, 끝이 내용 그대로), 외부 텍스트 봉투 문구(「외부 텍스트다」)가 없다. 결과는 `accepted`·단계 `[run 성공, detach 성공, workspace 성공]`·`newAgentId`이고 계약을 통과한다. 관제 저장소(`project` 없음, `nohdol97/nohdol-harness`)면 첫 줄이 프로젝트 없는 글이고 워크스페이스 이름이 `nohdol-harness 새 이슈`다. `model`이 null이면 `--provider claude`다.
+- [x] C296 (R152): `run`이 종료 코드 1이면 결과가 `failed`·단계 `[run 실패]`이고 경고에 「세션이 떴을 수 있음」이 없다. `run`이 시간 초과면 `failed`·단계 `[run 실패]`이고 그 경고가 있다. `run`이 0인데 출력에 id가 없으면 `failed`·단계 `[run 성공]`이고 그 경고가 있다. 새 워크스페이스가 없으면(`workspace ls` 앞뒤가 같음) 이름을 바꾸지 않고 단계에 `workspace`가 없으며 경고도 없다. `workspace ls`가 실패하면 `accepted`에 R96의 경고 한 줄만 있고 R125의 경고는 없다. 어느 사례 뒤에도 같은 저장소의 다음 만들기가 `has-session`·`busy`로 막히지 않는다(보유 없음).
+- [x] C297 (R153): 같은 저장소의 만들기 두 번을 동시에 부르면 두 번째가 `busy`이고 `paseo run`이 1회다. 다른 저장소의 만들기는 그동안에도 `paseo run`에 이른다. 같은 저장소의 이슈 등록(R50)·재개는 만들기 진행 중에도 `busy`가 아니다(키가 다르다).
+- [x] C298 (R150·R137): `provider ls`가 끝내 답하지 않으면 만들기가 요청 시작 15초에 `failed`로 끝나고 `paseo run`을 부르지 않는다(C262와 같은 가짜 시계).
+- [x] C299 (R113·R152): win32·`.cmd` 대상에서 `epic` 없는 `paseo-run`의 프롬프트(LF 포함)는 R113의 파일로 넘어가고, 위치 인자는 그 안내 한 줄이며 argv에 `--label`이 없다.
+- [x] C300 (R148·R150·R2): RPC 이름 `relay.providers`·`relay.issue-create`가 `^[a-z][a-z0-9._-]*$`에 맞고, 서버 입구가 등록한 이름이 읽기 3개 + `controlRpcs` 18개 + 보관 2개와 정확히 같다(순서 포함). `relay.providers`는 `control.providers`에, `relay.issue-create`는 `control.issueCreate`에 입력 그대로 이른다.
+- [x] C301 (R146): 저장소가 있는 전체 현황을 그리면 맨 위 줄에 `register-open` 바로 뒤로 `create-open` 단추가 1개(`SquarePen` 아이콘, 「새 이슈」) 있고, 저장소 목록이 `unknown`이거나 0개이면 그 단추가 닫혀(`aria-disabled`) 접근성 이름에 「설정 필요」가 있다. `nextPanel`은 `(null, "create")` → `"create"`, `("create", "create")` → `null`, `("register", "create")` → `"create"`, `("create", "register")` → `"register"`다.
+- [x] C302 (R147·R148·R149): `CreatePanel`은 저장소가 `fixed`면 고르기 칩 없이 저장소 글자 하나를, 여럿이면 「관제 저장소」·「프로젝트」 묶음으로 `create-repo` 칩을 저장소 수만큼 그린다(빈 묶음은 없음, 프로젝트 칩의 글자는 디렉터리 이름·접근성 이름은 `owner/name`). `providers`가 `null`이면 「제공자 읽는 중…」이 있고 `create-provider`가 없다. `known: false`이거나 `providersFailed`면 `warn`에 「제공자 목록 확인 안 됨」이 있다. 목록이 있으면 `create-provider`가 제공자 수만큼 있고 `model-select`(R124)가 있으며 글자 입력 모델 칸은 없다. `createRequest`는 저장소 미선택·제공자 미선택·목록에 없는 제공자·빈 내용·공백뿐인 내용·6144바이트 초과 내용에 `null`이고, 다 갖추면 `{ repo, text(쓴 그대로), provider, model }`이다(모델 칸이 빈 글이면 `model: null`). 다 갖춘 상태(`initial`)에서 「만들기」를 누르면 `onCreate`가 그 값으로 1회 불리고, 하나라도 빠지거나 `busy`면 `create-run`이 닫혀 있다. 내용이 한도를 넘으면 `warn`에 「내용이 너무 김」이 있다.
+- [x] C303 (R153·R18): `accepted`(새 id) 결과로 판을 그리면 `create-run`이 닫혀 있고, 「탭 열기」를 눌러 `onOpenTab`이 그 id로 1회 불리며, `create-again`(「새로 쓰기」)을 눌러 `onReset`이 1회 불린다. 호스트 `navigation`이 없으면 「탭 열기」가 닫히고 id가 보인다. `failed`·단계 `[run 성공]` 결과도 `create-run`이 닫히고 `create-again`이 있다. `rejected`와 `failed`·단계 `[run 실패]` 결과에서는 `create-again`이 없고 `create-run`이 열려 있으며 내용 입력의 값이 그대로다. `afterCreate`가 네 결과에 각각 `{ launched, agentId }`를 맞게 낸다.
+- [x] C304 (R155·R29): 전체 현황 머리의 「새 이슈」 단추와 `CreatePanel`의 모든 단계(읽는 중, 제공자 확인 안 됨, 입력, 한도 초과, 결과 4가지 — 성공·거절·`run` 실패·id 못 읽음)에서 B2 대상 고정 문구 덩어리가 12자 이하이고 B5를 지킨다. 결과의 단계 줄과 경고는 `lines`·`warn`이다.
+- [x] C305 (R155·R30): `CREATE_ICON`의 값이 「새 이슈 만들기」 절 「아이콘과 짧은 문구 — 새 이슈」 표의 아이콘·tone·짧은 문구와 정확히 같다(시험이 이 스펙 표를 읽어 대조 — C105 방식, 3행). `ICON_NAMES`가 `SquarePen`·`RotateCcw`를 담고, 판이 그리는 모든 `Icon`의 이름이 `ICON_NAMES` 안에 있다. C105(「아이콘과 짧은 문구 (R58)」 16행)는 그대로 통과한다.
+- [x] C306 (R146~R155, §13-3 — 수동): 독립 리뷰 PASS. 가드 변이가 시험을 빨갛게 만든다 — `epic`이 없어도 `relay-epic` 라벨 붙이기(C291·C295), 저장소 목록 검사 제거(C294), 잠금 제거(C297), 제공자 검사 제거(C294), 프롬프트에 봉투 문구 더하기 또는 내용 다듬기(`trim`)(C295), 바이트 한도를 글자 수로 세기(C293), 실행 한도 제거(C298).
+- [ ] C307 (R146~R154, 수동 — 실제 앱): `paseo plugin reload nohdol-relay-dashboard` 뒤 전체 현황에서 「새 이슈」로 시험용 내용을 보내면 새 세션 탭이 열리고, 그 세션이 고른 저장소에 이슈를 만든 뒤 멈추며, `epic` 라벨 이슈면 다음 읽기에서 카드가 보인다. 새 워크스페이스 이름이 `<프로젝트> 새 이슈`다. 실제 이슈가 생기므로 시험 뒤 그 이슈를 닫는다(U60·U61).
+
 ## 결정 사항
 
 ### 사용자 결정
@@ -2155,6 +2314,15 @@ T0(#48)은 아래 이름만 부른다. 접점이 없는 동안은 같은 서명�
 | D173 | 긴 체인은 살아 있는 것만 그리고 끝난 것은 모두 접는다(R138~R140 2026-12-06 진행 중만 개정 — D171을 대체, D168의 「살아 있는 것은 접지 않음」은 유지) | 사용자 지시 「진행 중인 것만 보이게, 3개 제한은 없애 줘」. 지우지 않고 접는 쪽을 택했다 — 직전 주자의 종료 사유를 볼 길이 단추 한 번으로 남는다. 대가: 체인이 멈춘 에픽에서는 판에 단추만 보이고, 마지막 종료 사유를 보려면 한 번 누른다(상단 상태 줄은 그대로 보인다) | 다시 마지막 몇 개를 보이려면 `foldEnded`에 끝에서 `n`개를 보이게 하는 인자를 되살린다 |
 | D174 | 「체크 누락」은 에픽 번호와 태스크 ID가 함께 적힌 MERGED PR에만 보이고, 화면 표시만 바꾼다(R144) | 표시는 「이 태스크는 이미 끝났다」는 단정이라 다른 에픽의 같은 ID PR이 걸리면 거짓 경고가 된다. 실제 제목 15건(malmun #52~#68)은 모두 `#<에픽>`을 적었다. 병렬 판정까지 바꾸면 체크 누락 태스크에 레인이 안 열리지만, 판정 이유·아이콘·시험이 함께 늘어 이번 범위(사용자 승인 대안 ①)를 넘는다 — 체크 자체는 루트 도우미 `epic-body.py tick`이 머지 직후 한다 | `server/model.ts` `linkPrs`, `client/logic/view.ts`, `client/epic.tsx` |
 | D175 | 다른 에픽 라벨로 이어진 후속은 체인 노드를 끝내고 새 상태 `다른 에픽에서 이어짐`을 만든다. 재개의 전역 후속 검사(R14)는 그대로 둔다(R145) | 거절 쪽이 맞다 — 다른 에픽 카드에서 실행 중인 세션이 이 에픽 일을 하고 있으니, 검사를 같은 라벨로 좁히면 같은 일을 두 세션이 동시에 한다. 틀린 것은 화면이라 화면을 고쳤다. `진행 중`을 재사용하지 않은 이유: 이 에픽 라벨에는 살아 있는 세션이 없고, 바깥 체인의 끝을 쫓으려면 다른 에픽의 `inspect`를 더 읽어야 한다. `종료 · 원인 확인 안 됨`이 아니라 따로 둔 이유: 원인은 확인됐고 재개가 열리면 안 된다. 대가: 바깥 후속이 나중에 끝나도 이 카드는 같은 상태로 남는다 — 재개하려면 그 에픽에서 이어 가거나 이 에픽의 새 세션을 직접 띄운다. 알려진 한계: `alive`를 읽는 중복 작업 보호(병렬 판정의 `held-lane`·`held-main`, R47 `lane-busy`)는 이 에픽 쪽에서 교대 즉시 풀린다 — 앞 세션이 보관되면(교대 뒤 자동 보관) 이미 풀리던 것이라 창이 짧아질 뿐 새 위험은 아니다 | 상태를 `진행 중`으로 바꾸려면 `server/model.ts` `deriveChainState`의 R145 줄, 재개를 다시 열려면 `client/logic/view.ts` `chainControls`의 `successorId` 조건 |
+| D176 | 「새 이슈」는 「이슈 등록」 판의 모드가 아니라 따로 둔 단추·판이다(R146) | 두 일의 입력이 다르다 — 등록은 번호와 미리 보기 판정, 새 이슈는 내용과 제공자뿐이고 판정이 없다. 한 판에 넣으면 미리 보기·지문·라벨 태그가 내용 입력과 섞여 「등록」이 무엇을 하는지 흐려진다. 판은 한 번에 하나만 열어 맨 위가 길어지지 않게 했다 | `client/overview.tsx`의 단추와 `nextPanel` |
+| D177 | 이슈는 대시보드가 `gh issue create`로 만들지 않고, 띄운 세션이 work-tracker 등록 절차로 만든다(R151·R154) | 에픽 본문 형식(배경·스펙·태스크 절)과 본문 검사(R142)·라벨은 work-tracker와 `epic-body.py`가 주인이다. 대시보드가 직접 만들면 그 형식을 플러그인에 한 벌 더 두게 되고, 자유 글을 형식에 맞게 풀어 쓰는 일은 어차피 모델이 한다. 플러그인의 GitHub 쓰기 경계(R63 — argv 둘)도 넓히지 않는다. 대가: 이슈가 생기기까지 세션 하나가 돌고, 그동안 관제에 카드가 없다 | 직접 만들려면 실행기에 쓰기 argv를 더하고 R63·ADR 068을 개정한다 |
+| D178 | 제공자 목록은 새 읽기 RPC `relay.providers`로 받는다(R148) | 지금 제공자 목록은 이슈 번호가 필요한 미리 보기 응답에만 실린다. 전체 현황 응답에 싣는 안은 5초 주기 읽기마다 `provider ls`를 더 부른다. 서버에는 이미 `providerChoices`가 있어 새 RPC는 그것을 내보내는 얇은 통로다 | 전체 현황에 실으려면 `shared/contracts.ts`의 응답과 R43 재사용을 함께 고친다 |
+| D179 | 내용은 6144바이트까지, `-` 시작 허용, 쓴 그대로 붙이고 외부 텍스트 봉투를 두르지 않는다(R149·R151) | 봉투(R14)는 GitHub에서 읽은 남의 글을 지시로 오해하지 않게 하는 장치다. 이 내용은 사용자가 이 화면에 직접 쓴 지시라 봉투를 두르면 세션이 사용자의 요청을 「데이터」로 낮춰 읽는다(R15 메시지와 같은 신뢰 수준). 6144는 8 KiB 한도에서 고정 문구 자리(2 KiB)를 뺀 값이다 — 저장소·프로젝트 이름이 아주 길어 합이 8 KiB를 넘으면 실행기 검사가 `invalid-input`으로 막는다 | `CREATE_TEXT_MAX_BYTES` |
+| D180 | 새 이슈 세션에는 `relay-epic` 라벨을 붙이지 않고, 자리 카드도 실행 뒤 다시 읽기도 두지 않는다(R152·R154) | 라벨 값은 `owner/repo#n`인데 번호가 아직 없다. 가짜 값이나 새 라벨 종류를 만들면 체인 구성(`buildChain`)·R145의 바깥 후속 판정·자동 병렬이 읽는 목록에 뜻이 다른 세션이 섞인다. 이 세션은 이슈를 만들고 멈추는 일회성이라 체인에 속하지 않는다. 대가: 그 세션은 관제 어디에도 보이지 않고, 결과의 「탭 열기」와 Paseo 사이드바로만 간다 | 띄운 세션을 보이려면 새 라벨(예: `relay-create=<repo 16진>`)과 전체 현황의 새 구역을 함께 설계한다 |
+| D181 | 잠금은 `create:<repo>` 하나이고 실행이 끝나면 풀린다 — 뿌리 보유(R55) 같은 2분 보유가 없다(R153) | 보유는 「같은 이슈에 세션 둘」을 막는 장치인데 여기에는 같은 이슈라는 대상이 없고, 같은 저장소에 서로 다른 이슈를 잇달아 만드는 것이 정상 쓰임이다. 두 번 누름은 잠금과 화면의 닫힌 단추가 막는다. `run` 시간 초과 뒤 다시 누르면 이슈가 둘 생길 수 있어 경고 줄로 알린다(R152) | 보유를 두려면 `recordRoot`를 저장소 키로 부르고 풀리는 시간을 정한다 |
+| D182 | 새 워크스페이스 이름은 `<프로젝트> 새 이슈`이고, 같은 이름의 기존 워크스페이스를 찾아 다시 쓰지 않는다(R152) | 이름은 사이드바에서 프로젝트별로 읽히게 R97과 같은 앞머리를 쓴다. 재사용(R125 방식)은 `paseo run --workspace`를 플러그인에서 부르는 동작이 아직 실환경 미확인(C235·U56)이라 얹지 않았다. 대가: 이슈를 만들 때마다 같은 이름의 워크스페이스가 하나씩 늘 수 있다 — Paseo에서 지운다 | C235가 확인되면 `start`가 이름이 정확히 같은 워크스페이스를 `--workspace`로 넘기게 한다 |
+| D183 | 새 아이콘 `SquarePen`(새 이슈)·`RotateCcw`(새로 쓰기) | 설치된 앱 번들 `index-406f66….js`의 Lucide 내보내기에 둘 다 있다(2026-12-07, 대조 `NoSuchIconZz` 0건). `ListPlus`(이슈 등록)와 한눈에 갈리도록 「쓰기」 모양을 골랐다 — `FilePlus`도 번들에 있으나 「더하기」가 겹친다 | 「아이콘과 짧은 문구 — 새 이슈」 표 행 |
+| D184 | 만들기의 `run` 전 읽기에 R137의 15초 실행 한도를 건다 — 등록(R50)과 다르다(R150) | 한도가 없으면 `provider ls`·모델 목록·`workspace ls`가 차례로 늦을 때 데몬의 30초 뒤에 `run`이 돌아, 화면은 실패를 보이는데 세션은 뜬다. 사용자가 다시 누르면 이슈가 둘 생긴다. 등록에는 라벨 단계가 있어 한도를 따로 다뤄야 했지만 여기는 `run` 전이 읽기뿐이라 재개와 같은 한도를 그대로 쓸 수 있다 | `issueCreate`의 `budgeted` 감싸기 |
 
 알려진 한계: 승인 문구는 Paseo를 거친 사람 발신 메시지다. 데몬에 `paseo send`를 할 수 있는 로컬 프로세스는 같은 문구를 만들 수 있다. 이는 지금 채팅 입력과 같은 신뢰 수준이며, 기록 id·지문 대조는 오래된 승인과 다른 건 승인을 막을 뿐 위조를 막지 않는다.
 
@@ -2209,6 +2377,15 @@ T0(#48)은 아래 이름만 부른다. 접점이 없는 동안은 같은 서명�
 | #47 T3 전체 현황 화면 | C101~C105·C108 | `client/issue-register.tsx`·`overview.tsx`, `client/logic/{issue-register,icons,view}.ts`, `tests/render/entry.ts` | T2, #46 T5 머지 | implementer | 대상 시험 통과, 미리 보기 스크린샷 |
 | #47 T4 독립 리뷰·실환경 | C106, C107 | 검증 기록, 스펙 상태·변경 이력·MOC, 통합 `README.md` 실행 argv 목록의 GitHub 쓰기 1종 보강 | T3 | reviewer(독립) | team-review PASS(C90~C105·C108), 실환경 기록, integrity-check fail 0 |
 
+**새 이슈 만들기 (2026-12-07 개정)** — 오케스트레이터가 스펙 확정 뒤 대조한다. 한 세션 안에 끝나는 범위라 시험 골격 태스크(T0)를 따로 두지 않고, 각 태스크가 실패하는 시험부터 쓴다(§13-2). 화면 태스크는 계약을 쓰므로 서버 태스크 뒤다.
+
+| 태스크 | 완료 기준 | 산출물 | depends_on | 담당·방식 | 기대 증거 |
+|---|---|---|---|---|---|
+| NI-T1 스펙 개정 | — | 이 스펙의 「새 이슈 만들기」 개정 | — | architect 초안 → 오케스트레이터 확정 | 스펙 diff, `check.py` 통과 |
+| NI-T2 서버 | C291~C300 | `shared/control-contracts.ts`, `server/{executor,model,control,handlers}.ts`, `tests/issue-create.test.ts`, `tests/index.test.ts` | NI-T1 | implementer | 대상 시험 통과, argv 기록 |
+| NI-T3 화면 | C301~C305 | `client/{issue-create,repo-picker,issue-register,overview}.tsx`, `client/logic/{issue-create,icons,keys,view}.ts`, `tests/render/entry.ts`, `tests/issue-create-view.test.ts`, `tests/spec-fidelity.test.ts` | NI-T2 | implementer | 대상 시험 통과, `npm run typecheck`, 미리 보기 스크린샷 |
+| NI-T4 독립 리뷰·실환경 | C306, C307 | 검증 기록, 스펙 상태·변경 이력·MOC, 통합 `README.md`의 RPC 수·판 설명 | NI-T3 | reviewer(독립), 실제 앱은 오케스트레이터 | 리뷰 PASS와 변이 결과, 전체 시험 1회, reload 뒤 관측 기록 |
+
 ## 미해결 질문
 
 결정을 막지는 않는다. 각 항목은 격리해 두었고 T 단계에서 실측한다.
@@ -2261,6 +2438,9 @@ T0(#48)은 아래 이름만 부른다. 접점이 없는 동안은 같은 서명�
 - U57: Paseo 0.18.1 앱의 플러그인 일반 설정 화면이 참·거짓 키(`autoParallel`)를 스위치로 그리는지는 확인하지 않았다 — 대시보드 스위치(R128)가 공식 쓰기 경로라 자동 병렬의 동작은 이 값에 기대지 않는다(D161).
 - U58: `paseo run` 자체가 도는 동안에는 여전히 데몬 한도(30초)에 걸릴 수 있다. 실행기의 `RUN_TIMEOUT_MS`가 30초로 데몬 한도와 같고, `run` 전 읽기에 최대 15초를 쓴 뒤이기 때문이다. 그때 화면은 「요청 결과 확인 안 됨 — 다시 읽은 뒤 확인」을 보이고, 처리기는 끝까지 돌아 띄운 기록을 남긴다(D166). 실제 데몬을 거친 호출(데몬 → 플러그인 처리기의 한 홉)로 한도 안의 답을 확인하지는 않았다 — 시간 판단은 데몬 배포본 `runtime.js`의 30초 타이머와 가짜 시계 시험에 기댄다.
 - U59: 세션 50개 체인의 실제 화면은 이 기기에서 관측하지 못했다 — 2026-12-04 이 기기 본 체인 최대 7개(#43·#46). 렌더 시험은 50개 fixture로 보고, 실제 앱은 5개 이상 에픽으로 본다(C270).
+- U60: `--label` 없이 플러그인이 부른 `paseo run`이 지금까지의 실행(라벨 있음)과 같게 세션과 워크스페이스를 만드는지는 실행해 보지 않았다 — argv에서 라벨만 뺀 것이라 같을 것으로 보고, C307로 확인한다. 다르면 R96 이름 붙이기만 영향을 받는다(경고 한 줄로 끝난다).
+- U61: 띄운 세션이 프롬프트대로 work-tracker 등록 절차를 따르고 멈추는지는 제공자·모델마다 다를 수 있고 시험으로 붙잡을 수 없다. 스킬 파일 경로를 프롬프트에 적어 스킬이 자동으로 실리지 않는 세션도 읽게 했다(R151). C307이 한 제공자에서 본다.
+- U62: 같은 이름(`<프로젝트> 새 이슈`)의 워크스페이스가 쌓일 때 Paseo 사이드바가 어떻게 보이는지는 보지 못했다(D182).
 
 ## 변경 이력
 
@@ -2352,3 +2532,4 @@ T0(#48)은 아래 이름만 부른다. 접점이 없는 동안은 같은 서명�
 | 2026-12-05 | 에픽 본문 검사 — R142, C272~C278, D170 신설(독립 검증 3라운드: 2차 BLOCK의 관례 규칙 오탐·순환 미검출·기존 문제에 막히는 본문 수정을 진행 가능성 시뮬레이션·`--baseline`·종료 코드 65로 고침, 3차 PASS 뒤 Low 반영 — 한국어 조사 메모 오탐, 앞 줄에 막힌 태스크의 안내, 다중 패스·기준선 키·CLI 인자 시험), `server/epic-lint.ts`·`scripts/epic-lint.ts`, `testsFirstLine`·`TASK` 내보내기. R141 독립 검증 BLOCK(F1 다른 에픽 조각 가드 미고정, F2 50개 경계 문구 불일치) 반영 — C271에 다른 에픽 실패 조각·`T1~T50`/`T1~T51`·`～`·`T1~T1`·`·` 앞뒤 공백 고정, R141·D169 문구를 코드와 일치 | R141·R142, C271~C276, D169·D170, `server/parallel.ts`, `server/epic-lint.ts`(신설), `scripts/epic-lint.ts`(신설), `tests/parallel.test.ts`, `tests/epic-lint.test.ts`(신설) | 사용자 지적: "애초에 이슈 등록할 때 해석 불가가 되지 않게 하네스 수정해 — 그래야 자동 병렬이 잘 동작하지." 실제 본문 검사 결과: 말문 #27(수정 전)·PKI #1~#9·하네스 #41(T0 없음)·#44(태스크 절 없음)는 보고, PKI #370(범위 지원 뒤)·하네스 #43·#45~#49는 통과. 말문 #27은 본문의 `T0a`를 `T0`으로 바꾼 뒤 통과 |
 | 2026-12-06 | 체크 누락 표시 — R144, C285~C287, D174 신설 | 이 스펙, 플러그인 `server/model.ts`(`linkPrs`)·`shared/contracts.ts`·`client/logic/view.ts`·`client/epic.tsx`·시험 | malmun #55 체크 누락 4건(머지 뒤 본문 미갱신). 루트 스펙 `2026-12-06-epic-body-helper.md` R12 |
 | 2026-12-06 | 다른 에픽 후속 — R145, C288~C290, D175 신설, R8·R14·R143·「체인 상태 도출」(규칙·다이어그램·체인 구성 문단)·「아이콘 집합」 표 개정 | 이 스펙, 플러그인 `server/model.ts`·`shared/contracts.ts`·`client/logic/{view,icons}.ts`·시험 | malmun #55 상세가 「원인 확인 안 됨 · 재개로 새 세션」을 보이는데 재개 미리 보기는 「이미 후속 세션이 있음」으로 거절(사용자 화면 2026-12-06) — 후속이 #59 라벨로 이어졌다 |
+| 2026-12-07 | 새 이슈 만들기 — R146~R155, C291~C307, D176~D184, U60~U62 신설. 구현·독립 리뷰 PASS(필수 수정 0, 가드 변이 7종 모두 빨강, Low 5건 중 문서 2건 반영), 전체 시험 632/632 — C307(실제 앱)은 실제 이슈가 생겨 사용자 확인으로 남김. 「새 이슈 만들기」 절(실측·흐름·프롬프트·실행 결과·아이콘 표·접점), 비목표 1줄, 「아이콘 집합」 표 1행, E27, 잠정 태스크 표(NI-T1~T4) | 이 스펙, 플러그인 `shared/control-contracts.ts`·`server/{control,executor,model,handlers}.ts`·`client/{issue-create,repo-picker,overview,issue-register}.tsx`·`client/logic/{issue-create,icons,keys,view}.ts`·README·시험 | 사용자 지시 「이어달리기 관제에서 이슈 등록하기 버튼 추가해줘 — 프로젝트·LLM 모델을 고르고 글을 써서 생성」. 이슈는 띄운 세션이 work-tracker 절차로 만든다(D177) |
