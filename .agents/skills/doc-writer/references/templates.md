@@ -244,7 +244,7 @@ Title: commit-convention format `type(프로젝트스코프): 요약` (root AGEN
 
 ## 연결
 - 스펙: <`docs/specs/...` 경로. 없으면 "해당 없음 — <사유: 사소한 수정 등>">
-- 이슈: <`Closes #N` (work-tracker 등록 작업). 없으면 "해당 없음">
+- 이슈: <`Closes #N` (work-tracker 등록 작업 — 에픽은 최종 검증을 실은 PR만, 그 전 태스크 PR은 `Refs #N`). 없으면 "해당 없음">
 
 ## 검증
 <실행한 명령과 실제 결과 — 예: `npm test` 34/34 통과. "테스트 통과" 같은 무증거 선언 금지>

@@ -104,6 +104,7 @@ The "다음" (next) item of the last progress log is the starting point — a st
 
 ## Flow 4 — Complete
 
+- **A code epic closes only after its final verification** — the epic's progress comment headed `최종 검증` (full suite and epic-wide review, `orchestrate` `references/test-execution.md` 「Epic tasks」). Task PRs before then carry `Refs #<번호>`, never a closing keyword; if the remaining tasks finished without that comment, run it before closing. An epic the user stopped or abandoned closes with a reason comment instead. After ticking a checkpoint report task, apply the same check as `branch-workflow` Session merge 6: no unchecked task except report-only ones and no `최종 검증` → run it next. Reason: per-task PRs run targeted tests and a scoped review only (user directive 2026-12-07), so the epic's close is the one point that holds the whole-system check.
 - Put `Closes #<번호>` in the PR body (branch-workflow finishing procedure) — the issue closes automatically at merge time (`branch-workflow` Session merge), so state and code get cleaned up at the same moment.
 - For work that ends without a PR (docs, research, etc.), leave a conclusion comment and `gh issue close <번호>`.
 - With the `docs/backlog.md` approach, move the item to the "완료" (done) section and commit.
