@@ -36,7 +36,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 
 sys.path.insert(0, HERE)
 try:
-    from _common import (HARNESS_EDIT_LABEL, read_lightweight_models, read_tier_model_labels,
+    from _common import (PRECISION_EDIT_LABEL, read_lightweight_models, read_tier_model_labels,
                          read_tier_models, utf8_stdio)
 except Exception:
     def utf8_stdio():
@@ -51,7 +51,7 @@ except Exception:
     def read_tier_model_labels(base):
         return []
 
-    HARNESS_EDIT_LABEL = "harness-edit"
+    PRECISION_EDIT_LABEL = "precision-edit"
 
 CLAUDE_ALLOWLIST = {"settings.json", "settings.local.json", "agents", "skills"}
 GITIGNORE_REQUIRED = ["_workspace/", "project/", "REGISTRY.md",
@@ -735,7 +735,7 @@ def check_lightweight_section(root):
     roles = {os.path.splitext(os.path.basename(p))[0].lower()
              for p in glob.glob(os.path.join(root, ".agents", "agents", "*.md"))}
     # 작업 종류 줄(스펙 R25)은 티어·역할이 아니어도 판정에 쓰인다.
-    unknown = sorted(set(labels) - declared - roles - {HARNESS_EDIT_LABEL}) if declared else []
+    unknown = sorted(set(labels) - declared - roles - {PRECISION_EDIT_LABEL}) if declared else []
     dropped = sorted(set(labels) - set(tiers))
     if unknown or dropped:
         return out + [("R20 tier models", FAIL,

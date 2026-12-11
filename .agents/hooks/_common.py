@@ -39,7 +39,7 @@ _PROFILE_HEADING = re.compile(r"^#{1,6}\s+설치처 프로필\s*$")
 _TIER_MODELS_HEADING = re.compile(r"^#{1,6}\s+등급 모델(\s|$)")
 # 티어·역할이 아닌 「등급 모델」 라벨 — 작업 종류 줄(스펙 R25, ADR 073). tier-gate가 판정에 쓰고
 # integrity-check R20이 알려진 라벨로 인정한다. 두 소비자가 같은 이름을 보게 여기 둔다.
-HARNESS_EDIT_LABEL = "harness-edit"
+PRECISION_EDIT_LABEL = "precision-edit"
 _BACKTICK_SPAN = re.compile(r"`([^`]*)`")
 _PAREN_START = re.compile(r"[(（]")
 

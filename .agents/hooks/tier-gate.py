@@ -42,8 +42,8 @@ Codex는 다른 라인업이다. Codex의 등급 맞춤은 문서 규칙에 남�
 
 작성 역할이 검증 모드를 겸하는 정의(`review-tier` 키 — infra-specialist의
 review mode)는 발행 프롬프트가 review mode를 밝히면 그 티어로 판정한다.
-implement 티어 작성 발행의 프롬프트에 `[harness-edit]`가 있으면 「등급 모델」의
-`harness-edit` 줄(있을 때만)이 역할·티어 줄 대신 ②·③을 정한다(ADR 073).
+implement 티어 작성 발행의 프롬프트에 `[precision-edit]`가 있으면 「등급 모델」의
+`precision-edit` 줄(있을 때만)이 역할·티어 줄 대신 ②·③을 정한다(ADR 073).
 로스터 밖 타입, 판독 실패, 절 부재, 내부 예외는 전부 통과한다(fail-open —
 비용·품질 규칙이지 3절 가드레일이 아니다).
 
@@ -75,7 +75,7 @@ import tempfile
 import time
 
 try:
-    from _common import HARNESS_EDIT_LABEL, read_lightweight_models, read_tier_models, utf8_stdio
+    from _common import PRECISION_EDIT_LABEL, read_lightweight_models, read_tier_models, utf8_stdio
 except Exception:  # _common 유실·손상 시에도 훅은 살아야 한다(fail-open)
     def utf8_stdio():
         pass
@@ -86,7 +86,7 @@ except Exception:  # _common 유실·손상 시에도 훅은 살아야 한다(fa
     def read_tier_models(base):
         return {}
 
-    HARNESS_EDIT_LABEL = "harness-edit"
+    PRECISION_EDIT_LABEL = "precision-edit"
 
 BLOCK_EXIT = 2  # PreToolUse: 도구 호출 차단 + stderr를 모델에게 전달
 # Claude 계열은 Agent/Task, Codex는 spawn_agent를 보낸다. 설정 매처와 이
@@ -104,13 +104,14 @@ AGENT_PROMPT_FIELDS = {
 }
 OVERRIDE = "[light-ok]"
 FALLBACK = "[fallback-ok]"
-# **하네스 자산 수정 줄**(스펙 R25, ADR 073). 하네스 규칙 문서·스킬·훅처럼 문장이나 조건
-# 하나의 범위가 결과를 가르는 수정은 구현자도 상위 모델로 돌린다 — 2026-12-11 Sonnet
-# 구현자의 하네스 압축 3건이 첫 리뷰에서 전부 BLOCK이었다(대조군 없음, ADR 073 배경).
+# **정밀 수정 줄**(스펙 R25, ADR 073). 문장·조건·술어 하나의 범위가 정확성을 가르는
+# 수정은 구현자도 상위 모델로 돌린다 — 기준은 위치가 아니라 수정의 성격이고, 그 목록은
+# orchestrate 「Precision edits」가 정한다. 2026-12-11 Sonnet 구현자의 하네스 압축 3건이
+# 첫 리뷰에서 전부 BLOCK이었다(대조군 없음, ADR 073 배경).
 # 표식은 발행자가 붙이지만 바꾸는 것은 implement 티어의 판정 줄뿐이고(오남용 = 비용
 # 상승), 경량 금지는 계속 티어로 판정하므로 열리지 않는다.
-HARNESS_EDIT = "[harness-edit]"
-HARNESS_EDIT_TIERS = frozenset({"implement"})
+PRECISION_EDIT = "[precision-edit]"
+PRECISION_EDIT_TIERS = frozenset({"implement"})
 # 등급 모델 일치(②)를 거는 도구. 「등급 모델」 절은 Claude Code 라인업의 이름이다.
 MAPPED_TOOLS = ("Agent", "Task")
 # **우회가 닿지 않는 티어.** 사용자 전역 정책은 조항이 둘이다 — 경량 예외는
@@ -340,10 +341,10 @@ def main():
         # 발행에는 역할 줄을 쓰지 않는다 — 작성 역할의 줄이 검증 발행을 열지 않게(독립 검증 F3).
         mapping = read_tier_models(base) if tool in MAPPED_TOOLS else {}
         role_line = None if review_tier_used else mapping.get(str(subagent_type).lower())
-        # R25 — 표식 있는 implement 작성 발행은 하네스 자산 수정 줄이 역할·티어 줄보다 먼저다.
-        edit_eligible = not review_tier_used and tier_key in HARNESS_EDIT_TIERS
-        edit_line = mapping.get(HARNESS_EDIT_LABEL) if edit_eligible else None
-        marked = HARNESS_EDIT in prompt
+        # R25 — 표식 있는 implement 작성 발행은 정밀 수정 줄이 역할·티어 줄보다 먼저다.
+        edit_eligible = not review_tier_used and tier_key in PRECISION_EDIT_TIERS
+        edit_line = mapping.get(PRECISION_EDIT_LABEL) if edit_eligible else None
+        marked = PRECISION_EDIT in prompt
         models = (edit_line if marked else None) or role_line or mapping.get(tier_key)
         # ① 경량 금지
         if normalized:
@@ -383,11 +384,11 @@ def main():
                 review_hint = (f"이 역할은 review mode에서 `{review_tier}` 티어(`{review_models[0]}`)입니다"
                                " — 검증 발행이면 프롬프트에 review mode를 밝히고 그 값으로 발행하세요.")
         if edit_line and not marked and normalized and matches(edit_line[0], normalized):
-            edit_hint = (f"하네스 자산(규칙 문서·스킬·에이전트 정의·ADR·훅 코드)을 고치는 발행이면 프롬프트에 `{HARNESS_EDIT}`를 넣으세요"
-                         f" — 「등급 모델」 `{HARNESS_EDIT_LABEL}` 줄(`{edit_line[0]}`)로 판정합니다(ADR 073).")
+            edit_hint = (f"정확성이 문장·조건·술어 하나의 범위에 달린 수정(하네스 자산·스펙·권한·게이트·데이터 손실 관련 코드 등 — orchestrate 「Precision edits」)이면 프롬프트에 `{PRECISION_EDIT}`를 넣으세요"
+                         f" — 「등급 모델」 `{PRECISION_EDIT_LABEL}` 줄(`{edit_line[0]}`)로 판정합니다(ADR 073).")
             review_hint = f"{review_hint} {edit_hint}" if review_hint else edit_hint
         if marked and edit_line:
-            note = (f"이 발행은 `{HARNESS_EDIT}` 표식이 있어 「등급 모델」 `{HARNESS_EDIT_LABEL}` 줄로 판정했습니다(ADR 073).")
+            note = (f"이 발행은 `{PRECISION_EDIT}` 표식이 있어 「등급 모델」 `{PRECISION_EDIT_LABEL}` 줄로 판정했습니다(ADR 073).")
             review_hint = f"{note} {review_hint}" if review_hint else note
         print(mapping_message(subagent_type, tier, model, models, fallback_hit, review_hint),
               file=sys.stderr)
