@@ -7,7 +7,7 @@ description: "Start and finish subproject feature branches: sync main, branch, r
 
 ## Why this skill
 
-Observed recurring problem (evolution trigger "repeated failure"): starting new work on top of a previous task's stale branch → drifting further from main → conflicts at merge time. The cause is not the conflict itself but that **the starting point was not the latest main**. So this skill pins both ends: the start (always branch off the latest main) and the finish (rebase right before the PR). Method confirmed in the 2026-07-12 user interview.
+Observed recurring problem: starting new work on top of a previous task's stale branch → drifting further from main → conflicts at merge time. The cause is not the conflict itself but that **the starting point was not the latest main**. So this skill pins both ends: the start (always branch off the latest main) and the finish (rebase right before the PR). Method confirmed in the 2026-07-12 user interview.
 
 **Scope**: independent subproject repositories only. **The root harness repository is an exception** — it is document-centric and keeps direct commits to main (root AGENTS.md section 5).
 

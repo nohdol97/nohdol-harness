@@ -30,7 +30,7 @@ Create `_workspace/`, and create the project space using **the default conventio
 
 #### 3a. agentsview (default)
 
-A session-history search, cost-tracking, and secret-scanning tool. It supports evidence collection for observed improvement signals and tool audits.
+A session-history search, cost-tracking, and secret-scanning tool. It supports evidence collection for observed defects and tool audits.
 
 > **Caution — this tool is not in model knowledge**: agentsview is a recent tool (2026) and may be absent from training data. **Do not conclude from memory that "no such CLI exists"** — evidence of existence: https://github.com/kenn-io/agentsview (release binaries exist). Confirm by actually running the install commands.
 
@@ -80,7 +80,7 @@ A Rust CLI where `rtk <cmd>` runs the command on your behalf and compresses the 
 2. **Explicitly disable telemetry**: add `RTK_TELEMETRY_DISABLED=1` to the shell profile — the official docs contradict each other on the default (README opt-in vs DISCLAIMER collect-by-default), so explicit blocking is consistent with §3 (same prescription as agentsview).
 3. Register hook mode: `rtk init -g` — adds a PreToolUse(Bash) rewrite hook to the global `~/.claude/settings.json` + an `@RTK.md` import to `~/.claude/CLAUDE.md` (global targets, unrelated to tracked harness files). Verify hook integrity with `rtk verify`. **Codex mode is on hold** — it is a global AGENTS.md behavioral-instruction patch rather than a hook, so effect/consistency are weak (judgment table in the proposal doc).
 4. **Explain the evidence rule** (root §13-2): verification commands for completion evidence must be left as raw output, not compressed output — `rtk proxy <cmd>` (passthrough), or check the tee raw output auto-saved on failure (`~/.local/share/rtk/tee/`).
-5. Three weeks after install, run tool-audit on `rtk gain` measurements to judge keep/remove (§8 ④). On failure/offline/refusal, skip and note it in the completion report.
+5. Three weeks after install, run tool-audit on `rtk gain` measurements to judge keep/remove. On failure/offline/refusal, skip and note it in the completion report.
 
 #### 3f. GitHub CLI — gh (default)
 

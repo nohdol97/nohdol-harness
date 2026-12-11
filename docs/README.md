@@ -40,7 +40,7 @@
 | [010](adr/010-orchestrate-universal-gate.md) | 2026-07-13 | 활성 | orchestrate 범용 게이트화 (팀 판정 + 검증 필수 + 하이브리드) |
 | [011](adr/011-roster-expansion-7-agents.md) | 2026-07-13 | 활성 | 표준 로스터 확장 (4종 → 7종) |
 | [012](adr/012-installation-profile-push-policy.md) | 2026-07-14 | 활성 | 설치처 프로필(개인/사내)과 하네스 업데이트 대기 큐 |
-| [013](adr/013-evolution-signal-expansion.md) | 2026-07-14 | 부분 대체(→056, 정기 점검 폐기) | 진화 트리거 4신호 체계 (수축·효율 신호 신설) |
+| [013](adr/013-evolution-signal-expansion.md) | 2026-07-14 | 대체(→056 정기 점검, →072 신호 체계 전체) | 진화 트리거 4신호 체계 (수축·효율 신호 신설) |
 | [014](adr/014-tdd-gate-git-hook-layer.md) | 2026-07-14 | 부분 대체(→015) | TDD 게이트의 git 훅 계층 추가 (도구 무관 강제) |
 | [015](adr/015-tdd-gate-single-git-layer.md) | 2026-07-14 | 활성 | TDD 게이트 git 계층 단일화 (008·014 일부 대체) |
 | [016](adr/016-internal-communication-language.md) | 2026-07-15 | 활성 | 내부 통신 언어 정책 (모델만 읽으면 영어, 사용자면 한국어) |
@@ -94,6 +94,7 @@
 | [069](adr/069-tier-gate-tier-model-mapping.md) | 2026-12-05 | 활성(대체 사용 시점은 070이 보강) | **`tier-gate` 등급 모델 일치**(040의 미지정 통과 대체) — REGISTRY.md 「등급 모델」 절(티어별 — 역할 줄이 있으면 그 역할은 역할 줄 우선 — 주 모델·대체 모델, 설치처 값)의 주 모델과 Claude `Agent`·`Task` 발행의 `model`이 맞지 않으면(생략 포함) 차단, 대체는 `[fallback-ok]`일 때만. 근거: 12월 로스터 발행 68건 중 생략 36·design 비최상위 18 |
 | [070](adr/070-tier-gate-primary-availability-probe.md) | 2026-12-06 | 활성 | **`tier-gate` 주 모델 가용성 확인** — 대체가 적힌 줄이면 발행 전에 주 모델을 짧은 `claude -p`로 확인(캐시). 한도·과부하(429·529)면 대체 + `[fallback-ok]`로 바로 재발행하게 막고, 주 모델이 응답하는데 대체로 발행하면 막는다. 작업 중 한도로 끊긴 발행은 orchestrate가 이어받기 묶음과 함께 대체로 재발행 |
 | [071](adr/071-epic-task-targeted-verification.md) | 2026-12-07 | 활성 | **에픽 태스크는 대상 시험·한정 리뷰, 전체 검증은 에픽 마감에 한 번** — 에픽 태스크 PR은 완료 기준·관련 시험·정적 검사만 돌리고 Solo 리뷰(필수 수정은 기준 미충족·정확성·보안·데이터 손실·§3, 나머지는 `최종 리뷰 이월`). 에픽을 끝내는 PR이 전체 시험과 에픽 전체 리뷰를 돌리고 `최종 검증` 코멘트가 있어야 에픽을 닫음 |
+| [072](adr/072-retire-evolution-signals.md) | 2026-12-11 | 활성 | **진화 트리거 4신호 체계 폐기** — AGENTS.md 8절의 신호 표·판단 적용 문단을 지우고, 절 번호는 유지한 채 교훈 기록만 남김(제목 「Lessons」). `.agents/projects/**` 삭제·외부 도구 제거 확인과 `사내` 대기열은 보존. 하네스 개선은 사용자 요청과 관찰된 결함에서 시작. 지연 생성(ADR 007)과 실측 실패 하한은 유지 |
 
 **대체 체인**: tdd-gate는 008(Claude Code 한정 PreToolUse) → 014(git 계층 추가, 도구 무관) → 015(git 계층 단일화, PreToolUse 제거)로 진화했고, 예외 경로의 `dev/` 항목은 024로 제거됐다. 008·014의 나머지 결정(차단 지점·fail-open·나머지 예외·commit-msg 선택·전역 hooksPath 등)은 유효하다. Codex 훅은 019(SessionStart 병행) → 029(파리티 기본값) → 031(인라인 설정·trust·실측 계약)로 정렬됐다. 그 밖의 부분 대체: 티어 모델명·REGISTRY.md 추적은 001·004 → 005(탈모델명·미추적), CLAUDE.md 산문 포인터·변경 이력 위치는 001 → 021(`@AGENTS.md` 임포트·changelog 분리), 공용 Markdown agent를 Codex가 직접 읽는 가정은 001 → 027(역할 원본 유지+TOML 어댑터), `project/`·`dev/` 미추적은 002 → 024(`dev/` 제거).
 

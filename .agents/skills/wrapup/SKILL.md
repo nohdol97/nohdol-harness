@@ -18,7 +18,7 @@ This skill fills that gap. Since `/clear` itself cannot be fixed, it operates as
 ## Two core constraints
 
 1. **Cannot auto-clear**: this skill cannot run `/clear` on the user's behalf (a CLI built-in). When processing is done, it finishes by **guiding the user to type `/clear` themselves**. It never promises anything like "I'll do the clear for you automatically."
-2. **Cannot auto-apply improvements**: the retrospective step goes only as far as **capturing, recording, and recommending** signals. It does **not modify the harness or projects directly** — unauthorized harness/project changes bypass the evolution gate (root AGENTS.md §8, §12 lazy creation: application runs through `metaskill` in a later session under §13-0), and metaskill reports every applied change (the harness is the user's operating asset). Actual application goes only through **`metaskill` in a later session, as a provisional decision under root §8/§13-0**, reported at completion (same as the existing evolution gate).
+2. **Cannot auto-apply improvements**: the retrospective step goes only as far as **capturing, recording, and recommending** signals. It does **not modify the harness or projects directly** — unauthorized harness/project changes bypass verification (root AGENTS.md §12 lazy creation: application runs through `metaskill` in a later session under §13-0), and metaskill reports every applied change (the harness is the user's operating asset). Actual application goes only through **`metaskill` in a later session, as a provisional decision under root §13-0**, reported at completion.
 
 ## Procedure
 
@@ -34,8 +34,8 @@ Show the user a **short summary of the results, in Korean**.
 ### 2. Session retrospective — capture improvement signals (only when signals exist)
 
 Look back over this session and **lightly check only whether improvement signals occurred**. Targets:
-- **Harness improvement signals** (root AGENTS.md §8 expansion signals ①–③): repetition of the same request type / repetition of the same failure or the same user correction / **cases handled by bypassing the harness**
-- **Recurrence-prevention lessons** ("record mistakes immediately" — §8): mistakes/lessons with recurrence-prevention value even on a first occurrence, without waiting for a second
+- **Harness defects observed this session**: repetition of the same failure or the same user correction / **cases handled by bypassing the harness**
+- **Recurrence-prevention lessons** ("record mistakes immediately" — root AGENTS.md §8): mistakes/lessons with recurrence-prevention value even on a first occurrence, without waiting for a second
 - **Per-project improvements**: skill/agent candidates surfaced during sub-project work (§12 lazy-creation trigger), gaps in the sub AGENTS.md
 
 **If there are no signals, move on with the one line "이번 세션 개선 신호 없음" (no improvement signals this session)** — a heavy retrospective gets bypassed every time (minimalism). Do not fabricate signals.

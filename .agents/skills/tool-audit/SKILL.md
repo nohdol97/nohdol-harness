@@ -7,7 +7,7 @@ description: "Audit an installed external plugin/MCP/skill pack/framework using 
 
 ## Why This Skill
 
-External tools (plugins, MCP servers, skill packs, frameworks) are installed once but cost something every session — always-loaded descriptions, tool schemas, and imports occupy context, and when their triggers overlap with harness skills they contaminate routing. This audit procedure was formalized after observing the same request type 3+ times (2026-07-18, signal ①): the SuperClaude removal (measured 0 uses across all 51,331 messages, ~36k tokens per session), and the gstack/MCP/plugin audits were each reinventing the procedure per session. **Principle: measurement, not gut feeling, renders the verdict** — "we'll probably use it" is not grounds for keeping.
+External tools (plugins, MCP servers, skill packs, frameworks) are installed once but cost something every session — always-loaded descriptions, tool schemas, and imports occupy context, and when their triggers overlap with harness skills they contaminate routing. This audit procedure was formalized after observing the same request type 3+ times (2026-07-18): the SuperClaude removal (measured 0 uses across all 51,331 messages, ~36k tokens per session), and the gstack/MCP/plugin audits were each reinventing the procedure per session. **Principle: measurement, not gut feeling, renders the verdict** — "we'll probably use it" is not grounds for keeping.
 
 ## Procedure
 
