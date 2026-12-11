@@ -1,6 +1,6 @@
 # 스펙: tier-gate 훅 — 서브에이전트 발행의 9절 티어→모델 강제(경량 금지·등급 모델 일치)
 
-- 날짜: 2026-08-03(신설) / 2026-08-04(판정 반전) / 2026-12-05(등급 모델 일치) / 상태: 구현됨
+- 날짜: 2026-08-03(신설) / 2026-08-04(판정 반전) / 2026-12-05(등급 모델 일치) / 2026-12-11(하네스 자산 수정 줄) / 상태: 구현됨
 - 관련: **ADR 069**(등급 모델 일치 — 040의 미지정 통과 대체), **ADR 040**(경량 금지 판정), **ADR 037**(신설 결정 — 판정 방향은 040이 대체), 루트 AGENTS.md 9절(티어→모델 매핑·경량 금지), 10절(에이전트 정의 tier 필드), ADR 005(탈모델명), ADR 012(REGISTRY.md가 설치처 판정 입력이라는 선례), ADR 023·028·029(게이트 실행 계층 승격 선례·Codex 파리티)
 
 ## 배경
@@ -74,6 +74,7 @@
 - R21: **가시성** — `integrity-check` R20이 「등급 모델」 절의 상태도 드러낸다. 값이 있으면 `PASS R20 tier models`, 절이 없거나 비었으면, 또는 에이전트 정의가 선언한 티어 중 표에 줄이 없는 것이 있으면 그 티어 이름과 함께 SKIP이다(FAIL 아님 — R13과 같은 이유, 부분 표는 설계상 허용). **적었는데 판정에 안 쓰이는 줄은 FAIL이다** — 에이전트 정의(`tier`·`review-tier`)가 선언하지 않은 티어 이름(오타)과, R19로 버려진 티어. 그 티어의 게이트가 초록 줄 뒤에서 잠들기 때문이다.
 - R23: **주 모델 가용성(2026-12-06, ADR 070)** — R16의 줄에 대체 모델이 있으면 발행 전에 주 모델을 한 턴짜리 `claude -p` 프로브로 확인한다(설정·MCP·CLAUDE.md·도구 없이, 임시 디렉토리 cwd, 20초 한도). `is_error: false`면 「씀」, `api_error_status` 429·529면 「못 씀」, 그 밖은 판정 불가다. 「못 씀」의 사유는 CLI 오류문을 600자로 자른 뒤 URL(결제 링크)을 빼고 300자까지 옮긴다. 주 모델 발행은 「못 씀」이면 exit 2이고 메시지가 대체 모델 `model: "<값>"`·`[fallback-ok]`·프로브 사유를 적는다. `[fallback-ok]` 대체 발행은 「씀」이면 exit 2이고 주 모델을 적는다. 판정 불가는 양쪽 다 통과한다. 대체가 없는 줄은 확인하지 않는다. 따라서 「주 모델을 쓸 수 없음」은 확인 결과가 한도·과부하이거나 판정 불가일 때다 — 주 모델이 응답하는데 난 그 밖의 발행 실패(500 등)는 대체로 넘기지 않고 주 모델로 한 번 다시 발행하며, 다시 실패하면 세션이 보고한다(ADR 070 결정 7).
 - R24: **확인 캐시** — 판정 결과만 `_workspace/.model-probe/<모델>.json`에 기록한다(`_workspace/`가 없으면 기록하지 않음). 「못 씀」은 600초 동안 양쪽 발행이, 「씀」은 180초 동안 주 모델 발행만 믿는다. 대체 발행은 「씀」 캐시를 믿지 않고 새로 확인한다. 나이가 음수면 만료다.
+- R25: **하네스 자산 수정 줄(2026-12-11, ADR 073)** — `implement` 티어로 판정되는 Claude `Agent`·`Task` 발행의 프롬프트에 `[harness-edit]`가 있고 「등급 모델」 절에 `harness-edit` 줄이 있으면, 그 발행은 역할 줄·티어 줄 대신 `harness-edit` 줄로 R16·R17·R23을 판정한다. review mode(R14)로 티어가 바뀐 발행, `implement`가 아닌 티어, Codex `spawn_agent`에는 닿지 않는다. 줄이 없으면 표식은 아무것도 바꾸지 않는다(fail-open). 경량 금지(R5·R6)와 `[light-ok]`(R18)는 그대로 티어로 판정한다. 표식 없이 `implement` 발행이 `harness-edit` 줄의 주 모델로 막히면 메시지가 표식을 알려 준다. `integrity-check` R20은 `harness-edit` 라벨을 판정에 쓰이는 줄로 인정한다. **표식은 발행자가 붙인다** — 오남용의 결과는 비용 상승뿐이고(줄의 값은 설치처 데이터), 경량 금지를 열 수 없다.
 
 ## 인터페이스 / 설계 개요
 
@@ -93,7 +94,7 @@ flowchart TD
   D -- "예" --> E{"design 아님 + light-ok?"}
   E -- "예" --> P
   E -- "아니오" --> X["차단: 경량 금지"]
-  D -- "아니오/생략" --> F{"Claude 도구 + 「등급 모델」에 이 티어 값?"}
+  D -- "아니오/생략" --> F{"Claude 도구 + 판정 줄 있음? (implement·review mode 아님·[harness-edit] → harness-edit 줄, 다음 역할 줄, 다음 티어 줄)"}
   F -- "아니오" --> P
   F -- "예" --> G{"design 아님 + light-ok?"}
   G -- "예" --> P
@@ -163,6 +164,13 @@ flowchart TD
 - [x] C49 (R23): 대체가 없는 줄(`sonnet`)은 프로브를 부르지 않는다.
 - [x] C50 (R24): 캐시 신뢰 규칙 — 신선한 「못 씀」은 양쪽, 「씀」은 주 모델 발행만, 만료·음수 나이는 새로 확인, 판정 불가는 기록 안 함, `_workspace/` 없으면 만들지 않음.
 - [x] C51 (R23): 프로브 판정(429·529 → 못 씀, 404·빈 출력·비 JSON·시간 초과·CLI 없음·이상한 이름 → 판정 불가)과 명령 형태(`--setting-sources ""`, `--tools ""`, 임시 디렉토리 cwd, 20초). 실환경: 2026-12-06 Fable 한도 상태에서 실제 훅이 architect+`fable`을 exit 2로 막고 `opus`+`[fallback-ok]`를 통과시켰다.
+- [x] C52 (R25): `harness-edit` — `opus` 줄과 `implement` 역할(`builder`) 발행 + `[harness-edit]` → `opus` 통과, `sonnet`·생략 차단(메시지 `model: "opus"`와 `harness-edit` 줄로 판정했다는 안내). 줄이 없는 C55의 차단 메시지에는 그 안내가 없다.
+- [x] C53 (R25): 표식 없는 `implement` 발행은 티어 줄(`sonnet`)을 따른다 — `opus` 차단, 메시지에 `[harness-edit]` 안내. 주 모델이 아닌 다른 값(`fable`)으로 막히면 안내하지 않는다.
+- [x] C54 (R25): `implement`가 아닌 티어에는 닿지 않는다 — explore(`collector`)+`opus`+표식 차단, design(`judge`)+`fable`+표식 통과·`opus`+표식 차단. review mode 발행(`builder`+review mode+표식)은 design 줄(`fable`)을 따른다.
+- [x] C55 (R25): `harness-edit` 줄이 없으면 표식은 무효 — `builder`+`sonnet`+표식 통과, `opus`+표식 차단.
+- [x] C56 (R25): 표식이 경량 금지를 열지 않는다 — `builder`+`haiku`+표식 차단. Codex `spawn_agent`+표식+생략은 통과(등급 일치 미적용).
+- [x] C57 (R25): `harness-edit` 줄의 대체는 `[fallback-ok]`와 함께만 통과한다(`fable`+표식 차단, `fable`+표식+`[fallback-ok]` 통과). `integrity-check_test`가 `harness-edit` 라벨을 R20 PASS로 고정한다.
+- [x] C58 (R25·R23): 표식 발행의 가용성 확인은 `harness-edit` 줄의 주 모델(`opus`)로 한다 — `opus`+표식+「못 씀」 차단(메시지 `model: "fable"`·`[fallback-ok]`), `fable`+표식+`[fallback-ok]`+「씀」 차단(`model: "opus"`). 두 경우 모두 프로브가 `opus`로 불린다.
 
 ## 미해결 질문
 
@@ -184,3 +192,4 @@ flowchart TD
 | 2026-11-27 | 모드별 티어 R14(`review-tier` 키 + review mode 표기)와 stdin UTF-8 디코딩 R15 신설, C23~C25 신설 | R14·R15, C23~C25, `.agents/hooks/tier-gate.py`, `tier-gate_test.py`, `_common.py`, `.agents/agents/infra-specialist.md`(frontmatter) | 하네스 전수 점검 — C-06: `infra-specialist`의 review mode(design 티어 검증)가 정적 `tier: implement`로 판정돼 `[light-ok]`로 경량에 열림(실측 rc=0). C-05: cp949 로케일의 stdin 디코딩이 한글 프롬프트에서 판독 실패 → fail-open으로 게이트가 꺼짐(실측) |
 | 2026-12-06 | 주 모델 가용성 R23·R24, C46~C51 신설(ADR 070). 독립 검증 BLOCK 반영 — 부수 효과 설명·흐름도 갱신(F3), 「발행 실패」 범위 명시(F4), 이어받기 캐시 시험(F2), 사유의 URL 제거(F8)·시간 초과·stdin·캐시 수명 고정(F6·N4), 정규식 전 길이 제한(N1) | R23·R24, C46~C51, 인터페이스(부수 효과·흐름도), `.agents/hooks/tier-gate.py`, `tier-gate_test.py` | 사용자 요청: 상위 모델은 쓸 수 있는지 먼저 확인하고, 못 쓰면 대체로 바로 열고, 작업 중 한도면 대체로 이어서. Fable 한도 상태에서 발행이 열린 뒤 429로 끝나는 것을 실측 |
 | 2026-12-06 | 역할 줄 R22, C43~C45 신설(독립 검증 BLOCK 반영 — 실제 REGISTRY 시험 F1, review mode에 역할 줄 미적용 F3, 역할 줄이 티어 부재를 덮지 않음 시험 F4) | R22, C43~C45, `.agents/hooks/tier-gate.py`, `tier-gate_test.py`, `integrity-check.py`, `integrity-check_test.py`, `REGISTRY.md`(미추적) | 사용자 결정: architect는 Fable, 리뷰어는 Opus. 티어 대신 역할 단위 지정이 필요했다(ADR 069 개정) |
+| 2026-12-11 | **R25 하네스 자산 수정 줄(ADR 073)** — `implement` 발행에 `[harness-edit]` 표식이 있으면 「등급 모델」의 `harness-edit` 줄로 판정. C52~C58 신설 | R25, C52~C58, 흐름도 F 노드, 훅·테스트, `_common.py`, `integrity-check.py`(R20) | 사용자 결정(2026-12-11) — 하네스 규칙 문서처럼 문장 범위가 핵심인 수정은 구현자도 상위 모델로. 같은 날 Sonnet 구현자의 하네스 압축 3건이 첫 리뷰에서 전부 BLOCK이었다. 재작업 3건 중 2건이 새 필수 결함을 냈는데, 그중 orchestrate의 D1은 리뷰어 자신이 제안한 문구에서 나왔다(`_workspace/harness-diet/phase2_reviewer-ws{1,2,3}_report.md`). 독립 검증에서 BLOCK, 필수 1건(변경 이력 누락)과 권고 S1~S6을 반영했다(`phase4_reviewer-harness-edit_report.md`) |

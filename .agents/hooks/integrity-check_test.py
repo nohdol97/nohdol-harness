@@ -972,6 +972,14 @@ class TestLightweightSection(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("PASS R20 tier models", out)
 
+    def test_harness_edit_is_a_known_label(self):
+        # 스펙 R25(ADR 073) — `harness-edit` 줄은 tier-gate가 판정에 쓰는 줄이다.
+        write(os.path.join(self.root, "REGISTRY.md"),
+              "# r\n\n## 등급 모델\n\n- **implement** — `sonnet`\n- **harness-edit** — `opus`\n")
+        code, out = run_check(self.root)
+        self.assertEqual(code, 0, out)
+        self.assertIn("PASS R20 tier models", out)
+
     def test_a_role_line_does_not_cover_a_missing_tier_line(self):
         # R22 — 역할 줄은 티어 줄의 부재를 덮지 않는다(독립 검증 F4).
         write(os.path.join(self.root, "REGISTRY.md"), "# r\n\n## 등급 모델\n\n- **foo** — `opus`\n")

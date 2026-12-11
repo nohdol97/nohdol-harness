@@ -37,6 +37,9 @@ _PROFILE_HEADING = re.compile(r"^#{1,6}\s+설치처 프로필\s*$")
 # 형태이고 모델 이름은 백틱 안의 토큰만, 첫 괄호(반각·전각) 앞까지만 읽는다. 괄호 설명 안의
 # 백틱(예: `[light-ok]`)이 대체 모델로 읽힌 실사례가 있다(2026-12-05 초안).
 _TIER_MODELS_HEADING = re.compile(r"^#{1,6}\s+등급 모델(\s|$)")
+# 티어·역할이 아닌 「등급 모델」 라벨 — 작업 종류 줄(스펙 R25, ADR 073). tier-gate가 판정에 쓰고
+# integrity-check R20이 알려진 라벨로 인정한다. 두 소비자가 같은 이름을 보게 여기 둔다.
+HARNESS_EDIT_LABEL = "harness-edit"
 _BACKTICK_SPAN = re.compile(r"`([^`]*)`")
 _PAREN_START = re.compile(r"[(（]")
 

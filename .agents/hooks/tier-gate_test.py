@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""tier-gate 훅 회귀 테스트 — 스펙 완료 기준 C1~C51.
+"""tier-gate 훅 회귀 테스트 — 스펙 완료 기준 C1~C58.
 
 스펙: docs/specs/2026-08-03-tier-gate-hook.md
 결정: docs/adr/040-tier-gate-inversion-lightweight-ban.md, docs/adr/069-tier-gate-tier-model-mapping.md
@@ -699,6 +699,88 @@ class Wiring(unittest.TestCase):
         rc, err = run(payload("explorer", model=listed), REPO)
         self.assertEqual(rc, hook.BLOCK_EXIT)
         self.assertIn(listed, err)
+
+
+class HarnessEdit(unittest.TestCase):
+    """R25 (ADR 073) — `[harness-edit]` 표식이 있는 implement 발행은 `harness-edit` 줄로 판정한다."""
+
+    ROWS = TIER_MODELS + "- **harness-edit** — `opus` → 대체 `fable`\n"
+
+    def test_c52_marked_implement_dispatch_uses_the_harness_edit_line(self):
+        with fixture(tier_models=self.ROWS) as d:
+            self.assertEqual(run(payload("builder", model="opus", prompt="[harness-edit] AGENTS.md"), d), (0, ""))
+            rc, err = run(payload("builder", model="sonnet", prompt="[harness-edit] AGENTS.md"), d)
+            self.assertEqual(rc, hook.BLOCK_EXIT)
+            self.assertIn('model: "opus"', err)
+            self.assertIn("harness-edit` 줄로 판정했습니다", err)  # 어느 줄로 판정했는지 밝힌다
+            rc, err = run(payload("builder", prompt="[harness-edit] AGENTS.md"), d)
+            self.assertEqual(rc, hook.BLOCK_EXIT)
+            self.assertIn('model: "opus"', err)
+
+    def test_c53_unmarked_implement_follows_the_tier_line_and_hints_the_marker(self):
+        with fixture(tier_models=self.ROWS) as d:
+            self.assertEqual(run(payload("builder", model="sonnet"), d), (0, ""))
+            rc, err = run(payload("builder", model="opus"), d)
+            self.assertEqual(rc, hook.BLOCK_EXIT)
+            self.assertIn('model: "sonnet"', err)
+            self.assertIn(hook.HARNESS_EDIT, err)
+            rc, err = run(payload("builder", model="fable"), d)
+            self.assertEqual(rc, hook.BLOCK_EXIT)
+            self.assertNotIn(hook.HARNESS_EDIT, err)
+
+    def test_c54_marker_does_not_reach_other_tiers_or_review_mode(self):
+        with fixture(tier_models=self.ROWS) as d:
+            self.assertEqual(run(payload("collector", model="opus", prompt=hook.HARNESS_EDIT), d)[0],
+                             hook.BLOCK_EXIT)
+            self.assertEqual(run(payload("judge", model="fable", prompt=hook.HARNESS_EDIT), d), (0, ""))
+            self.assertEqual(run(payload("judge", model="opus", prompt=hook.HARNESS_EDIT), d)[0],
+                             hook.BLOCK_EXIT)
+            rc, err = run(payload("builder", model="opus", prompt="review mode " + hook.HARNESS_EDIT), d)
+            self.assertEqual(rc, hook.BLOCK_EXIT)
+            self.assertIn('model: "fable"', err)
+            self.assertEqual(run(payload("builder", model="fable", prompt="review mode " + hook.HARNESS_EDIT), d),
+                             (0, ""))
+            # review-tier가 같은 implement여도 review mode 발행에는 닿지 않는다(R14·R22와 같은 규칙)
+            with open(os.path.join(d, ".agents", "agents", "fixer.md"), "w", encoding="utf-8") as f:
+                f.write("---\nname: fixer\ndescription: x\ntier: implement\nreview-tier: implement\n---\n")
+            self.assertEqual(run(payload("fixer", model="opus", prompt="review mode " + hook.HARNESS_EDIT), d)[0],
+                             hook.BLOCK_EXIT)
+            self.assertEqual(run(payload("fixer", model="opus", prompt=hook.HARNESS_EDIT), d), (0, ""))
+
+    def test_c55_marker_without_a_line_changes_nothing(self):
+        with fixture(tier_models=TIER_MODELS) as d:
+            self.assertEqual(run(payload("builder", model="sonnet", prompt=hook.HARNESS_EDIT), d), (0, ""))
+            rc, err = run(payload("builder", model="opus", prompt=hook.HARNESS_EDIT), d)
+            self.assertEqual(rc, hook.BLOCK_EXIT)
+            self.assertNotIn("줄로 판정했습니다", err)  # 줄이 없으면 그 줄로 판정했다고 말하지 않는다
+
+    def test_c56_marker_does_not_open_the_lightweight_ban_or_codex(self):
+        with fixture(tier_models=self.ROWS) as d:
+            rc, err = run(payload("builder", model="haiku", prompt=hook.HARNESS_EDIT), d)
+            self.assertEqual(rc, hook.BLOCK_EXIT)
+            self.assertIn("haiku", err)
+            self.assertEqual(run(codex_payload("builder", message=hook.HARNESS_EDIT), d), (0, ""))
+
+    def test_c58_marked_dispatch_probes_the_harness_edit_primary(self):
+        with fixture(tier_models=self.ROWS) as d:
+            rc, err = run(payload("builder", model="opus", prompt=hook.HARNESS_EDIT), d,
+                          avail=(False, "You've hit your Opus limit"))
+            self.assertEqual(rc, hook.BLOCK_EXIT)
+            self.assertIn('model: "fable"', err)
+            self.assertIn(hook.FALLBACK, err)
+            run.probed.assert_called_with("opus")
+            rc, err = run(payload("builder", model="fable", prompt=hook.HARNESS_EDIT + " " + hook.FALLBACK), d,
+                          avail=(True, ""))
+            self.assertEqual(rc, hook.BLOCK_EXIT)
+            self.assertIn('model: "opus"', err)
+            run.probed.assert_called_with("opus")
+
+    def test_c57_harness_edit_fallback_needs_the_fallback_marker(self):
+        with fixture(tier_models=self.ROWS) as d:
+            self.assertEqual(run(payload("builder", model="fable", prompt=hook.HARNESS_EDIT), d)[0],
+                             hook.BLOCK_EXIT)
+            self.assertEqual(run(payload("builder", model="fable",
+                                         prompt=hook.HARNESS_EDIT + " " + hook.FALLBACK), d), (0, ""))
 
 
 if __name__ == "__main__":
