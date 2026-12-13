@@ -5,7 +5,7 @@ import { z } from "zod";
 import {
   answerRpc, approveRpc, cancelPauseRpc, closeRecordRpc, messageRpc, parallelPreviewRpc, parallelRpc, pauseAfterTaskRpc,
   CREATE_TEXT_MAX_BYTES, issueCreateRpc, providerModelsRpc, providersRpc, recheckRpc, rejectRpc, resumePreviewRpc, resumeRpc, stopNowRpc,
-  type ControlResult, type ParallelPreviewOutput, type ProviderModelsOutput, type ProvidersOutput, type RejectReason, type ResumePreviewOutput, type StepOutcome,
+  flagValue, type ControlResult, type ParallelPreviewOutput, type ProviderModelsOutput, type ProvidersOutput, type RejectReason, type ResumePreviewOutput, type StepOutcome,
 } from "../shared/control-contracts";
 import { delivery, type Sent } from "../shared/delivery";
 import { impactAge } from "../shared/impact";
@@ -90,7 +90,8 @@ const inspectSettings = inspectInfo.extend({
   AvailableModes: z.array(z.object({ id: z.string() })).nullable().optional(),
 });
 type InspectSettings = z.infer<typeof inspectSettings>;
-const providerList = z.array(z.object({ provider: z.string(), modes: z.string().nullable().optional() }));
+// `defaultMode` stays unknown so a malformed value only drops R158's fallback, never the whole list.
+const providerList = z.array(z.object({ provider: z.string(), modes: z.string().nullable().optional(), defaultMode: z.unknown().optional() }));
 const modelList = z.array(z.object({ id: z.string(), model: z.string() }));
 const workspaceList = z.array(z.object({ workspaceId: z.string(), name: z.string(), cwd: z.string() }));
 const agentWorkspaces = z.array(z.object({ id: z.string(), labels: z.record(z.string(), z.string()).default({}), workspaceId: z.string().optional() }));
@@ -398,7 +399,7 @@ export function createControl({ exec, readSettings, now = Date.now, files = file
   /** `workspaceName`: R97's title for a workspace this run creates; the rest goes to `paseo run`. */
   type LaunchTarget = { epic?: string; handoffFrom: string | null; task?: string; workspaceName: string };
 
-  /** R14's provider and mode checks, before anything is written (D90): the mode to pass, or the result that ends the change. */
+  /** R14's provider and mode checks, before anything is written (D90): the mode to pass (R158), or the result that ends the change. */
   async function providerCheck(tools: Tools, input: LaunchInput, info: InspectSettings | null): Promise<{ mode: string | null } | { result: ControlResult }> {
     const providers = await read({ kind: "paseo-provider-ls" }, tools, providerList, "paseo");
     if (!providers.ok) return { result: failed([], [], "Paseo 제공자 목록 확인 안 됨 — 실행하지 않음, 다시 읽기") };
@@ -409,8 +410,11 @@ export function createControl({ exec, readSettings, now = Date.now, files = file
       if (!models) return { result: failed([], [], "모델 목록 확인 안 됨 — 실행하지 않음, 다시 읽기") };
       if (!models.some((m) => m.id === input.model)) return { result: rejected("model-invalid") };
     }
+    if (!provider.modes?.trim()) return { mode: null };
     const modes = info ? [info.Mode, ...(info.AvailableModes ?? []).map((m) => m.id)] : [];
-    return { mode: input.mode !== null && !!provider.modes?.trim() && modes.includes(input.mode) ? input.mode : null };
+    if (input.mode !== null && modes.includes(input.mode)) return { mode: input.mode };
+    // R158 ②: without an inheritable mode, Paseo's own default — `run` without `--mode` opens claude in Always Ask.
+    return { mode: flagValue.safeParse(provider.defaultMode).success ? (provider.defaultMode as string) : null };
   }
 
   /**

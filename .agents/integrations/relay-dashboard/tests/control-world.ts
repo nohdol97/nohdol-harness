@@ -56,6 +56,8 @@ export class ControlWorld {
   failing = new Set<string>();
   /** R124: what `paseo provider models <provider> --json` lists per provider; a provider absent here fails with exit 1. */
   models: Record<string, unknown[]> = { claude: MODELS, pi: [] };
+  /** R158: what `paseo provider ls --json` prints; tests add `defaultMode` to an entry. */
+  providers: unknown[] = PROVIDERS;
   /** R96: workspaces `paseo workspace ls` shows; a `run` adds each of `created` (cwd defaults to the run's `--cwd`). */
   workspaces: { workspaceId: string; cwd: string; name?: string }[] = [{ workspaceId: WS_SHAPE.workspaceId, cwd: WS_SHAPE.cwd }];
   created: { workspaceId: string; cwd?: string }[] = [];
@@ -123,7 +125,7 @@ export class ControlWorld {
         CreatedAt: new Date(s.created).toISOString(), UpdatedAt: new Date(s.created + MIN).toISOString(),
       };
     }
-    if (joined === "provider ls --json") return PROVIDERS;
+    if (joined === "provider ls --json") return this.providers;
     if (args[0] === "provider" && args[1] === "models") return this.models[args[2]] ?? { exitCode: 1 };
     if (args[0] === "run") {
       const cwd = args[args.indexOf("--cwd") + 1];
