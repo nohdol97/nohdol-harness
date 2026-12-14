@@ -96,7 +96,7 @@ test("C38·C153 all RPCs change only pause markers, the two cache files, the arc
       provider: "claude", model: "claude-opus-5-5", mode: null, thinking: null,
     },
     "relay.message": { agentId: OWNER, behavior: "steer", text: "확인" },
-    "relay.approve": { ...rec(confirm), confirmWord: "cluster-a", impactChecked: true },
+    "relay.approve": rec(confirm),
     "relay.reject": { ...rec(confirm), reason: null },
     "relay.answer": { ...rec(question), optionId: "yes" },
     "relay.recheck": { agentId: OWNER, recordId: confirm.rid },

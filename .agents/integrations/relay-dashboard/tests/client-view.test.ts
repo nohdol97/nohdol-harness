@@ -92,16 +92,6 @@ test("#45 T6 view: 시작/재개… opens on a readable, unfinished, idle chain 
   assert.equal(chainControls({ ...epic, chain: { ...epic.chain, value: { nodes: [] } } }, false).resume, true, "no session yet");
 });
 
-test("#45 T6 view: 승인 절차 시작 closes on expired impact, an ended owner, an updated record or a change in flight (R35)", () => {
-  const fresh = "2026-11-29T04:55:00.000Z";
-  const form = { checked: false, typed: "", reason: "", seen: "0123456789abcdef", busy: false };
-  assert.equal(confirmView(confirm(fresh), form, NOW).start, true);
-  assert.equal(confirmView(confirm("2026-11-29T04:49:59.000Z"), form, NOW).start, false, "expired");
-  assert.equal(confirmView(confirm(fresh, true), form, NOW).start, false, "owner ended");
-  assert.equal(confirmView({ ...confirm(fresh), fingerprint: "fedcba9876543210" }, form, NOW).start, false, "updated");
-  assert.equal(confirmView(confirm(fresh), { ...form, busy: true }, NOW).start, false, "busy");
-});
-
 test("#45 T7 rework view (SF1): a finished epic's hint names the finish instead of inviting the closed 재개", () => {
   const done = epicRpc.output.parse(fixture("mock-ui.json").epics["7"]);
   const c = chainControls(done, false);
@@ -160,43 +150,32 @@ const owner = (ended: boolean | null) =>
 
 const confirm = (impactCheckedAt: string, ended: boolean | null = false): ConfirmRecord => ({
   recordId: "0123456789ab", fingerprint: "0123456789abcdef", agentId: ID, epic: null, task: null, what: "w", why: "y",
-  createdAt: AT, owner: owner(ended), kind: "confirm", impact: ["a"], impactCheckedAt, undo: "u", irreversible: false, confirmWord: "prod-db",
+  createdAt: AT, owner: owner(ended), kind: "confirm", impact: ["a"], impactCheckedAt, undo: "u", irreversible: false,
 });
 
-test("T6 view: approve needs the check, the exact word, impact within 10 min and a live owner", () => {
+test("C322 (R160 ①⑤): approve closes only for an ended owner, an updated record or a change in flight — never for the impact time", () => {
+  const form = { reason: "", seen: "0123456789abcdef", busy: false };
+  for (const at of ["2026-11-29T04:55:00.000Z", "2026-11-29T04:49:59.000Z", "2026-11-29T14:00:00.000Z", "2026-11-29T05:01:01.000Z"]) {
+    const v = confirmView(confirm(at), form);
+    assert.deepEqual([v.approve, v.showRecheck, v.recheck], [true, true, true], `${at}: open, with the optional 다시 확인 요청`);
+  }
   const fresh = "2026-11-29T04:55:00.000Z";
-  const form = { checked: true, typed: "prod-db", reason: "", seen: "0123456789abcdef", busy: false };
-  assert.equal(confirmView(confirm(fresh), form, NOW).approve, true);
-  assert.equal(confirmView(confirm(fresh), { ...form, checked: false }, NOW).approve, false);
-  assert.equal(confirmView(confirm(fresh), { ...form, typed: "prod-db " }, NOW).approve, false);
-  const expired = confirmView(confirm("2026-11-29T04:49:59.000Z"), form, NOW);
-  assert.deepEqual([expired.approve, expired.showRecheck, expired.recheck, expired.expired], [false, true, true, true]);
-  const ended = confirmView(confirm(fresh, true), form, NOW);
-  assert.deepEqual([ended.approve, ended.reject, ended.showCloseRecord, ended.closeRecord], [false, false, true, true]);
+  const ended = confirmView(confirm(fresh, true), form);
+  assert.deepEqual([ended.approve, ended.reject, ended.showRecheck, ended.showCloseRecord, ended.closeRecord], [false, false, false, true, true]);
   assert.ok(ownerText(confirm(fresh, true))?.includes("주인 세션 종료"));
-  assert.equal(confirmView(confirm(fresh), { ...form, reason: "x".repeat(1001) }, NOW).reject, false);
+  const unknown = confirmView(confirm(fresh, null), form);
+  assert.deepEqual([unknown.approve, unknown.showRecheck], [true, true], "an unknown owner is left to the server (owner-unknown)");
+  assert.equal(confirmView(confirm(fresh), { ...form, reason: "x".repeat(1001) }).reject, false);
   const updated = { ...confirm(fresh), fingerprint: "fedcba9876543210" };
-  const stale = confirmView(updated, form, NOW);
-  assert.equal(stale.approve, false, "consent given to the old fingerprint does not carry over");
-  const busy = confirmView(confirm("2026-11-29T04:49:59.000Z", true), { ...form, busy: true }, NOW);
-  assert.deepEqual([busy.approve, busy.reject, busy.recheck, busy.closeRecord], [false, false, false, false], "in flight");
-  assert.deepEqual([busy.showRecheck, busy.showCloseRecord], [false, true], "an ended owner's 기록 닫기 stays shown, disabled, while in flight");
-  const busyExpired = confirmView(confirm("2026-11-29T04:49:59.000Z"), { ...form, busy: true }, NOW);
-  assert.deepEqual([busyExpired.showRecheck, busyExpired.recheck], [true, false], "다시 확인 요청 stays shown, disabled, while in flight");
-  const busyFresh = confirmView(confirm(fresh), { ...form, busy: true }, NOW);
-  assert.deepEqual([busyFresh.approve, busyFresh.reject], [false, false]);
+  assert.equal(confirmView(updated, form).approve, false, "consent given to the old fingerprint does not carry over");
+  const busy = confirmView(confirm(fresh), { ...form, busy: true });
+  assert.deepEqual([busy.approve, busy.reject, busy.recheck], [false, false, false], "in flight");
+  assert.equal(busy.showRecheck, true, "다시 확인 요청 stays shown, disabled, while in flight");
+  const busyEnded = confirmView(confirm(fresh, true), { ...form, busy: true });
+  assert.deepEqual([busyEnded.showCloseRecord, busyEnded.closeRecord], [true, false], "an ended owner's 기록 닫기 stays shown, disabled, while in flight");
 });
 
-test("T8b view: an impact time more than 60 s in the future is expired and never reads 방금", () => {
-  const form = { checked: true, typed: "prod-db", reason: "", seen: "0123456789abcdef", busy: false };
-  const future = confirmView(confirm("2026-11-29T14:00:00.000Z"), form, NOW);
-  assert.deepEqual([future.approve, future.expired, future.future, future.showRecheck], [false, true, true, true]);
-  const skew = confirmView(confirm("2026-11-29T05:01:00.000Z"), form, NOW);
-  assert.deepEqual([skew.approve, skew.expired, skew.future], [true, false, false], "up to 60 s ahead is clock skew");
-  const justPast = confirmView(confirm("2026-11-29T05:01:01.000Z"), form, NOW);
-  assert.deepEqual([justPast.approve, justPast.expired, justPast.future], [false, true, true], "61 s ahead is past the skew");
-  const past = confirmView(confirm("2026-11-29T04:49:59.000Z"), form, NOW);
-  assert.equal(past.future, false);
+test("T8b view: an impact or other time more than 60 s in the future reads 미래 시각, never 방금", () => {
   assert.equal(ago("2026-11-29T14:00:00.000Z", NOW), "미래 시각");
   assert.equal(ago("2026-11-29T05:01:01.000Z", NOW), "미래 시각");
   assert.equal(ago("2026-11-29T05:01:00.000Z", NOW), "방금");

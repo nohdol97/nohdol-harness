@@ -971,8 +971,7 @@
               ],
               "impactCheckedAt": "2026-11-29T05:01:00.000Z",
               "undo": "생성된 Gateway · HTTPRoute 15개를 삭제하면 기존 Ingress 경로로 즉시 복귀. 롤백 명령은 PR #92 본문에 있음.",
-              "irreversible": true,
-              "confirmWord": "prod"
+              "irreversible": true
             }
           ],
           "question": [

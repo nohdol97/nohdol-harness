@@ -53,7 +53,7 @@ export async function main(argv: string[]): Promise<number> {
     ["epic-30", { screen: "epic", data: { epic: m30.data.epic, preview: preview30 }, now: now30 }],
     ["epic-7", { screen: "epic", data: { epic: epics["7"] }, now: ui.now }],
     ["approvals", { screen: "approvals", data: { approvals }, now: ui.now }],
-    ["approval-confirm", { screen: { component: "ConfirmStageBody", props: { stage: "confirm", record: confirm } }, data: {}, now: ui.now }],
+    ["approval-reject", { screen: { component: "ConfirmStageBody", props: { record: confirm } }, data: {}, now: ui.now }],
   ];
 
   // Each screen renders on its own: one that throws (a stub not built yet) is reported and skipped, the rest are written.

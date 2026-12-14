@@ -43,7 +43,7 @@ export const resumePreviewOutput = z.strictObject({
 
 export const rejectReasons = [
   "invalid-input", "settings", "busy", "already-sent", "record-missing", "fingerprint-changed",
-  "confirm-word", "impact-expired", "owner-ended", "owner-alive", "owner-unknown", "not-ended", "before-log",
+  "owner-ended", "owner-alive", "owner-unknown", "not-ended", "before-log",
   "has-successor", "next-changed", "provider-invalid", "model-invalid", "marker-exists", "not-cancellable",
   "not-candidate", "task-changed", "lane-busy",
   "has-session",
@@ -115,7 +115,7 @@ export const pauseAfterTaskRpc = defineRpc({ name: "relay.pause-after-task", inp
 export const cancelPauseRpc = defineRpc({ name: "relay.cancel-pause", input: target, output: controlResult });
 export const approveRpc = defineRpc({
   name: "relay.approve",
-  input: z.strictObject({ ...record, confirmWord: z.string().min(1).max(80), impactChecked: z.literal(true) }),
+  input: z.strictObject(record),
   output: controlResult,
 });
 export const rejectRpc = defineRpc({

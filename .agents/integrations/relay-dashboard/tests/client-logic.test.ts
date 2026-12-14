@@ -107,7 +107,7 @@ function inbox(confirm: number, question: number): ApprovalsOutput {
       state: "fresh", source: "harness", checkedAt: AT,
       value: {
         confirm: Array.from({ length: confirm }, (_, i) => ({
-          ...base(i), kind: "confirm", impact: ["a"], impactCheckedAt: AT, undo: "u", irreversible: false, confirmWord: "w",
+          ...base(i), kind: "confirm", impact: ["a"], impactCheckedAt: AT, undo: "u", irreversible: false,
         })),
         question: Array.from({ length: question }, (_, i) => ({
           ...base(i + 5), kind: "question", options: [{ id: "y", label: "예", suggested: true }], freeText: false,

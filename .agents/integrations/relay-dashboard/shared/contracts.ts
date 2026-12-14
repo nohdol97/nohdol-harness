@@ -166,7 +166,6 @@ export const approvalsRpc = defineRpc({
         impactCheckedAt: time,
         undo: text,
         irreversible: z.boolean(),
-        confirmWord: text,
       })),
       question: z.array(z.strictObject({
         ...recordBase,

@@ -21,7 +21,7 @@ const buttons = (n: RNode) => all(n).filter((x) => x.type === "Pressable");
 const iconNames = (n: RNode) => all(n).filter((x) => x.type === "Icon").map((i) => i.attrs["data-icon"]);
 const chars = (s: string) => [...s].length;
 
-const EXEMPT = new Set(["data", "value", "warn", "lines", "affirm", "note"]);
+const EXEMPT = new Set(["data", "value", "warn", "lines", "note"]);
 function fixedTexts(root: RNode): RNode[] {
   const out: RNode[] = [];
   const walk = (n: RNode, exempt: boolean) => {

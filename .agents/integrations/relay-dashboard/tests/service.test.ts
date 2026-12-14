@@ -389,6 +389,19 @@ test("R9·C32: approvals inbox — grouped, oldest first, owner-ended flag, malf
   assert.ok(blind.inbox.state === "fresh" && blind.inbox.value.confirm.every((r) => r.owner.state === "unknown"));
 });
 
+test("C324 (R160 ⑥): the inbox's confirm records carry no confirmWord — the file has it, no screen uses it", async () => {
+  const root = harnessRoot();
+  const world = new World();
+  world.sessions = [{ id: id(1), alive: true, created: NOW }];
+  const { rid } = pendingRecord(root, id(1), "confirm", ago(NOW, MIN));
+  assert.equal(JSON.parse(readFileSync(join(root, "_workspace/relay/pending", id(1), `${rid}.json`), "utf8")).confirmWord, "cluster-a");
+  const out = await setup({ harnessRoot: root }, world).service.approvals();
+  assert.ok(out.inbox.state === "fresh");
+  assert.equal(out.inbox.value.confirm.length, 1);
+  assert.equal("confirmWord" in out.inbox.value.confirm[0], false);
+  approvalsRpc.output.parse(out);
+});
+
 test("C18: <private> text never reaches a client response; unclosed hides to the end", async () => {
   const root = harnessRoot();
   const world = new World();

@@ -8,7 +8,6 @@ import {
   flagValue, type ControlResult, type ParallelPreviewOutput, type ProviderModelsOutput, type ProvidersOutput, type RejectReason, type ResumePreviewOutput, type StepOutcome,
 } from "../shared/control-contracts";
 import { delivery, type Sent } from "../shared/delivery";
-import { impactAge } from "../shared/impact";
 import { AGENT_ID, repoKey } from "../shared/patterns";
 import { validateConfig, type Config } from "./config";
 import { epicLabel, epicOfLabel } from "./epic-label";
@@ -70,8 +69,8 @@ const MARKER_WARNING = "후속 세션 차단이 보장되지 않음";
 const PAUSE_NOTICE = "예약 기록됨 — 세션이 태스크 경계에서 읽습니다";
 const successorNotice = (id: string) => `예약이 후속 세션 ${id}에는 적용되지 않음 — 그 세션에 다시 예약하세요`;
 const SUCCESSORS_UNKNOWN = "후속 세션 확인 안 됨 — 후속이 있으면 그 세션에는 예약이 적용되지 않음";
-const approveText = (id: string, fp: string, word: string) =>
-  `[관제 대시보드] 확인 기록 ${id} (지문 ${fp}) — 승인. 사용자가 이 1건의 영향 범위와 되돌리는 방법을 확인하고 대상 이름 「${word}」을 입력했다.`;
+const approveText = (id: string, fp: string) =>
+  `[관제 대시보드] 확인 기록 ${id} (지문 ${fp}) — 승인. 사용자가 이 1건의 영향 범위와 되돌리는 방법을 보고 승인을 눌렀다.`;
 const rejectText = (id: string, fp: string, reason: string | null) => `[관제 대시보드] 확인 기록 ${id} (지문 ${fp}) — 거절. 사유: ${reason ?? "없음"}`;
 const answerText = (id: string, fp: string, answer: string) => `[관제 대시보드] 질문 기록 ${id} (지문 ${fp}) — 답: ${answer}`;
 /** R47's default parallel prompt: one task only, then stop and close the tab; the issue's title and task line in an untrusted envelope. */
@@ -789,14 +788,10 @@ export function createControl({ exec, readSettings, now = Date.now, files = file
   }
 
   const approve = change(approveRpc.input, (i) => i.agentId, async (input) => {
-    const check = await checkRecord(input, "confirm", (rec) => {
-      if (input.confirmWord !== rec.confirmWord) return "confirm-word";
-      return impactAge(rec.impactCheckedAt, now()) === "fresh" ? null : "impact-expired";
-    });
+    const check = await checkRecord(input, "confirm");
     if (!check.ok) return check.result;
     const { rec, tools } = check;
-    const text = approveText(rec.id, rec.fingerprint, input.confirmWord);
-    return sendToOwner(rec, tools, text, { kind: "approve", agentId: rec.agentId, recordId: rec.id }, true);
+    return sendToOwner(rec, tools, approveText(rec.id, rec.fingerprint), { kind: "approve", agentId: rec.agentId, recordId: rec.id }, true);
   });
 
   const reject = change(rejectRpc.input, (i) => i.agentId, async (input) => {

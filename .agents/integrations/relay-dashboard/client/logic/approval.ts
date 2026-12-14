@@ -1,7 +1,6 @@
 import type { ApprovalsOutput } from "../../shared/contracts";
-import { impactAge } from "../../shared/impact";
 
-// Approval inbox forms (spec R9, R19, D13). The server re-checks everything before sending (C26);
+// Approval inbox forms (spec R9, R19, R160). The server re-checks everything before sending (C26);
 // these only decide which buttons open.
 
 type Inbox = Extract<ApprovalsOutput["inbox"], { state: "fresh" | "stale" }>["value"];
@@ -29,30 +28,19 @@ export function ownerText(record: ConfirmRecord | QuestionRecord): string | null
 }
 
 /**
- * Which confirm-record buttons open: approve needs the check and the exact word, fresh impact, a live owner,
- * (shared/impact: neither past 10 min nor over 60 s ahead), and the record still being the one the user read (`seen` fingerprint — an `update` changes it, R19).
+ * Which confirm-record buttons open: approve needs only a not-ended owner and the record still being the one the user
+ * read (`seen` fingerprint — an `update` changes it, R19); the impact time never closes it (R160).
+ * 다시 확인 요청 is an optional action while the owner has not ended.
  * `busy` = a change to this record's agent is in flight: every button closes but stays shown (R21).
  */
-export function confirmView(
-  record: ConfirmRecord,
-  form: { checked: boolean; typed: string; reason: string; seen: string; busy: boolean },
-  now: number,
-) {
+export function confirmView(record: ConfirmRecord, form: { reason: string; seen: string; busy: boolean }) {
   const ended = ownerOf(record) === "ended";
-  const age = impactAge(record.impactCheckedAt, now);
-  const expired = age !== "fresh";
-  const changed = record.fingerprint !== form.seen;
   const open = !form.busy;
-  const showRecheck = !ended && expired;
   return {
-    expired,
-    future: age === "future",
-    approve: open && !ended && !expired && !changed && form.checked && form.typed === record.confirmWord,
+    approve: open && !ended && record.fingerprint === form.seen,
     reject: open && !ended && form.reason.length <= MAX_REJECT_REASON,
-    /** 「승인 절차 시작」 (R35): the way into the confirm stage, closed wherever approval could not open. */
-    start: open && !ended && !expired && !changed,
-    showRecheck,
-    recheck: open && showRecheck,
+    showRecheck: !ended,
+    recheck: open && !ended,
     showCloseRecord: ended,
     closeRecord: open && ended,
   };
@@ -81,17 +69,4 @@ export function questionView(
     showCloseRecord: ended,
     closeRecord: !form.busy && ended,
   };
-}
-
-export type ApprovalStage = "idle" | "confirm" | "reject";
-
-const STAGE_MOVES: Record<ApprovalStage, Partial<Record<"start" | "reject" | "cancel", ApprovalStage>>> = {
-  idle: { start: "confirm", reject: "reject" },
-  confirm: { cancel: "idle" },
-  reject: { cancel: "idle" },
-};
-
-/** The confirm-record stage machine (R35, spec 「요소 대조표 — 승인 대기함」): any other pair keeps the stage. */
-export function nextStage(stage: ApprovalStage, event: "start" | "reject" | "cancel"): ApprovalStage {
-  return STAGE_MOVES[stage][event] ?? stage;
 }

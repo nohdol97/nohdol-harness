@@ -4,13 +4,13 @@ import { type ReactNode, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { answerRpc, approveRpc, closeRecordRpc, recheckRpc, rejectRpc } from "../shared/control-contracts";
 import { AgentLink } from "./agent-link";
-import { confirmView, nextStage, ownerText, questionView, type ApprovalStage, type ConfirmRecord, type QuestionRecord } from "./logic/approval";
+import { confirmView, ownerText, questionView, type ConfirmRecord, type QuestionRecord } from "./logic/approval";
 import { RECORD_ICON } from "./logic/icons";
 import { ago, cardOutcome, goneRecordKeys, outcomeView, requestErrorText, type ControlAction, type ControlOutcome, type RecordOutcome, type Sourced, unknownLabel } from "./logic/view";
 import { useApprovals, useBusy, useControl } from "./query";
-import { Button, Checkbox, CountPill, Data, Freshness, Lines, Muted, Row, Section, Tag, Warn, type Colors } from "./ui";
+import { Button, CountPill, Data, Freshness, Lines, Muted, Row, Section, Tag, Warn, type Colors } from "./ui";
 
-// 승인 대기함 (spec R9, R19, R35): one record at a time; the server re-reads and re-checks before sending (T7).
+// 승인 대기함 (spec R9, R19, R35, R160): one record at a time; the server re-reads and re-checks before sending (T7).
 
 interface Common {
   colors: Colors; compact: boolean; now: number; navigation: PluginScreenProps["navigation"];
@@ -126,83 +126,64 @@ function Field({ label, extra, colors, children }: { label: string; extra?: Reac
   );
 }
 
-const frame = (colors: Colors, border?: string) => ({ gap: 8, padding: 12, borderRadius: 8, borderWidth: border ? 2 : 1, borderColor: border ?? colors.border });
+const frame = (colors: Colors) => ({ gap: 8, padding: 12, borderRadius: 8, borderWidth: 1, borderColor: colors.border });
 
 function ConfirmCard(props: Common & CardOutcome & { record: ConfirmRecord }) {
   const { colors, compact, now, record, outcome, show } = props;
-  const [stage, setStage] = useState<ApprovalStage>("idle");
+  const [rejecting, setRejecting] = useState(false);
   const [seen] = useState(record.fingerprint);
   const busy = useBusy(record.agentId);
-  const v = confirmView(record, { checked: false, typed: "", reason: "", seen, busy }, now);
+  const v = confirmView(record, { reason: "", seen, busy });
   const ids = { agentId: record.agentId, recordId: record.recordId };
+  const approve = useControl(approveRpc, record.agentId, record.epic);
   const recheck = useControl(recheckRpc, record.agentId, record.epic);
   const close = useControl(closeRecordRpc, record.agentId, record.epic);
-  // F-A8: the impact measurement as one freshness mark — a dot within 10 minutes, its time in the accessibility name.
-  const measured: Sourced<null> = { state: v.expired ? "stale" : "fresh", source: "영향 범위 측정", checkedAt: record.impactCheckedAt, value: null };
-  const move = (event: "start" | "reject" | "cancel") => setStage((s) => nextStage(s, event));
+  // F-A8: the impact measurement as one freshness mark (B1, R41) — information only, never a gate on approval (R160).
+  const measured: Sourced<null> = { state: "fresh", source: "영향 범위 측정", checkedAt: record.impactCheckedAt, value: null };
   return (
-    <View style={frame(colors, stage === "confirm" ? colors.statusDanger : undefined)}>
+    <View style={frame(colors)}>
       <Header {...props} />
       <Field label="영향 범위" extra={<Freshness values={[measured]} now={now} colors={colors} />} colors={colors}>
         {record.impact.map((item, i) => <Data key={i} colors={colors}>{item}</Data>)}
       </Field>
-      {v.expired ? <Warn colors={colors}>{v.future ? "영향 범위 측정 시각이 미래입니다 — 만료로 처리해 승인을 닫습니다. 에이전트에게 다시 확인시키세요." : "영향 범위 근거가 10분을 넘었습니다 — 승인을 닫습니다. 에이전트에게 다시 확인시키세요."}</Warn> : null}
       <Field label="되돌리는 방법" colors={colors}><Data colors={colors}>{record.undo}</Data></Field>
-      {stage === "idle" ? (
+      {rejecting ? <ConfirmStageBody {...props} onCancel={() => setRejecting(false)} /> : (
         <View testID="stage:idle">
           <Row compact={compact}>
-            <Button label="거절…" disabled={!v.reject} onPress={() => move("reject")} colors={colors} />
-            <Button label="승인 절차 시작" active disabled={!v.start} onPress={() => move("start")} colors={colors} />
+            <Button label="거절…" disabled={!v.reject} onPress={() => setRejecting(true)} colors={colors} />
             {v.showRecheck ? <Button label="다시 확인 요청" disabled={!v.recheck} onPress={() => show("recheck", recheck.mutateAsync(ids))} colors={colors} /> : null}
             {v.showCloseRecord ? <Button label="기록 닫기" danger disabled={!v.closeRecord} onPress={() => show("close-record", close.mutateAsync(ids))} colors={colors} /> : null}
+            <Button testID="approve" label="승인" active danger disabled={!v.approve}
+              onPress={() => show("approve", approve.mutateAsync({ ...ids, fingerprint: seen }))} colors={colors} />
           </Row>
         </View>
-      ) : <ConfirmStageBody {...props} stage={stage} onCancel={() => move("cancel")} />}
+      )}
       {outcome ? <Lines lines={outcome.lines} tone={outcome.tone} colors={colors} /> : null}
     </View>
   );
 }
 
 /**
- * The confirm and reject stages of one confirm record (R35, R19). The check, the typed word and the reason live
- * here, so leaving the stage (취소) or a new fingerprint (the card's key) drops them. Exported for the render seam.
+ * The reject stage of one confirm record (R35, R19): the reason lives here, so leaving the stage (취소) or a new
+ * fingerprint (the card's key) drops it. Exported for the render seam.
  */
-export function ConfirmStageBody({ stage, record, colors, compact, now, show, onCancel }: {
-  stage: Exclude<ApprovalStage, "idle">; record: ConfirmRecord; colors: Colors; compact: boolean; now: number;
-  show: Show; onCancel(): void;
+export function ConfirmStageBody({ record, colors, compact, show, onCancel }: {
+  record: ConfirmRecord; colors: Colors; compact: boolean; show: Show; onCancel(): void;
 }) {
-  const [checked, setChecked] = useState(false);
-  const [typed, setTyped] = useState("");
   const [reason, setReason] = useState("");
   const [seen] = useState(record.fingerprint);
   const busy = useBusy(record.agentId);
-  const v = confirmView(record, { checked, typed, reason, seen, busy }, now);
+  const v = confirmView(record, { reason, seen, busy });
   const ids = { agentId: record.agentId, recordId: record.recordId, fingerprint: seen };
-  const approve = useControl(approveRpc, record.agentId, record.epic);
   const reject = useControl(rejectRpc, record.agentId, record.epic);
   const input = { padding: 8, borderRadius: 8, borderWidth: 1, borderColor: colors.border, color: colors.foreground, backgroundColor: colors.surface0 };
-  const cancel = <Button label="취소" onPress={onCancel} colors={colors} />;
-  if (stage === "reject") {
-    return (
-      <View testID="stage:reject" style={{ gap: 8 }}>
-        <TextInput accessibilityLabel="거절 사유 (선택, 1,000자 이하)" multiline value={reason} onChangeText={setReason} placeholder="거절 사유 (선택)"
-          placeholderTextColor={colors.foregroundMuted} style={input} />
-        <Row compact={compact}>
-          {cancel}
-          <Button label="거절 보내기" disabled={!v.reject} onPress={() => show("reject", reject.mutateAsync({ ...ids, reason: reason.trim() === "" ? null : reason }))} colors={colors} />
-        </Row>
-      </View>
-    );
-  }
   return (
-    <View testID="stage:confirm" style={{ ...frame(colors), borderColor: colors.statusDanger }}>
-      <Checkbox testID="affirm" label="영향 범위와 되돌리는 방법을 확인했습니다" checked={checked} onChange={setChecked} colors={colors} />
-      <TextInput accessibilityLabel="대상 이름" autoCapitalize="none" autoCorrect={false} value={typed} onChangeText={setTyped}
-        placeholder={record.confirmWord} placeholderTextColor={colors.foregroundMuted} style={{ ...input, minHeight: 44 }} />
+    <View testID="stage:reject" style={{ gap: 8 }}>
+      <TextInput accessibilityLabel="거절 사유 (선택, 1,000자 이하)" multiline value={reason} onChangeText={setReason} placeholder="거절 사유 (선택)"
+        placeholderTextColor={colors.foregroundMuted} style={input} />
       <Row compact={compact}>
-        {cancel}
-        <Button testID="approve" label={`${record.confirmWord} 승인`} active danger disabled={!v.approve}
-          onPress={() => show("approve", approve.mutateAsync({ ...ids, confirmWord: typed, impactChecked: true }))} colors={colors} />
+        <Button label="취소" onPress={onCancel} colors={colors} />
+        <Button label="거절 보내기" disabled={!v.reject} onPress={() => show("reject", reject.mutateAsync({ ...ids, reason: reason.trim() === "" ? null : reason }))} colors={colors} />
       </Row>
     </View>
   );

@@ -9,7 +9,7 @@ import { createExecutor, type WindowsProcess } from "../server/executor";
 import { epicLabel } from "../server/epic-label";
 import { workspaceTitle } from "../server/model";
 import { approvalsRpc, epicRpc, type ApprovalsOutput, type EpicOutput } from "../shared/contracts";
-import { approveRpc, controlResult, type ControlResult } from "../shared/control-contracts";
+import { approveRpc, controlResult, rejectReasons, type ControlResult } from "../shared/control-contracts";
 import { delivery } from "../shared/delivery";
 import { cardOutcome, chainControls, controlResultView, goneRecordKeys, outcomeView } from "../client/logic/view";
 import {
@@ -27,8 +27,8 @@ const resumeInput = (extra: Record<string, unknown> = {}) => ({
   prompt: `이어서 하자 — #${ISSUE} ${TITLE}. 첫 행동: ${NEXT}\n${ENVELOPE}`,
   provider: "claude", model: "claude-opus-5-5", mode: "auto", thinking: "medium", ...extra,
 });
-const approveText = (rid: string, fp: string, word: string) =>
-  `[관제 대시보드] 확인 기록 ${rid} (지문 ${fp}) — 승인. 사용자가 이 1건의 영향 범위와 되돌리는 방법을 확인하고 대상 이름 「${word}」을 입력했다.`;
+const approveText = (rid: string, fp: string) =>
+  `[관제 대시보드] 확인 기록 ${rid} (지문 ${fp}) — 승인. 사용자가 이 1건의 영향 범위와 되돌리는 방법을 보고 승인을 눌렀다.`;
 const parsed = (r: ControlResult) => controlResult.parse(r);
 const rejected = (r: ControlResult, reason?: string) => {
   assert.equal(parsed(r).status, "rejected", JSON.stringify(r));
@@ -221,21 +221,12 @@ test("C25 cancel removes only an unhonored after-task marker", async () => {
 // ---- C26 approve / reject / answer ----
 
 const approveCases: [string, (s: ReturnType<typeof setupControl>) => Record<string, unknown>, string | undefined][] = [
-  ["unchecked impact", (s) => ({ ...approval(s), impactChecked: false }), "invalid-input"],
-  ["confirmWord mismatch", (s) => ({ ...approval(s), confirmWord: "cluster-b" }), "confirm-word"],
-  ["impact older than 10 min", (s) => {
-    const { rid, fingerprint } = writeRecord(s.root, OWNER, "confirm", { impactCheckedAt: ago(NOW, 11 * MIN) });
-    return { agentId: OWNER, recordId: rid, fingerprint, confirmWord: "cluster-a", impactChecked: true };
-  }, "impact-expired"],
-  ["impact time more than 60 s in the future", (s) => {
-    // A local time written with a UTC suffix on a +09:00 machine reads 9 h ahead (T8b correctness F1).
-    const { rid, fingerprint } = writeRecord(s.root, OWNER, "confirm", { impactCheckedAt: ago(NOW, -9 * 60 * MIN) });
-    return { agentId: OWNER, recordId: rid, fingerprint, confirmWord: "cluster-a", impactChecked: true };
-  }, "impact-expired"],
-  ["impact time 61 s in the future (just past the 60 s skew)", (s) => {
-    const { rid, fingerprint } = writeRecord(s.root, OWNER, "confirm", { impactCheckedAt: ago(NOW, -61_000) });
-    return { agentId: OWNER, recordId: rid, fingerprint, confirmWord: "cluster-a", impactChecked: true };
-  }, "impact-expired"],
+  ["a typed word (R160: no longer part of the input)", (s) => ({ ...approval(s), confirmWord: "cluster-a" }), "invalid-input"],
+  ["an impact check flag (R160: no longer part of the input)", (s) => ({ ...approval(s), impactChecked: true }), "invalid-input"],
+  ["no fingerprint (R160: it is the only tie between the press and the content read)", (s) => {
+    const { fingerprint: _, ...rest } = approval(s);
+    return rest;
+  }, "invalid-input"],
   ["fingerprint changed on re-read", (s) => {
     const input = approval(s);
     writeRecord(s.root, OWNER, "confirm", { what: "바뀐 일" });
@@ -249,7 +240,7 @@ const approveCases: [string, (s: ReturnType<typeof setupControl>) => Record<stri
 
 function approval(s: ReturnType<typeof setupControl>) {
   const { rid, fingerprint } = writeRecord(s.root, OWNER, "confirm");
-  return { agentId: OWNER, recordId: rid, fingerprint, confirmWord: "cluster-a", impactChecked: true };
+  return { agentId: OWNER, recordId: rid, fingerprint };
 }
 
 for (const [name, input, reason] of approveCases) {
@@ -265,8 +256,19 @@ test("C26 approve sends the fixed text once with steer to the owner", async () =
   const input = approval(s);
   assert.equal(parsed(await s.control.approve(input)).status, "accepted");
   assert.deepEqual(s.sent, [
-    { args: ["send", "--no-wait", "--behavior", "steer", "--prompt-file", "<file>", OWNER], text: approveText(input.recordId, input.fingerprint, "cluster-a") },
+    { args: ["send", "--no-wait", "--behavior", "steer", "--prompt-file", "<file>", OWNER], text: approveText(input.recordId, input.fingerprint) },
   ]);
+});
+
+test("C323 (R160 ②③④): an old, far-future or just-past-skew impact time never refuses approval; the confirm-word and impact-expired reasons are gone", async () => {
+  for (const [label, at] of [["11 min old", ago(NOW, 11 * MIN)], ["9 h ahead", ago(NOW, -9 * 60 * MIN)], ["61 s ahead", ago(NOW, -61_000)]] as const) {
+    const s = setupControl();
+    const { rid, fingerprint } = writeRecord(s.root, OWNER, "confirm", { impactCheckedAt: at });
+    assert.equal(parsed(await s.control.approve({ agentId: OWNER, recordId: rid, fingerprint })).status, "accepted", label);
+    assert.deepEqual(s.sent.map((x) => x.text), [approveText(rid, fingerprint)], `${label}: one send with the fixed text`);
+  }
+  assert.ok(!(rejectReasons as readonly string[]).includes("confirm-word"));
+  assert.ok(!(rejectReasons as readonly string[]).includes("impact-expired"));
 });
 
 test("C26 multi-record approval input is rejected by the schema", async () => {
@@ -348,7 +350,7 @@ function approvalsWith(recordIds: string[]): ApprovalsOutput {
         confirm: recordIds.map((recordId) => ({
           recordId, fingerprint: "0123456789abcdef", agentId: OWNER, epic: null, task: null, what: "무엇", why: "왜", createdAt: at,
           owner: { state: "fresh", source: "paseo", checkedAt: at, value: { ended: false } },
-          kind: "confirm", impact: ["a"], impactCheckedAt: at, undo: "u", irreversible: false, confirmWord: "w",
+          kind: "confirm", impact: ["a"], impactCheckedAt: at, undo: "u", irreversible: false,
         })),
         question: [],
         malformed: 0,
@@ -1117,7 +1119,7 @@ test("C202 (R112): message, stop-now and approve each send through --prompt-file
     accept(await s.control.message({ agentId: OWNER, behavior: "steer", text: typed }));
     accept(await s.control.stopNow({ agentId: OWNER }));
     const { rid, fingerprint } = writeRecord(s.root, OWNER, "confirm");
-    accept(await s.control.approve({ agentId: OWNER, recordId: rid, fingerprint, confirmWord: "cluster-a", impactChecked: true }));
+    accept(await s.control.approve({ agentId: OWNER, recordId: rid, fingerprint }));
     const sends = s.runner.calls.filter((c) => c.args[0] === "send").map((c) => c.args);
     assert.equal(sends.length, 3);
     for (const args of sends) {

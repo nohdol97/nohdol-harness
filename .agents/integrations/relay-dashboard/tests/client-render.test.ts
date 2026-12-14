@@ -4,7 +4,6 @@ import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { confirmView, nextStage } from "../client/logic/approval";
 import { TASK_ICON } from "../client/logic/icons";
 import { contextView, foldLabel, logSummary, OVERVIEW_UI, taskHead, taskRows, taskStatus, toggleOpen, toggleSection, type Sourced } from "../client/logic/view";
 import { approvalsRpc, chainStates, epicRpc, overviewRpc, type ApprovalsOutput, type EpicOutput, type OverviewOutput } from "../shared/contracts";
@@ -69,8 +68,8 @@ const cardOf = (r: Rendered, number: number) => r.byTestID("card").find((c) => c
 /** C149: the 「상태」 grouping with its three sections open, where the status-section tests run. */
 const ALL_STATUS = { mode: "status", open: { "status:need": true, "status:active": true, "status:done": true } } as const;
 
-/** B2 exceptions: conditional warning/result lines, the R19 affirmation, the R23 ③ note — and 원본·값 글자 (not fixed phrases). */
-const EXEMPT = new Set(["data", "value", "warn", "lines", "affirm", "note"]);
+/** B2 exceptions: conditional warning/result lines, the R23 ③ note — and 원본·값 글자 (not fixed phrases). */
+const EXEMPT = new Set(["data", "value", "warn", "lines", "note"]);
 function fixedTexts(root: RNode): RNode[] {
   const out: RNode[] = [];
   const walk = (n: RNode, exempt: boolean) => {
@@ -172,7 +171,7 @@ test("render seam: unsupported style keys throw, and a screen asking for an RPC 
 
 const PREVIEW_FILES: [file: string, root: string][] = [
   ["home.html", "section:example/web"], ["epic-41.html", "hero"], ["epic-12.html", "hero"], ["epic-30.html", "hero"], ["epic-7.html", "hero"],
-  ["approvals.html", "stage:idle"], ["approval-confirm.html", "stage:confirm"],
+  ["approvals.html", "stage:idle"], ["approval-reject.html", "stage:reject"],
 ];
 const preview = (...args: string[]) => spawnSync("npm", ["run", "--silent", "preview", "--", ...args], { cwd: PLUGIN_DIR, encoding: "utf8" });
 
@@ -779,57 +778,55 @@ test("C61 (R35): approval cards carry kind and danger badges, one Text per impac
   assert.equal(rv.byType("Text").filter((t) => t.text === "복구 불가").length, 0, "no 복구 불가 badge on a reversible confirm");
 });
 
-test("C62 (R35·R19): nextStage is the state machine; idle cards offer two decisions, the confirm stage adds affirm, confirm word and a danger approve", async () => {
-  assert.equal(nextStage("idle", "start"), "confirm");
-  assert.equal(nextStage("idle", "reject"), "reject");
-  assert.equal(nextStage("confirm", "cancel"), "idle");
-  assert.equal(nextStage("reject", "cancel"), "idle");
-  for (const [stage, event] of [["idle", "cancel"], ["confirm", "start"], ["confirm", "reject"], ["reject", "start"], ["reject", "reject"]] as const) {
-    assert.equal(nextStage(stage, event), stage, `${stage} + ${event} stays`);
-  }
-  const ready = confirmView(CONFIRM, { checked: true, typed: CONFIRM.confirmWord, reason: "", seen: CONFIRM.fingerprint, busy: false }, nowMs);
-  const unchecked = confirmView(CONFIRM, { checked: false, typed: CONFIRM.confirmWord, reason: "", seen: CONFIRM.fingerprint, busy: false }, nowMs);
-  assert.deepEqual([ready.approve, unchecked.approve], [true, false]);
-
+test("C320 (R160 ①·R35): the idle card offers 거절…, a danger-filled 승인 and 다시 확인 요청 — no start step, check box or name input — and one press sends one relay.approve", async () => {
   const idle = await render({ screen: "approvals", data: { approvals: UI.data.approvals } });
   const [stage] = idle.byTestID("stage:idle");
   assert.ok(stage, "stage:idle");
-  assert.deepEqual(buttons(stage).map((b) => b.text).sort(), ["거절…", "승인 절차 시작"].sort());
-  assert.equal(all(stage).filter((n) => n.type === "TextInput" || n.role === "checkbox").length, 0, "no input or check box at idle");
-  assert.ok(buttons(stage).every((b) => b.style["background-color"] !== C.statusDanger), "no danger fill at idle");
+  assert.deepEqual(buttons(stage).map((b) => b.text).sort(), ["거절…", "승인", "다시 확인 요청"].sort());
+  const card = parentOf(idle.root, stage)!;
+  assert.equal(all(card).filter((n) => n.type === "TextInput" || n.role === "checkbox").length, 0, "no input or check box on the confirm card");
+  assert.doesNotMatch(idle.root.text, /승인 절차 시작/);
+  const approve = button(stage, "승인")!;
+  assert.equal(approve.disabled, false, "승인 is open");
+  assert.equal(approve.style["background-color"], C.statusDanger, "승인 is danger-filled");
+  idle.press(approve);
+  for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+  // The other entries are the re-reads a change triggers (rereadNow, R41·C89); exactly one is the approval.
+  assert.deepEqual(idle.calls.rpc.filter((c) => c.name === "relay.approve"), [
+    { name: "relay.approve", input: { agentId: CONFIRM.agentId, recordId: CONFIRM.recordId, fingerprint: CONFIRM.fingerprint } },
+  ]);
 
-  const expired = clone(UI.data.approvals);
-  assert.ok(expired.inbox.state !== "unknown");
-  expired.inbox.value.confirm[0].impactCheckedAt = iso(11 * MIN);
-  const re = await render({ screen: "approvals", data: { approvals: expired } });
-  const reStage = re.byTestID("stage:idle")[0];
-  assert.equal(button(reStage, "승인 절차 시작")?.disabled, true, "expired impact closes 승인 절차 시작");
-  assert.equal(button(reStage, "다시 확인 요청")?.disabled, false, "and opens 다시 확인 요청");
   const ended = clone(UI.data.approvals);
   assert.ok(ended.inbox.state !== "unknown");
   ended.inbox.value.confirm[0].owner = sourced("paseo", "fresh", 0, { ended: true });
   const rEnded = await render({ screen: "approvals", data: { approvals: ended } });
-  assert.ok(button(rEnded.root, "기록 닫기"), "an ended owner offers 기록 닫기");
+  const endedStage = rEnded.byTestID("stage:idle")[0];
+  assert.ok(button(endedStage, "기록 닫기"), "an ended owner offers 기록 닫기");
+  assert.equal(button(endedStage, "승인")?.disabled, true, "and closes 승인");
+  assert.equal(button(endedStage, "다시 확인 요청"), undefined, "and drops 다시 확인 요청");
 
-  const confirm = await component("ConfirmStageBody", { stage: "confirm", record: CONFIRM });
-  const [cs] = confirm.byTestID("stage:confirm");
-  assert.ok(cs, "stage:confirm");
-  assert.equal(cs.style["border-color"], C.statusDanger);
-  assert.equal(within(cs, "affirm").length, 1);
-  assert.ok(within(cs, "affirm")[0].text.length > 0);
-  assert.equal(all(cs).find((n) => n.type === "TextInput")?.attrs["data-placeholder"], CONFIRM.confirmWord);
-  const [approve] = within(cs, "approve");
-  assert.ok(approve, "approve");
-  assert.equal(approve.text, `${CONFIRM.confirmWord} 승인`);
-  assert.equal(approve.style["background-color"], C.statusDanger);
-  assert.equal(approve.disabled, true, "closed until the check and the name match");
-
-  const reject = await component("ConfirmStageBody", { stage: "reject", record: CONFIRM });
+  const reject = await component("ConfirmStageBody", { record: CONFIRM });
   const [rs] = reject.byTestID("stage:reject");
   assert.ok(rs, "stage:reject");
   assert.ok(all(rs).some((n) => n.type === "TextInput"), "a reason input");
   assert.deepEqual(buttons(rs).map((b) => b.text).sort(), ["거절 보내기", "취소"].sort());
   assert.ok(buttons(rs).every((b) => b.style["background-color"] !== C.statusDanger), "no danger fill when rejecting");
+});
+
+test("C321 (R160 ②): an old or future impact time leaves 승인 open with no expiry warning; the time shows only as freshness", async () => {
+  for (const [label, at] of [["11 min old", iso(11 * MIN)], ["9 h ahead", iso(-9 * 60 * MIN)]] as const) {
+    const old = clone(UI.data.approvals);
+    assert.ok(old.inbox.state !== "unknown");
+    old.inbox.value.confirm[0].impactCheckedAt = at;
+    const r = await render({ screen: "approvals", data: { approvals: old } });
+    assert.equal(button(r.byTestID("stage:idle")[0], "승인")?.disabled, false, `${label}: 승인 stays open`);
+    assert.doesNotMatch(r.root.text, /다시 확인시키세요|승인을 닫습니다/, `${label}: no expiry warning`);
+  }
+  const old = clone(UI.data.approvals);
+  assert.ok(old.inbox.state !== "unknown");
+  old.inbox.value.confirm[0].impactCheckedAt = iso(11 * MIN);
+  const r = await render({ screen: "approvals", data: { approvals: old } });
+  assert.ok(r.byTestID("value").some((v) => v.text === "영향 범위 측정 11분 전"), "the measured time reads as information");
 });
 
 test("C63 (R36): Controls draws iconed toolbar buttons, closes 시작/재개… unless ended, opens the resume panel on #30, and splits out a message section", async () => {

@@ -490,7 +490,12 @@ export function createService({ exec, readSettings, now = Date.now, files = file
       inbox: present({
         ...read,
         value: {
-          confirm: confirm.flatMap((x) => (x.kind === "confirm" ? [x] : [])),
+          // confirmWord stays in the file (R11) but no screen uses it (R160, R21).
+          confirm: confirm.flatMap((x) => {
+            if (x.kind !== "confirm") return [];
+            const { confirmWord, ...rest } = x;
+            return [rest];
+          }),
           question: question.flatMap((x) => (x.kind === "question" ? [x] : [])),
           malformed: read.value.malformed,
         },

@@ -14,7 +14,7 @@ export type Colors = PluginHostProps["theme"]["colors"];
 
 /**
  * `icon` draws a table icon before the label; `name` is a longer accessibility name than the label (F-N9);
- * `iconOnly` draws the icon alone, named by `name ?? label` (B5); `source` marks a label that is source text (a model name), outside B2's fixed-phrase budget; `active` with `danger` fills with the danger tone (D56).
+ * `iconOnly` draws the icon alone, named by `name ?? label` (B5); `source` marks a label that is source text (a model name), outside B2's fixed-phrase budget; `active` with `danger` fills with the danger tone (D188 — the confirm card's 「승인」).
  */
 export function Button({ label, onPress, colors, disabled, active, danger, icon, name, iconOnly, testID, source }: {
   label: string; onPress(): void; colors: Colors; disabled?: boolean; active?: boolean; danger?: boolean; icon?: IconEntry; name?: string;
@@ -43,26 +43,6 @@ export function Button({ label, onPress, colors, disabled, active, danger, icon,
           {label}
         </Text>
       )}
-    </Pressable>
-  );
-}
-
-/** A tickable statement (R19 affirmation): checkbox role and checked state for assistive tech. */
-export function Checkbox({ label, checked, onChange, colors, disabled, testID }: {
-  label: string; checked: boolean; onChange(checked: boolean): void; colors: Colors; disabled?: boolean; testID?: string;
-}) {
-  return (
-    <Pressable
-      testID={testID}
-      accessibilityRole="checkbox"
-      accessibilityLabel={label}
-      accessibilityState={{ checked, disabled: Boolean(disabled) }}
-      disabled={disabled}
-      onPress={() => onChange(!checked)}
-      style={({ pressed }) => ({ minHeight: 44, flexDirection: "row", alignItems: "center", gap: 8, opacity: disabled ? 0.4 : pressed ? 0.7 : 1 })}
-    >
-      <Text style={{ color: checked ? colors.accent : colors.foregroundMuted, fontSize: 18 }}>{checked ? "☑" : "☐"}</Text>
-      <Text style={{ color: colors.foreground, fontSize: 13 }}>{label}</Text>
     </Pressable>
   );
 }

@@ -4,7 +4,6 @@ import {
 } from "../../shared/contracts";
 import { parallelInput, type ControlResult, type ParallelInput, type ParallelPreviewOutput, type RejectReason, type StepOutcome } from "../../shared/control-contracts";
 import { delivery } from "../../shared/delivery";
-import { FUTURE_SKEW_MS } from "../../shared/impact";
 import { repoKey } from "../../shared/patterns";
 import { PARALLEL_ICON, type IconEntry, type Tone } from "./icons";
 import { sendableText } from "./message";
@@ -25,6 +24,9 @@ export function unknownLabel(reason: UnknownReason): string {
   if (reason === "확인 안 됨" || reason === "신뢰 안 됨") return reason;
   return `확인 안 됨 — ${reason}`;
 }
+
+/** Clock skew tolerated ahead of now; a time further ahead is mislabelled (e.g. local time with a UTC suffix, R19). */
+const FUTURE_SKEW_MS = 60_000;
 
 export function ago(checkedAt: string, now: number): string {
   const at = Date.parse(checkedAt);
@@ -187,8 +189,6 @@ const REJECTED: Record<RejectReason, string> = {
   "already-sent": "이 기록에는 이미 보냈음",
   "record-missing": "기록이 없음 — 다시 읽기",
   "fingerprint-changed": "기록이 바뀌었음 — 다시 읽은 뒤 확인",
-  "confirm-word": "대상 이름이 기록과 다름",
-  "impact-expired": "영향 범위 근거가 10분을 넘음 — 다시 확인 요청",
   "owner-ended": "주인 세션 종료",
   "owner-alive": "주인 세션이 살아 있어 기록을 닫을 수 없음",
   "owner-unknown": "주인 세션 확인 안 됨",
