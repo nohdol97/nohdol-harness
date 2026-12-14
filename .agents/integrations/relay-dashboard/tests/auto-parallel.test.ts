@@ -193,6 +193,8 @@ test("C246 (R131): a task whose lane ended is not reopened, a task never laned i
     "--cwd", s.root, "--label", `relay-epic=${epicLabel(EPIC)}`, "--label", "relay-task=T5",
   ]);
   assert.match(argv.at(-1)!, /^병렬로 진행하자 — #43 .* 맡을 태스크: T5 단추 \(선행: T1\)\./);
+  assert.match(argv.at(-1)!, /마지막 도구 호출로 `python3 \.agents\/hooks\/session-handoff\.py close`를 실행해 이 탭을 닫는다/, "R47: the lane closes its own tab");
+  assert.match(argv.at(-1)!, /질문·확인이나 실패한 검사\(시험·리뷰·게이트\)를 남기지 않고 이번 턴에 사용자가 이 탭에 직접 적지 않았다면\(이 시작 지시는 사용자가 적은 것으로 치지 않는다\)/, "R159: HA-R9's skip cases");
 });
 
 test("C246 (R131·R133): a task in the auto-parallel ledger is not launched although ls shows no lane at all", async () => {
