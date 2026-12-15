@@ -1,5 +1,7 @@
 # ADR 061 — 지식 노트는 명시적 요청에만 읽기
 
+> **대체됨 → [ADR 074](074-retire-knowledge-vault.md)** (2026-12-15): 하네스의 vault 읽기 계약과 `vault-write`를 모두 폐지했다. 아래는 당시 기록이다.
+
 - 날짜: 2026-10-16
 - 변경: 설계 단계 자동 조회를 폐기하고 사용자 요청을 읽기 조건으로 삼는다.
 - 대상: `AGENTS.md`, `AGENTS.ko.md`, `CLAUDE.md`, `.agents/skills/metaskill/SKILL.md`, `.agents/skills/tool-eval/SKILL.md`, `.agents/skills/harness-install/SKILL.md`, `REGISTRY.md`, `docs/adr/033-knowledge-source-routing.md`, `docs/adr/061-knowledge-notes-explicit-request.md`, `docs/README.md`, `docs/harness-changelog.md`

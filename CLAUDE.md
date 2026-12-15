@@ -15,9 +15,9 @@
   - review, verification, security audit → `team-review`
   - harness creation/improvement → `metaskill`
   - specs, reports, READMEs, runbooks, PR bodies → `doc-writer`; the diagram those owe (ordered exchange, state machine, branch, 4+-component structure) → `diagram`
-  - knowledge notes authored into the study vault → `vault-write`; read notes only on the user's explicit request (§7 clause 8)
   - missing `REGISTRY.md`, install, bootstrap → `harness-install`
   - tracked multi-session work or resume → `work-tracker`; manual local handoff → `/carryover`
+  - GitHub issue creation in a dashboard-read repo ("이슈 등록", follow-ups, bug reports) → `work-tracker` Flow 1, always an `epic` issue (§14)
   - subproject branch/PR → `branch-workflow`; post-merge deploy → `release`
   - all-project status → `project-status`
   - supplied article/page URL → `defuddle`; library/framework docs → `context7`

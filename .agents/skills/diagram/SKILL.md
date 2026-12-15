@@ -1,6 +1,6 @@
 ---
 name: diagram
-description: "Decide whether a document owes a diagram, then draw it in Mermaid and pre-check it. Use for 다이어그램, 시퀀스 다이어그램, 도식, 플로우차트, 상태도, 그림으로 설명, and whenever a spec, PR body, or work-tracker issue describes an ordered exchange, a state machine, or a conditional branch. Not for deciding what is true (evidence rules own that), not for study-vault notes (the nohdol-study `diagram` skill owns Obsidian targets), and not for adding a picture that restates a list. Re-run: diagram, mermaid, sequence diagram, 다이어그램, 시퀀스, 도식, 흐름도."
+description: "Decide whether a document owes a diagram, then draw it in Mermaid and pre-check it. Use for 다이어그램, 시퀀스 다이어그램, 도식, 플로우차트, 상태도, 그림으로 설명, and whenever a spec, PR body, or work-tracker issue describes an ordered exchange, a state machine, or a conditional branch. Not for deciding what is true (evidence rules own that), and not for adding a picture that restates a list. Re-run: diagram, mermaid, sequence diagram, 다이어그램, 시퀀스, 도식, 흐름도."
 ---
 
 # diagram — when a document owes a diagram, and how to draw one that survives
@@ -114,7 +114,6 @@ The diagram-type list is an **allowlist**, so a type a newer Mermaid adds report
 - **Do not send document content to an external rendering or image service** (§3 — that is a publication). A local renderer or nothing.
 - **A generated image is not a source.** When a picture comes from an image model rather than a renderer, record that provenance where the document can be read with it and say the image is illustrative.
 - **Redraw from the source, never by editing an SVG by hand.**
-- **Study-vault notes are not this skill's target** — the `nohdol-study` harness has its own `diagram` skill whose render target is Obsidian and whose escalation path includes JSON Canvas. This is a port of it (2026-08-03); the two are expected to diverge where their render targets do.
 
 ## with / without
 

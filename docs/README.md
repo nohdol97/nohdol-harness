@@ -60,8 +60,8 @@
 | [030](adr/030-english-harness-assets.md) | 2026-07-22 | 활성 | 모델-로드 하네스 자산 영어 단일 원본 전환 (§15 개정, 한글 뷰 3종 + 드리프트 가드, ADR·스펙·changelog는 한글 유지) |
 | [031](adr/031-codex-runtime-contract.md) | 2026-07-25 | 활성 | Codex 런타임 계약 실측 정렬 (32KiB 방어, 인라인 훅, trust, custom-agent 발행 확인) |
 | [032](adr/032-token-efficient-orchestration.md) | 2026-07-25 | 활성 | 토큰 효율형 오케스트레이션 (호출 예산·델타 재사용·세션 경계·상시 노출 예산) |
-| [033](adr/033-knowledge-source-routing.md) | 2026-07-26 | 부분 대체(→061) | 지식 소스 연결·근거 등급·반출 경계 유지, 설계 단계 자동 조회 폐기 |
-| [034](adr/034-vault-write-delegation.md) | 2026-07-28 | 활성 | vault 쓰기 경로 신설(`vault-write`)과 노트 계약 정본의 참조 위임 — 사본 없이 `nohdol-study` references를 런타임 참조, 부재 시 정지, index/log/hot 기록 필수 |
+| [033](adr/033-knowledge-source-routing.md) | 2026-07-26 | 대체(→061·074) | 지식 소스 연결·근거 등급·반출 경계 유지, 설계 단계 자동 조회 폐기 |
+| [034](adr/034-vault-write-delegation.md) | 2026-07-28 | 대체(→074) | vault 쓰기 경로 신설(`vault-write`)과 노트 계약 정본의 참조 위임 — 사본 없이 `nohdol-study` references를 런타임 참조, 부재 시 정지, index/log/hot 기록 필수 |
 | [035](adr/035-subproject-worktree-workflow.md) | 2026-07-29 | 활성(→052) | 개인·사내 하위 프로젝트 worktree 워크플로. ADR 043의 사내 예외는 052가 철회 |
 | [036](adr/036-ownership-boundary-placement-and-vocabulary.md) | 2026-08-02 | 활성 | 소유권 경계를 둘로 분할 — 규칙(영역 표·중단 게이트)은 프로젝트 저장소에 중립 어휘(`공용`/`배포처`)로, 역할 배정만 하위 하네스에. `carry-in.md` → `site-setup.md` |
 | [037](adr/037-tier-gate-dispatch-enforcement.md) | 2026-08-03 | **대체됨 → 040** | 티어 매핑의 실행 계층 승격 — 발행 시 `model` 미지정 차단(`tier-gate`), 값 판정 없음·`inherit`는 미지정 동치·fail-open. **판정 방향이 뒤집혔다**(발행 지점 강제라는 결정은 040이 유지) |
@@ -84,7 +84,7 @@
 | [054](adr/054-corporate-pi-workers.md) | 2026-10-05 | 폐기 → 055 | 사내 호스트 설계·검토와 내부 Pi 탐색·구현 병렬 위임 |
 | [055](adr/055-retire-corporate-pi-workers.md) | 2026-10-07 | 부분 대체(→062) | 사내 내부 Pi 위임 폐기·호스트 직접 수행 복원(직접 수행 부분은 062가 대체) |
 | [056](adr/056-retire-harness-review.md) | 2026-10-08 | 활성 | 일일·주간 하네스 리뷰 스킬과 자동 알림 제거, 수동 무결성 검사·관찰 신호 유지 |
-| [061](adr/061-knowledge-notes-explicit-request.md) | 2026-10-16 | 활성 | 지식 노트 자동 조회 폐기, 명시적 요청에만 읽기 |
+| [061](adr/061-knowledge-notes-explicit-request.md) | 2026-10-16 | 대체(→074) | 지식 노트 자동 조회 폐기, 명시적 요청에만 읽기 |
 | [062](adr/062-corporate-dispatch-unblocked.md) | 2026-11-24 | 활성 | **사내 호스트의 서브에이전트 발행 차단 해제**(042·038·046 대체) — 프로필은 발행·검증의 판정 입력이 아니다. `dispatch-gate`·`read_profile` 삭제, 사내 루트 수정 금지·반출 제한·내부 Pi 위임 폐기는 유지 |
 | [063](adr/063-retire-autoloop.md) | 2026-11-24 | 활성 | **autoloop 스킬 폐기**(025·047~050 대체) — 스킬·드라이버·대시보드 삭제, 라우팅·규칙 언급 제거. `_workspace/autoloop/` 정리 예외는 기존 실행 상태 보호를 위해 유지 |
 | [064](adr/064-session-merge-and-continuous-run.md) | 2026-11-25 | 활성(에픽 태스크의 시험 조건은 071이 개정) | **세션 직접 머지·연속 진행을 모든 프로젝트로 확대** — 독립 리뷰 PASS와 전체 시험 통과 뒤 CI를 기다리지 않고 머지, 프로젝트·설치 프로필 구분 없음. §3·브랜치 보호·반출 제한은 유지 |
@@ -96,6 +96,7 @@
 | [071](adr/071-epic-task-targeted-verification.md) | 2026-12-07 | 활성 | **에픽 태스크는 대상 시험·한정 리뷰, 전체 검증은 에픽 마감에 한 번** — 에픽 태스크 PR은 완료 기준·관련 시험·정적 검사만 돌리고 Solo 리뷰(필수 수정은 기준 미충족·정확성·보안·데이터 손실·§3, 나머지는 `최종 리뷰 이월`). 에픽을 끝내는 PR이 전체 시험과 에픽 전체 리뷰를 돌리고 `최종 검증` 코멘트가 있어야 에픽을 닫음 |
 | [072](adr/072-retire-evolution-signals.md) | 2026-12-11 | 활성 | **진화 트리거 4신호 체계 폐기** — AGENTS.md 8절의 신호 표·판단 적용 문단을 지우고, 절 번호는 유지한 채 교훈 기록만 남김(제목 「Lessons」). `.agents/projects/**` 삭제·외부 도구 제거 확인과 `사내` 대기열은 보존. 하네스 개선은 사용자 요청과 관찰된 결함에서 시작. 지연 생성(ADR 007)과 실측 실패 하한은 유지 |
 | [073](adr/073-harness-edit-implement-model.md) | 2026-12-11 | 활성(같은 날 개정) | **정밀도가 핵심인 수정의 구현은 상위 모델로** — 정확성이 문장·조건·술어 하나의 범위에 달린 implement 발행(하네스 자산·스펙·권한·게이트·데이터 손실 관련 코드 등, 기준은 `orchestrate` 「Precision edits」)은 `[precision-edit]`를 달고 `tier-gate`가 「등급 모델」의 `precision-edit` 줄(이 설치처 `opus` → 대체 `fable`)로 판정. review mode·다른 티어·Codex·줄 없는 설치처엔 미적용, 경량 금지 무변경. 개정: 기준을 위치(하네스 자산)에서 수정의 성격으로(사용자 정정) |
+| [074](adr/074-retire-knowledge-vault.md) | 2026-12-15 | 활성 | **지식 vault 읽기 계약과 `vault-write` 폐지** — AGENTS.md 7절 8항, `vault-write` 스킬, `harness-install`의 지식 소스 감지·질문·REGISTRY 절, `metaskill`·`tool-eval`·`diagram`의 vault 관련 문장 삭제. ADR 033·034·061 대체 |
 
 **대체 체인**: tdd-gate는 008(Claude Code 한정 PreToolUse) → 014(git 계층 추가, 도구 무관) → 015(git 계층 단일화, PreToolUse 제거)로 진화했고, 예외 경로의 `dev/` 항목은 024로 제거됐다. 008·014의 나머지 결정(차단 지점·fail-open·나머지 예외·commit-msg 선택·전역 hooksPath 등)은 유효하다. Codex 훅은 019(SessionStart 병행) → 029(파리티 기본값) → 031(인라인 설정·trust·실측 계약)로 정렬됐다. 그 밖의 부분 대체: 티어 모델명·REGISTRY.md 추적은 001·004 → 005(탈모델명·미추적), CLAUDE.md 산문 포인터·변경 이력 위치는 001 → 021(`@AGENTS.md` 임포트·changelog 분리), 공용 Markdown agent를 Codex가 직접 읽는 가정은 001 → 027(역할 원본 유지+TOML 어댑터), `project/`·`dev/` 미추적은 002 → 024(`dev/` 제거).
 
