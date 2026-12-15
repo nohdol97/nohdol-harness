@@ -232,8 +232,8 @@ function iconPairingProblems(root: RNode): string[] {
   walk(root, []);
   return out;
 }
-const view = (prs: PrsOutput | undefined, filter: PrFilter = PR_FILTER, onFilter: (f: PrFilter) => void = () => {}, startOpen = false) =>
-  renderScreen({ screen: { component: "MyPrs", props: { filter, onFilter, startOpen } }, data: { prs }, now: new Date(NOW).toISOString() });
+const view = (prs: PrsOutput | undefined, filter: PrFilter = PR_FILTER, onFilter: (f: PrFilter) => void = () => {}, startOpen = false, compact = false) =>
+  renderScreen({ screen: { component: "MyPrs", props: { filter, onFilter, startOpen } }, data: { prs }, now: new Date(NOW).toISOString(), compact });
 const rowOf = (r: Rendered, number: number, repo = "o/r") => r.byTestID("pr-row").find((n) => n.label === `${repo} PR #${number}`)!;
 const texts = (n: RNode) => all(n).filter((x) => x.type === "Text").map((x) => x.text);
 
@@ -247,7 +247,7 @@ test("MP-C7 (MP-R10·R12): rows carry the state icon and phrase, #n, the title, 
   for (const want of ["열림", "제목 7", "#7 · o/r · 에픽 #2 · 10분 전", "GitHub"]) assert.ok(texts(seven).includes(want), `row 7 has 「${want}」: ${texts(seven)}`);
   assert.ok(texts(rowOf(r, 5)).includes("머지됨") && all(rowOf(r, 5)).some((n) => n.attrs["data-icon"] === "GitMerge"));
   assert.ok(texts(rowOf(r, 6)).includes("닫힘") && all(rowOf(r, 6)).some((n) => n.attrs["data-icon"] === "GitPullRequestClosed"));
-  assert.ok(all(seven).some((n) => n.type === "Text" && n.text === "제목 7" && n.attrs["data-lines"] === "2"), "the title is capped at 2 lines");
+  assert.ok(all(seven).some((n) => n.type === "Text" && n.text === "제목 7" && n.attrs["data-lines"] === undefined), "the title has no line cap (MP-R10 ③, 2026-12-15 모바일 개정)");
   r.press(all(seven).find((n) => n.type === "Pressable" && n.label === "PR #7 GitHub")!);
   assert.deepEqual(r.calls.openExternalUrl, ["https://github.com/o/r/pull/7"]);
   const app = rowOf(r, 4, "ghe.example.com/t/app");
@@ -418,7 +418,7 @@ test("MP-C15 (MP-R18): pressing a github.com row opens its PR on the web; the Gi
   const out: PrsOutput = { repos: { ...OUT.repos, value: [...(OUT.repos as { value: RepoEntry[] }).value, ghe] } as PrsOutput["repos"] };
   const r = await view(out);
   const link = all(rowOf(r, 3, "o/web")).find((n) => n.type === "Pressable" && n.role === "link")!;
-  assert.equal(link.label, "머지됨 제목 3 · #3 · web · 1분 전 — 웹에서 열기", "the name carries the visible state, title and meta (WCAG 2.5.3)");
+  assert.equal(link.label, "제목 3 · 머지됨 · #3 · web · 1분 전 — 웹에서 열기", "the name carries the visible state, title and meta (WCAG 2.5.3)");
   assert.ok(all(link).some((n) => n.type === "Text" && n.text === "제목 3"), "the title is inside the link");
   r.press(link);
   assert.deepEqual(r.calls.openExternalUrl, ["https://github.com/o/web/pull/3"]);
@@ -445,9 +445,9 @@ test("MP-C16 (MP-R19): the meta line — #n · project · epics · last activity
   const r = await view(OUT);
   const seven = rowOf(r, 7);
   const title = all(seven).find((n) => n.type === "Text" && n.text === "제목 7")!;
-  assert.deepEqual([title.style["font-size"] ?? title.style.fontSize, title.style["font-weight"] ?? title.style.fontWeight, title.attrs["data-lines"]], ["15px", "600", "2"]);
+  assert.deepEqual([title.style["font-size"] ?? title.style.fontSize, title.style["font-weight"] ?? title.style.fontWeight, title.attrs["data-lines"] ?? null], ["15px", "600", null], "the title has no line limit (MP-D12)");
   const line = all(seven).find((n) => n.type === "Text" && n.text === "#7 · o/r · 에픽 #2 · 10분 전")!;
-  assert.deepEqual([line.style["font-size"] ?? line.style.fontSize, line.style.color, line.attrs["data-lines"]], ["12px", THEME.colors.foregroundMuted, "1"]);
+  assert.deepEqual([line.style["font-size"] ?? line.style.fontSize, line.style.color, line.attrs["data-lines"] ?? null], ["12px", THEME.colors.foregroundMuted, null], "the meta line wraps too");
   assert.equal(r.byTestID("pr-sep").length, r.byTestID("pr-row").length - 1);
   for (const t of fixedTexts(r.root)) assert.ok([...t.text].length <= 12, `「${t.text}」 (B2: 12 max)`);
   assert.deepEqual(iconPairingProblems(r.root), []);
@@ -463,4 +463,33 @@ test("MP-C17 (MP-R20): a repository answering 100 PRs carries no truncated flag,
   const r = await view(out);
   assert.equal(r.byTestID("warn").length, 0);
   assert.equal(all(r.root).some((n) => n.type === "Text" && n.text.includes("100개")), false);
+});
+
+// ---- 2026-12-15 모바일 개정: MP-C18 ----
+
+test("MP-C18 (MP-R19 ①~③): the title has its own full-width line, the state leads the meta line, and the compact layout drops the GitHub button", async () => {
+  const ghe = repoOk("ghe.example.com/t/app", "app", [{ ...item(4, at(3), "CLOSED", "ghe.example.com/t/app"), url: "https://ghe.example.com/t/app/pull/4" }]);
+  const out: PrsOutput = { repos: { ...OUT.repos, value: [...(OUT.repos as { value: RepoEntry[] }).value, ghe] } as PrsOutput["repos"] };
+  const parentOf = (root: RNode, node: RNode) => all(root).find((n) => n.children.includes(node))!;
+  for (const compact of [false, true]) {
+    const r = await view(out, PR_FILTER, () => {}, false, compact);
+    const seven = rowOf(r, 7);
+    const title = all(seven).find((n) => n.type === "Text" && n.text === "제목 7")!;
+    assert.equal(title.attrs["data-lines"] ?? null, null, `compact=${compact}: no line limit on the title`);
+    const meta = all(seven).find((n) => n.type === "Text" && n.text === "#7 · o/r · 에픽 #2 · 10분 전")!;
+    const line = parentOf(seven, meta);
+    const column = parentOf(seven, title);
+    assert.equal(column.style["flex-direction"], "column", `compact=${compact}: the title's container is not a row`);
+    assert.ok(column.children.indexOf(title) < column.children.indexOf(line), `compact=${compact}: the title sits on its own line above the state + meta line`);
+    assert.equal(line.style["flex-direction"], "row");
+    const tag = line.children.findIndex((c) => all(c).some((n) => n.attrs["data-icon"] === "GitPullRequest") && all(c).some((n) => n.type === "Text" && n.text === "열림"));
+    assert.ok(tag >= 0 && tag < line.children.indexOf(meta), `compact=${compact}: icon + 「열림」 lead the meta line`);
+    assert.equal(all(seven).some((n) => n.label === "PR #7 GitHub"), !compact, `compact=${compact}: the GitHub button only in the wide layout`);
+    assert.ok(texts(rowOf(r, 4, "ghe.example.com/t/app")).includes("https://ghe.example.com/t/app/pull/4"), `compact=${compact}: GHE address shown`);
+    if (compact) {
+      const link = all(seven).find((n) => n.type === "Pressable" && n.role === "link")!;
+      r.press(link);
+      assert.deepEqual(r.calls.openExternalUrl, ["https://github.com/o/r/pull/7"]);
+    }
+  }
 });

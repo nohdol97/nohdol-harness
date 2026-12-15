@@ -80,7 +80,7 @@ function RelayScreen({ theme, layout, navigation }: PluginScreenProps) {
         </EpicDetail>
       ) : null}
       {tab === "approvals" ? <Approvals {...common} onOpenEpic={open} /> : null}
-      {tab === "prs" ? <MyPrs colors={colors} now={now} filter={prFilter} onFilter={setPrFilter} /> : null}
+      {tab === "prs" ? <MyPrs colors={colors} compact={layout.compact} now={now} filter={prFilter} onFilter={setPrFilter} /> : null}
     </ScrollView>
   );
 }
