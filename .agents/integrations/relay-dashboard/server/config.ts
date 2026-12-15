@@ -6,7 +6,7 @@ import { osPath, validPaseoCli } from "./executor";
 // Plugin settings (spec R3, R77) and the repository list (R59, R74–R76). Each key is checked on its own so one bad key
 // only blanks its area (C17).
 
-export const MAX_REPOSITORIES = 20;
+export const MAX_REPOSITORIES = 60;
 // GitHub logins, plus `_` for GHE managed-user logins (`handle_shortcode`, R74 ③): alphanumeric first, at most 39.
 const LOGIN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,38}$/;
 /** `REGISTRY.md` larger than this is not read (R74 ②). */
@@ -217,7 +217,7 @@ export function validateConfig(raw: unknown): Config {
     ? readRegistry(harnessRoot.value)
     : { ok: false, detail: `${REGISTRY_SECTION} — ${harnessRoot.detail}` };
 
-  // R59·R76: the project repositories follow the rows, each once (GitHub names ignore case), cut at 20 from the end
+  // R59·R76: the project repositories follow the rows, each once (GitHub names ignore case), cut at 60 from the end
   // (D99). A row that is a project repository keeps its place and gets the first directory name (D110).
   const projects = new Map<string, string>();
   const listed = rows.ok ? rows.value.map((r) => r.repo) : [];

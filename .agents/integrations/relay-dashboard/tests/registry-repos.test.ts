@@ -131,14 +131,14 @@ test("C132 (R74 ①): with no repository at all the mock overview has repos [] a
 
 // ---- C133 (R74 ②·③): a wrong row blanks the whole list, a wrong login only its repository ----
 
-test("C133 (R74 ②): a wrong repository cell, duplicates, 21 rows, a row without the second cell, a directory or an over-1-MiB file — the whole list is 「설정 필요」 and no project repository is added", () => {
+test("C133 (R74 ②): a wrong repository cell, duplicates, 61 rows, a row without the second cell, a directory or an over-1-MiB file — the whole list is 「설정 필요」 and no project repository is added", () => {
   const big = registryText([{ repo: "o/r" }]) + "x".repeat(1024 * 1024);
   const UNREADABLE = "REGISTRY.md를 읽지 못함";
   const cases: [string, (root: string) => void, string][] = [
     ["wrong repository cell", (r) => writeRegistry(r, registryText([{ repo: "o/r" }, { repo: "not a repo" }])), "저장소 칸은"],
     ["case-only duplicate", (r) => writeRegistry(r, registryText([{ repo: "o/r" }, { repo: "O/R" }])), "같은 저장소가 두 번"],
     ["github.com/ duplicate", (r) => writeRegistry(r, registryText([{ repo: "github.com/o/r" }, { repo: "o/r" }])), "같은 저장소가 두 번"],
-    ["21 rows", (r) => writeRegistry(r, registryText(Array.from({ length: 21 }, (_, i) => ({ repo: `o/r${i}` })))), "최대 20개"],
+    ["61 rows", (r) => writeRegistry(r, registryText(Array.from({ length: 61 }, (_, i) => ({ repo: `o/r${i}` })))), "최대 60개"],
     ["row without the second cell", (r) => writeRegistry(r, "## 관제 저장소\n\n| 저장소 | 신뢰 로그인 |\n|---|---|\n| o/r | |\n| o/s |\n"), "2칸"],
     ["REGISTRY.md is a directory", (r) => mkdirSync(join(r, "REGISTRY.md")), UNREADABLE],
     ["over 1 MiB", (r) => writeFileSync(join(r, "REGISTRY.md"), big), UNREADABLE],
@@ -150,8 +150,8 @@ test("C133 (R74 ②): a wrong repository cell, duplicates, 21 rows, a row withou
     const out = list(root);
     assert.ok("error" in out && out.error!.includes(DETAIL) && out.error!.includes(why), `${name}: ${JSON.stringify(out)}`);
   }
-  const exactly20 = rootWith(registryText(Array.from({ length: 20 }, (_, i) => ({ repo: `o/r${i}` }))));
-  assert.equal(list(exactly20).repos?.length, 20, "20 rows are fine");
+  const exactly60 = rootWith(registryText(Array.from({ length: 60 }, (_, i) => ({ repo: `o/r${i}` }))));
+  assert.equal(list(exactly60).repos?.length, 60, "60 rows are fine");
 });
 
 test("C133 (R74 ②): a FIFO at REGISTRY.md is 「설정 필요」 at once, not a blocked read", () => {
@@ -247,13 +247,13 @@ test("C136 (R76·D110): a section row that is a project repository keeps its pla
   assert.deepEqual(config.trustedLogins(GHE), { ok: true, value: ["my-login"] });
 });
 
-test("C136 (R59·D110): the 20 cap keeps the section rows; a row matched by a later project directory still gets its name", () => {
-  const rows = Array.from({ length: 19 }, (_, i) => ({ repo: `s/${i}` }));
-  const projects: Record<string, string> = { p0: "https://github.com/o/p0.git", p1: "https://github.com/o/p1.git", p2: "https://github.com/s/18.git" };
+test("C136 (R59·D110): the 60 cap keeps the section rows; a row matched by a later project directory still gets its name", () => {
+  const rows = Array.from({ length: 59 }, (_, i) => ({ repo: `s/${i}` }));
+  const projects: Record<string, string> = { p0: "https://github.com/o/p0.git", p1: "https://github.com/o/p1.git", p2: "https://github.com/s/58.git" };
   const out = list(rootWith(registryText(rows), projects));
-  assert.equal(out.repos?.length, 20);
-  assert.deepEqual(out.repos?.slice(-2), ["s/18", "o/p0"]);
-  assert.deepEqual(out.projects, { "o/p0": "p0", "s/18": "p2" });
+  assert.equal(out.repos?.length, 60);
+  assert.deepEqual(out.repos?.slice(-2), ["s/58", "o/p0"]);
+  assert.deepEqual(out.projects, { "o/p0": "p0", "s/58": "p2" });
 });
 
 test("R59: a bad harnessRoot makes the list 「설정 필요」", () => {

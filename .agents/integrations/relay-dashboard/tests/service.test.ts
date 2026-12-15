@@ -250,7 +250,7 @@ test("C17: each failing source makes only its own area unknown", async () => {
     const { root, world } = build();
     const { out } = await cardOf({ harnessRoot: root, repositories: ["bad repo"] }, world);
     assert.equal(reasonOf(out.repos), "github:설정 필요");
-    const tooMany = Array.from({ length: 21 }, (_, i) => `o/r${i}`);
+    const tooMany = Array.from({ length: 61 }, (_, i) => `o/r${i}`);
     assert.equal(reasonOf((await cardOf({ harnessRoot: root, repositories: tooMany }, world)).out.repos), "github:설정 필요");
   }
   {

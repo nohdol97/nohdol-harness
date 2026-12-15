@@ -58,16 +58,16 @@ test("C109 (R59·R76): a repository already in the section stays once, in its pl
   assert.deepEqual(repositories({ harnessRoot: root, repositories: ["o/r"] }), { repos: ["o/r", "o/b"], projects: { "o/r": "a", "o/b": "b" } });
 });
 
-test("C109 (R59·D99): the union is cut at 20 — the settings stay, the later project repositories drop", () => {
+test("C109 (R59·D99): the union is cut at 60 — the settings stay, the later project repositories drop", () => {
   const dirs: Record<string, string> = {};
-  for (let i = 0; i < 25; i++) dirs[`p${String(i).padStart(2, "0")}`] = origin(`https://github.com/o/p${i}.git`);
+  for (let i = 0; i < 65; i++) dirs[`p${String(i).padStart(2, "0")}`] = origin(`https://github.com/o/p${i}.git`);
   const root = projectRoot(dirs);
   const settings = ["s/1", "s/2", "s/3"];
   const out = repositories({ harnessRoot: root, repositories: settings });
   assert.ok(out.repos);
-  assert.equal(out.repos.length, 20);
+  assert.equal(out.repos.length, 60);
   assert.deepEqual(out.repos.slice(0, 3), settings);
-  assert.deepEqual(out.repos.slice(3), Array.from({ length: 17 }, (_, i) => `o/p${i}`));
+  assert.deepEqual(out.repos.slice(3), Array.from({ length: 57 }, (_, i) => `o/p${i}`));
 });
 
 test("C109 (R59·R74): a bad harnessRoot makes the list 「설정 필요」; bad section rows are 「설정 필요」 even with project repositories; no row is fine", () => {
