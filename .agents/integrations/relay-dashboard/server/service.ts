@@ -522,7 +522,7 @@ export function createService({ exec, readSettings, now = Date.now, files = file
       const epics = issues.ok ? trustedEpics(issues.value, trusted.value) : null;
       return {
         repo, project,
-        prs: present({ ...list, value: { items: myPrs(repo, list.value, trusted.value, epics), truncated: list.value.length >= PR_LIMIT, epicsKnown: epics !== null } }, at),
+        prs: present({ ...list, value: { items: myPrs(repo, list.value, trusted.value, epics), epicsKnown: epics !== null } }, at),
       };
     }));
     return { repos: { state: "fresh", source: "github", checkedAt: new Date(at).toISOString(), value } };

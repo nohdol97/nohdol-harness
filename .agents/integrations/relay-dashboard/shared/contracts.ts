@@ -141,7 +141,7 @@ export const epicRpc = defineRpc({
   }),
 });
 
-// The 「내 PR」 view (spec 2026-12-15-relay-my-prs MP-R1·R4·R5): each listed repository's PRs by a trusted login, in R59 order.
+// The 「내 PR」 view (spec 2026-12-15-relay-my-prs MP-R1·R4·R20): each listed repository's PRs by a trusted login, in R59 order.
 const myPr = z.strictObject({ number: issueNumber, title: text, state: text, url: text, updatedAt: time, epics: z.array(issueNumber) });
 
 export const prsRpc = defineRpc({
@@ -151,8 +151,8 @@ export const prsRpc = defineRpc({
     repos: sourced(z.array(z.strictObject({
       repo,
       project: z.string().nullable(),
-      /** `truncated`: the list hit the PR limit (MP-R5); `epicsKnown`: false when the epic issue list was unread (MP-R4). */
-      prs: sourced(z.strictObject({ items: z.array(myPr), truncated: z.boolean(), epicsKnown: z.boolean() })),
+      /** `epicsKnown`: false when the epic issue list was unread (MP-R4). No truncation flag (MP-R20). */
+      prs: sourced(z.strictObject({ items: z.array(myPr), epicsKnown: z.boolean() })),
     }))),
   }),
 });

@@ -47,8 +47,8 @@ export interface PrRow {
   url: string | null;
   /** The address shown as text when it is not a github.com link (MP-R10 ⑦). */
   address: string | null;
-  epics: string | null;
-  ago: string;
+  /** MP-R19 ②: `#n · <project> · 에픽 #m · <last activity>`, absent parts dropped with their separator. */
+  meta: string;
   dim: boolean;
 }
 
@@ -70,8 +70,7 @@ export function prList(out: PrsOutput, filter: PrFilter, now: number): { rows: P
       notes.push(`${name}: ${unknownLabel(e.prs.reason)}`);
       return;
     }
-    const { items, truncated, epicsKnown } = e.prs.value;
-    if (truncated) notes.push(`${name}: PR 100개 넘음 — 오래된 PR은 빠졌을 수 있음`);
+    const { items, epicsKnown } = e.prs.value;
     if (!epicsKnown) notes.push(`${name}: 에픽 연결 확인 안 됨`);
     const dim = staleAt(e.prs, now);
     for (const pr of items) {
@@ -79,8 +78,10 @@ export function prList(out: PrsOutput, filter: PrFilter, now: number): { rows: P
       const url = githubUrl(pr.url);
       rows.push({
         key: `${e.repo}#${pr.number}`, repo: e.repo, project: name, number: pr.number, title: pr.title, icon: PR_ICON(pr.state),
-        url, address: url ? null : pr.url, epics: pr.epics.length ? `에픽 ${pr.epics.map((n) => `#${n}`).join(", ")}` : null,
-        ago: ago(pr.updatedAt, now), dim, order, time: time(pr.updatedAt),
+        url, address: url ? null : pr.url, dim, order, time: time(pr.updatedAt),
+        meta: [
+          `#${pr.number}`, showProject ? name : null, pr.epics.length ? `에픽 ${pr.epics.map((n) => `#${n}`).join(", ")}` : null, ago(pr.updatedAt, now),
+        ].filter((part) => part !== null).join(" · "),
       });
     }
   });

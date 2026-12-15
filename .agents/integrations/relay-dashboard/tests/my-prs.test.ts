@@ -13,6 +13,7 @@ import { createService } from "../server/service";
 import { prsRpc, type PrsOutput } from "../shared/contracts";
 import { ago, fakeRunner, harnessRoot, MIN, viaRegistry, type Reply } from "./helpers";
 import { renderScreen, type RNode, type Rendered } from "./render/render";
+import { THEME } from "./render/theme";
 
 // Spec docs/specs/2026-12-15-relay-my-prs.md: the 「내 PR」 view — MP-C1·C2·C3·C5~C9 (MP-C4 is in index.test.ts).
 
@@ -98,7 +99,6 @@ test("MP-C1 (MP-R1·R3·R4·R6): trusted authors only, epic links by closing ref
   assert.deepEqual(epics, { 10: [1], 11: [4], 13: [], 14: [], 15: [], 16: [] },
     "closing reference and body keyword link; a non-epic number, a stranger's epic, another repository and a title alone do not");
   assert.equal(mine.epicsKnown, true);
-  assert.equal(mine.truncated, false);
   const p16 = mine.items.find((i) => i.number === 16)!;
   assert.deepEqual([p16.title, p16.state, p16.url, p16.updatedAt], ["fix 「비공개 1줄 숨김」", "MERGED", `https://github.com/${REPO}/pull/16`, ago(NOW, 16 * MIN)]);
   assert.equal(JSON.stringify(out).includes("PRSECRET"), false);
@@ -112,13 +112,7 @@ test("MP-C1 (MP-R1): an unusable repository list is 「설정 필요」 and runs
   assert.equal(calls.length, 0);
 });
 
-test("MP-C2 (MP-R5·R4): a list as long as the limit is truncated; an unreadable issue list keeps the PRs but marks epic links unknown", async () => {
-  for (const [count, truncated] of [[100, true], [99, false]] as const) {
-    const world = new World();
-    world.prs[REPO] = Array.from({ length: count }, (_, i) => pr(REPO, i + 1));
-    const repos = fresh<RepoEntry[]>(prsRpc.output.parse(await setup(world).service.prs()).repos);
-    assert.equal(fresh<Prs>(repos[0].prs).truncated, truncated, String(count));
-  }
+test("MP-C2 (MP-R4): an unreadable issue list keeps the PRs but marks epic links unknown", async () => {
   const world = new World();
   world.issues[REPO] = [epicIssue(1)];
   world.prs[REPO] = [pr(REPO, 10, { closingIssuesReferences: [closing(REPO, 1)] })];
@@ -158,7 +152,7 @@ const item = (number: number, updatedAt: string, state = "OPEN", repo = "o/r", e
   number, title: `제목 ${number}`, state, url: `https://github.com/${repo}/pull/${number}`, updatedAt, epics,
 });
 const repoOk = (repo: string, project: string | null, items: ReturnType<typeof item>[], extra: Partial<Prs> = {}, checkedAt = new Date(NOW).toISOString()) => ({
-  repo, project, prs: { state: "fresh" as const, source: "github" as const, checkedAt, value: { items, truncated: false, epicsKnown: true, ...extra } },
+  repo, project, prs: { state: "fresh" as const, source: "github" as const, checkedAt, value: { items, epicsKnown: true, ...extra } },
 });
 const OUT: PrsOutput = {
   repos: {
@@ -192,21 +186,19 @@ test("MP-C5 (MP-R8): project and state filters, alone and together; the options 
   assert.deepEqual(PR_FILTER, { project: ALL_PROJECTS, state: "all" });
 });
 
-test("MP-C6 (MP-R11): per-repository notes in R59 order — unknown, truncated, epic links unknown — narrowed by the project filter", () => {
+test("MP-C6 (MP-R11): per-repository notes in R59 order — unknown, epic links unknown — narrowed by the project filter", () => {
   const out: PrsOutput = {
     repos: {
       state: "fresh", source: "github", checkedAt: OUT.repos.checkedAt, value: [
-        repoOk("o/r", null, [item(1, at(1))], { truncated: true, epicsKnown: false }),
+        repoOk("o/r", null, [item(1, at(1))], { epicsKnown: false }),
         { repo: "o/down", project: "down", prs: { state: "unknown", source: "github", checkedAt: OUT.repos.checkedAt, reason: "확인 안 됨", detail: "gh: failed 1" } },
-        repoOk("o/web", "web", [item(2, at(2), "OPEN", "o/web")], { truncated: true }),
+        repoOk("o/web", "web", [item(2, at(2), "OPEN", "o/web")]),
       ],
     },
   };
   assert.deepEqual(prList(out, PR_FILTER, NOW).notes, [
-    "o/r: PR 100개 넘음 — 오래된 PR은 빠졌을 수 있음",
     "o/r: 에픽 연결 확인 안 됨",
     "down: 확인 안 됨",
-    "web: PR 100개 넘음 — 오래된 PR은 빠졌을 수 있음",
   ]);
   assert.deepEqual(prList(out, { ...PR_FILTER, project: "o/down" }, NOW).notes, ["down: 확인 안 됨"]);
   assert.deepEqual(keyOf(prList(out, PR_FILTER, NOW).rows), ["o/r#1", "o/web#2"], "the other repositories' rows still show");
@@ -252,15 +244,15 @@ test("MP-C7 (MP-R10·R12): rows carry the state icon and phrase, #n, the title, 
   assert.equal(r.byTestID("pr-row").length, 8);
   const seven = rowOf(r, 7);
   assert.deepEqual(all(seven).filter((n) => n.type === "Icon").map((n) => n.attrs["data-icon"]).slice(0, 1), ["GitPullRequest"]);
-  for (const want of ["열림", "#7", "제목 7", "o/r", "에픽 #2", "10분 전", "GitHub"]) assert.ok(texts(seven).includes(want), `row 7 has 「${want}」: ${texts(seven)}`);
+  for (const want of ["열림", "제목 7", "#7 · o/r · 에픽 #2 · 10분 전", "GitHub"]) assert.ok(texts(seven).includes(want), `row 7 has 「${want}」: ${texts(seven)}`);
   assert.ok(texts(rowOf(r, 5)).includes("머지됨") && all(rowOf(r, 5)).some((n) => n.attrs["data-icon"] === "GitMerge"));
   assert.ok(texts(rowOf(r, 6)).includes("닫힘") && all(rowOf(r, 6)).some((n) => n.attrs["data-icon"] === "GitPullRequestClosed"));
   assert.ok(all(seven).some((n) => n.type === "Text" && n.text === "제목 7" && n.attrs["data-lines"] === "2"), "the title is capped at 2 lines");
-  r.press(all(seven).find((n) => n.type === "Pressable")!);
+  r.press(all(seven).find((n) => n.type === "Pressable" && n.label === "PR #7 GitHub")!);
   assert.deepEqual(r.calls.openExternalUrl, ["https://github.com/o/r/pull/7"]);
   const app = rowOf(r, 4, "ghe.example.com/t/app");
   assert.equal(all(app).some((n) => n.type === "Pressable"), false, "a GHE address opens nothing");
-  assert.ok(texts(app).includes("https://ghe.example.com/t/app/pull/4") && texts(app).includes("app"));
+  assert.ok(texts(app).includes("https://ghe.example.com/t/app/pull/4") && texts(app).includes("#4 · app · 3분 전"));
   assert.equal(r.byTestID("fresh").length, 1, "one freshness mark (B1)");
   for (const t of fixedTexts(r.root)) assert.ok([...t.text].length <= 12, `「${t.text}」 (B2: 12 max)`);
   assert.deepEqual(iconPairingProblems(r.root), []);
@@ -268,18 +260,18 @@ test("MP-C7 (MP-R10·R12): rows carry the state icon and phrase, #n, the title, 
   assert.equal(ICON_NAMES.length, 45, "no new Lucide name");
   assert.equal(ACTION_ICON.prs.icon, "GitPullRequest");
   const narrowed = await view(out, { ...PR_FILTER, project: "o/r" });
-  assert.equal(texts(rowOf(narrowed, 7)).includes("o/r"), false, "one project chosen: no project name on rows");
-  assert.equal(texts(rowOf(narrowed, 5)).some((t) => t.startsWith("에픽")), false, "no epics, no epic text");
+  assert.equal(texts(rowOf(narrowed, 7)).some((t) => t.includes("o/r")), false, "one project chosen: no project name on rows");
+  assert.equal(texts(rowOf(narrowed, 5)).some((t) => t.includes("에픽")), false, "no epics, no epic text");
 });
 
 test("MP-C7 (MP-R11·R12·R13): notes as warn lines, stale rows dimmed, 「PR 없음」 for an empty list, loading without a value", async () => {
   const old = new Date(NOW - 11 * MIN).toISOString();
   const out: PrsOutput = { repos: { state: "fresh", source: "github", checkedAt: old, value: [
-    repoOk("o/r", null, [item(1, at(20))], { truncated: true }, old),
+    repoOk("o/r", null, [item(1, at(20))], { epicsKnown: false }, old),
     repoOk("o/web", "web", [item(2, at(1), "OPEN", "o/web")]),
   ] } };
   const r = await view(out);
-  assert.ok(r.byTestID("warn").some((n) => n.text === "o/r: PR 100개 넘음 — 오래된 PR은 빠졌을 수 있음"));
+  assert.ok(r.byTestID("warn").some((n) => n.text === "o/r: 에픽 연결 확인 안 됨"));
   const dim = (n: RNode) => n.style.opacity === "0.5";
   assert.deepEqual([dim(rowOf(r, 1)), dim(rowOf(r, 2, "o/web"))], [true, false], "the 11-minute-old repository's row is dimmed");
   const empty = await view(out, { ...PR_FILTER, state: "CLOSED" });
@@ -417,4 +409,58 @@ test("MP-C14 (MP-R17): the 「내 PR」 value outlives the gc window that drops 
   assert.equal(r.byTestID("loading").length, 0);
   assert.equal(r.byTestID("pr-row").length, 1);
   assert.equal(rowOf(r, 1).style.opacity, "0.5");
+});
+
+// ---- 2026-12-15 보기 개정: MP-C15·C16·C17 ----
+
+test("MP-C15 (MP-R18): pressing a github.com row opens its PR on the web; the GitHub button stays; a GHE row is not a link", async () => {
+  const ghe = repoOk("ghe.example.com/t/app", "app", [{ ...item(4, at(3), "CLOSED", "ghe.example.com/t/app"), url: "https://ghe.example.com/t/app/pull/4" }]);
+  const out: PrsOutput = { repos: { ...OUT.repos, value: [...(OUT.repos as { value: RepoEntry[] }).value, ghe] } as PrsOutput["repos"] };
+  const r = await view(out);
+  const link = all(rowOf(r, 3, "o/web")).find((n) => n.type === "Pressable" && n.role === "link")!;
+  assert.equal(link.label, "머지됨 제목 3 · #3 · web · 1분 전 — 웹에서 열기", "the name carries the visible state, title and meta (WCAG 2.5.3)");
+  assert.ok(all(link).some((n) => n.type === "Text" && n.text === "제목 3"), "the title is inside the link");
+  r.press(link);
+  assert.deepEqual(r.calls.openExternalUrl, ["https://github.com/o/web/pull/3"]);
+  assert.deepEqual(r.calls.rpc, []);
+  assert.ok(all(rowOf(r, 3, "o/web")).some((n) => n.label === "PR #3 GitHub"), "the GitHub button stays");
+  const app = rowOf(r, 4, "ghe.example.com/t/app");
+  assert.equal(all(app).some((n) => n.type === "Pressable"), false, "no link, no button");
+  assert.ok(texts(app).includes("https://ghe.example.com/t/app/pull/4"));
+});
+
+test("MP-C16 (MP-R19): the meta line — #n · project · epics · last activity, absent parts dropped — and the row's type sizes and separators", async () => {
+  const meta = (filter: Partial<PrFilter>) => Object.fromEntries(prList(OUT, { ...PR_FILTER, ...filter }, NOW).rows.map((row) => [row.key, row.meta]));
+  assert.equal(meta({})["o/r#7"], "#7 · o/r · 에픽 #2 · 10분 전");
+  assert.equal(meta({})["o/web#3"], "#3 · web · 1분 전");
+  assert.equal(meta({ project: "o/r" })["o/r#5"], "#5 · 30분 전");
+  assert.equal(meta({ project: "o/r" })["o/r#7"], "#7 · 에픽 #2 · 10분 전");
+  assert.equal(meta({})["o/r#9"], "#9 · o/r · 시각 확인 안 됨");
+  const one = (updatedAt: string, epics: number[] = []) => {
+    const out: PrsOutput = { repos: { ...OUT.repos, value: [repoOk("o/r", null, [item(1, updatedAt, "OPEN", "o/r", epics)])] } as PrsOutput["repos"] };
+    return prList(out, { ...PR_FILTER, project: "o/r" }, NOW).rows[0].meta;
+  };
+  assert.deepEqual([one(ago(NOW, 20_000)), one(at(59)), one(at(3 * 60)), one(at(2 * 24 * 60)), one(at(1), [1, 4])],
+    ["#1 · 방금", "#1 · 59분 전", "#1 · 3시간 전", "#1 · 2일 전", "#1 · 에픽 #1, #4 · 1분 전"]);
+  const r = await view(OUT);
+  const seven = rowOf(r, 7);
+  const title = all(seven).find((n) => n.type === "Text" && n.text === "제목 7")!;
+  assert.deepEqual([title.style["font-size"] ?? title.style.fontSize, title.style["font-weight"] ?? title.style.fontWeight, title.attrs["data-lines"]], ["15px", "600", "2"]);
+  const line = all(seven).find((n) => n.type === "Text" && n.text === "#7 · o/r · 에픽 #2 · 10분 전")!;
+  assert.deepEqual([line.style["font-size"] ?? line.style.fontSize, line.style.color, line.attrs["data-lines"]], ["12px", THEME.colors.foregroundMuted, "1"]);
+  assert.equal(r.byTestID("pr-sep").length, r.byTestID("pr-row").length - 1);
+  for (const t of fixedTexts(r.root)) assert.ok([...t.text].length <= 12, `「${t.text}」 (B2: 12 max)`);
+  assert.deepEqual(iconPairingProblems(r.root), []);
+});
+
+test("MP-C17 (MP-R20): a repository answering 100 PRs carries no truncated flag, and the view shows no 100-limit line", async () => {
+  const world = new World();
+  world.prs[REPO] = Array.from({ length: 100 }, (_, i) => pr(REPO, i + 1));
+  const out = prsRpc.output.parse(await setup(world).service.prs());
+  const repos = fresh<RepoEntry[]>(out.repos);
+  assert.equal("truncated" in fresh<Prs>(repos[0].prs), false);
+  assert.equal(fresh<Prs>(repos[0].prs).items.length, 100);
+  const r = await view(out);
+  assert.equal(r.byTestID("warn").length, 0);
+  assert.equal(all(r.root).some((n) => n.type === "Text" && n.text.includes("100개")), false);
 });
