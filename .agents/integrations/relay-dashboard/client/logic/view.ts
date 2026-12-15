@@ -338,7 +338,7 @@ export function overviewGroups(cards: Card[]): { id: "need" | "active" | "done";
 
 // 2026-11-30 묶음·보관 revision (R82~R88, D114~D121): grouping, expansion, search and the archive on the overview.
 
-/** The overview's own memory while the screen is up (D116): never saved, so a new screen starts from `OVERVIEW_UI`. */
+/** The overview's own memory (D116): never saved; all but the folds (`open`) outlive the screen beside the last view (MP-R22). */
 export interface OverviewUi {
   mode: "project" | "status";
   /** The last press of each section head, by `<mode>:<section key>` (R84 ①). */

@@ -8,7 +8,7 @@ export { ModelPicker } from "../../client/model-picker";
 export { ResumePanel } from "../../client/resume";
 export { ParallelPanel } from "../../client/parallel";
 export { keys } from "../../client/logic/keys";
-export { FIRST_VIEW, writeLastView } from "../../client/logic/last-view";
+export { FIRST_FILTERS, FIRST_VIEW, writeFilters, writeLastView } from "../../client/logic/last-view";
 export { OVERVIEW_UI } from "../../client/logic/view";
 export { queryClient } from "../../client/query";
 export { Screen } from "../../client/screen";

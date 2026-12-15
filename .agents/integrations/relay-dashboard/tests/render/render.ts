@@ -40,9 +40,12 @@ export interface RenderInput {
   remainingOnly?: boolean;
   /**
    * The screen drawn again after an unmount: the client module's last view (2026-11-30-relay-last-view LV-R1) stays as
-   * the earlier renders' presses left it. Absent, every render starts from the first view, like a fresh app load (LV-R5).
+   * the earlier renders' presses left it, filters included (2026-12-15-relay-my-prs MP-R22). Absent, every render starts
+   * from the first view and filters, like a fresh app load (LV-R5).
    */
   keepLastView?: boolean;
+  /** Filters written into the client module's memory before drawing (MP-R22), after the reset `keepLastView` skips. */
+  filters?: Record<string, unknown>;
   /** The `useSettings` state over a ready one with no keys, and what `save` answers (R128). */
   settings?: Record<string, unknown>;
   saveResult?: boolean;
@@ -85,7 +88,10 @@ const { createElement } = require("react");
 const { renderToStaticMarkup } = require("react-dom/server");
 const { QueryClientProvider } = require("@tanstack/react-query");
 
-interface Bundle { queryClient: any; keys: any; hostState: typeof hostState; writeLastView(view: unknown): void; FIRST_VIEW: unknown; [component: string]: any }
+interface Bundle {
+  queryClient: any; keys: any; hostState: typeof hostState; writeLastView(view: unknown): void; FIRST_VIEW: unknown;
+  writeFilters(filters: unknown): void; FIRST_FILTERS: unknown; [component: string]: any;
+}
 let bundled: Promise<Bundle> | undefined;
 
 function load(): Promise<Bundle> {
@@ -117,7 +123,11 @@ export async function renderScreen(input: RenderInput): Promise<Rendered> {
   const calls: Rendered["calls"] = { openApprovals: 0, openEpic: [], openAgent: [], openExternalUrl: [], parallel: [], remainingOnly: [], rpc: [], saves: [] };
   const epicKey = data.epic ? { repo: data.epic.repo, issue: data.epic.number } : input.epicKey;
   b.hostState.reset();
-  if (!input.keepLastView) b.writeLastView(b.FIRST_VIEW);
+  if (!input.keepLastView) {
+    b.writeLastView(b.FIRST_VIEW);
+    b.writeFilters(b.FIRST_FILTERS);
+  }
+  if (input.filters) b.writeFilters(input.filters);
   calls.openExternalUrl = b.hostState.externalUrls;
   calls.rpc = b.hostState.rpc;
   calls.saves = b.hostState.saves;

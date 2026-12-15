@@ -18,7 +18,7 @@ export function prsQuery<T>(read: () => Promise<T>) {
 export const ALL_PROJECTS = "*";
 export type PrState = "all" | "OPEN" | "MERGED" | "CLOSED";
 export interface PrFilter { project: string; state: PrState }
-/** MP-R8: the first value, kept while the screen is up (MP-D8). */
+/** MP-R8: the first value; remembered beside the last view (MP-R22). */
 export const PR_FILTER: PrFilter = { project: ALL_PROJECTS, state: "all" };
 
 export const STATE_OPTIONS: { id: PrState; label: string }[] = [
@@ -34,6 +34,11 @@ const nameOf = (e: Entry) => e.project ?? e.repo;
 /** MP-R8 ①: 전체 프로젝트, then every repository in R59 order, named by its accessible repository. */
 export function projectOptions(out: PrsOutput | undefined): { id: string; label: string; name?: string }[] {
   return [{ id: ALL_PROJECTS, label: "전체 프로젝트" }, ...(out ? entries(out) : []).map((e) => ({ id: e.repo, label: nameOf(e), name: e.repo }))];
+}
+
+/** MP-R24 ②: a remembered project the answer no longer lists draws as 전체 프로젝트; the memory itself is left alone. */
+export function shownFilter(filter: PrFilter, out: PrsOutput): PrFilter {
+  return projectOptions(out).some((o) => o.id === filter.project) ? filter : { ...filter, project: ALL_PROJECTS };
 }
 
 export interface PrRow {

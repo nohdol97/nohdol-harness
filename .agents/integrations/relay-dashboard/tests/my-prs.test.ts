@@ -591,3 +591,29 @@ test("MP-C21 (MP-R19 ③ wiring): the whole screen drawn compact shows the 「�
   writeLastView(FIRST_VIEW);
 });
 
+// ---- 2026-12-15 필터 기억 개정: MP-C24 ----
+
+test("MP-C24 (MP-R23·R24 ②): the remembered 「내 PR」 filters draw again; a project gone from the list shows 전체 without being forgotten; no RPC", async () => {
+  const draw = (prs: PrsOutput, keepLastView: boolean, filters?: Record<string, unknown>) =>
+    renderScreen({ screen: "screen", now: new Date(NOW).toISOString(), keepLastView, filters, data: { prs } });
+  const labels = (r: Rendered) => r.byTestID("pr-row").map((n) => n.label);
+  const select = (r: Rendered, id: string) => r.byTestID(`${id}-select`)[0]?.label;
+  const first = await draw(OUT, false, { prs: { project: "o/web", state: "MERGED" } });
+  first.press(first.byType("Pressable").find((b) => b.label === "내 PR")!);
+  const r = await draw(OUT, true);
+  assert.deepEqual(labels(r), ["o/web PR #3"]);
+  assert.deepEqual([select(r, "pr-project"), select(r, "pr-state")], ["프로젝트: web", "상태: 머지됨"]);
+  const noWeb: PrsOutput = { repos: { ...OUT.repos, value: (OUT.repos as { value: RepoEntry[] }).value.filter((e) => e.repo !== "o/web") } as PrsOutput["repos"] };
+  const gone = await draw(noWeb, true);
+  const merged = prList(noWeb, { ...PR_FILTER, state: "MERGED" }, NOW).rows.map((row) => `${row.repo} PR #${row.number}`);
+  assert.ok(merged.length > 0, "the fixture has merged rows elsewhere");
+  assert.deepEqual(labels(gone), merged, "every repository's merged rows");
+  assert.deepEqual([select(gone, "pr-project"), select(gone, "pr-state")], ["프로젝트: 전체 프로젝트", "상태: 머지됨"]);
+  assert.deepEqual(labels(await draw(OUT, true)), ["o/web PR #3"], "the project was not forgotten");
+  for (const x of [first, r, gone]) assert.deepEqual(x.calls.rpc, [], "no RPC");
+  const picked: PrFilter[] = [];
+  const open = await view(noWeb, { project: "o/web", state: "all" }, (f) => picked.push(f), true);
+  open.press(open.byTestID("pr-state-option").find((n) => n.text === "머지됨")!);
+  assert.deepEqual(picked, [{ project: "o/web", state: "MERGED" }], "changing the state while 전체 is shown keeps the remembered project");
+});
+

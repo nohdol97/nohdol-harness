@@ -6,10 +6,9 @@ import type { OverviewOutput } from "../shared/contracts";
 import { Approvals } from "./approvals";
 import { EpicDetail } from "./epic";
 import { ACTION_ICON, type IconEntry } from "./logic/icons";
-import { readLastView, writeLastView, type LastView } from "./logic/last-view";
-import { PR_FILTER, type PrFilter } from "./logic/prs";
+import { readFilters, readLastView, writeFilters, writeLastView, type Filters, type LastView } from "./logic/last-view";
 import { pendingBadge, TITLE } from "./logic/register";
-import { OVERVIEW_UI, type OverviewUi, type Sourced } from "./logic/view";
+import type { Sourced } from "./logic/view";
 import { Overview } from "./overview";
 import { ParallelSession } from "./parallel";
 import { MyPrs } from "./prs";
@@ -35,12 +34,12 @@ function RelayScreen({ theme, layout, navigation }: PluginScreenProps) {
   const open = (repo: string, issue: number) => show({ tab: "epic", selected: { repo, issue } });
   // The parallel panel (R48) belongs to the epic it was opened on; another epic's detail does not show it.
   const [parallel, setParallel] = useState<{ repo: string; issue: number; task: string } | null>(null);
-  // D116: the overview's grouping, presses, query and archive toggle last while the screen is up, across inner tabs.
-  const [overviewUi, setOverviewUi] = useState<OverviewUi>(OVERVIEW_UI);
-  // D123: the 「남은 것만」 checkbox (R92) is one value for every epic, kept across inner tabs, not saved (R5).
-  const [remainingOnly, setRemainingOnly] = useState(true);
-  // MP-R8·MP-D8: the 「내 PR」 filters last while the screen is up, across inner tabs.
-  const [prFilter, setPrFilter] = useState<PrFilter>(PR_FILTER);
+  // MP-R22·R23 (2026-12-15-relay-my-prs, revising D116·D123·MP-D8): each tab's filters open from the module memory beside
+  // the last view and write it back on every change — the overview's grouping, query and archive toggle (its section folds
+  // last only while the screen is up), the one 「남은 것만」 value every epic shares (R92), the 「내 PR」 filters. Never saved (R5).
+  const [overviewUi, setOverviewUi] = useRemembered("overview");
+  const [remainingOnly, setRemainingOnly] = useRemembered("remainingOnly");
+  const [prFilter, setPrFilter] = useRemembered("prs");
   const refresh = useRefresh(selected);
   const badge = pendingBadge(useApprovals().data);
   const overview = useOverview().data;
@@ -83,6 +82,12 @@ function RelayScreen({ theme, layout, navigation }: PluginScreenProps) {
       {tab === "prs" ? <MyPrs colors={colors} compact={layout.compact} now={now} filter={prFilter} onFilter={setPrFilter} /> : null}
     </ScrollView>
   );
+}
+
+/** One remembered filter (MP-R23): its first value from the module memory, every change written there before the state. */
+function useRemembered<K extends keyof Filters>(key: K): [Filters[K], (next: Filters[K]) => void] {
+  const [value, setValue] = useState<Filters[K]>(() => readFilters()[key]);
+  return [value, (next) => { writeFilters({ [key]: next }); setValue(next); }];
 }
 
 function overviewValues({ repos, cards }: OverviewOutput): Sourced<unknown>[] {

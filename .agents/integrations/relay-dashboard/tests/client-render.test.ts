@@ -1561,8 +1561,14 @@ test("C160 (R92·D123·D126): 「남은 것만」 checkbox is on by default, hid
 
   const screen = readFileSync(join(PLUGIN_DIR, "client", "screen.tsx"), "utf8");
   const relay = screen.slice(screen.indexOf("function RelayScreen"), screen.indexOf("function overviewValues"));
-  assert.match(relay, /const \[remainingOnly, setRemainingOnly\] = useState\(true\)/, "one boolean, on first, held by RelayScreen (outside the tab switch)");
+  // 2026-12-15-relay-my-prs MP-R23: still one value held by RelayScreen, now opened from and written to the module memory
+  // beside the last view; its first value (on) is MP-C22's.
+  assert.match(relay, /const \[remainingOnly, setRemainingOnly\] = useRemembered\("remainingOnly"\)/, "one boolean held by RelayScreen (outside the tab switch)");
   assert.match(relay, /<EpicDetail[^]*?remainingOnly=\{remainingOnly\} onRemainingOnly=\{setRemainingOnly\}/);
+  // MP-R23 (round-6 review L1): the 전체 현황 and 「내 PR」 filters are also written back through the same hook — the static
+  // renderer cannot open the 「내 PR」 dropdowns at screen level, so a read-only `useState(readFilters().prs)` would pass MP-C24.
+  assert.match(relay, /const \[overviewUi, setOverviewUi\] = useRemembered\("overview"\)/, "overview filters saved to memory");
+  assert.match(relay, /const \[prFilter, setPrFilter\] = useRemembered\("prs"\)/, "「내 PR」 filters saved to memory");
   const epicSource = readFileSync(join(PLUGIN_DIR, "client", "epic.tsx"), "utf8");
   assert.doesNotMatch(epicSource.slice(epicSource.indexOf("function Tasks"), epicSource.indexOf("const SHOWN_LOGS")), /const \[remaining/, "the task pane keeps no copy of the value");
 });

@@ -3,7 +3,7 @@ import { Fragment } from "react";
 import { Pressable, Text, View } from "react-native";
 import { Dropdown } from "./dropdown";
 import { ACTION_ICON } from "./logic/icons";
-import { prList, projectOptions, prValues, STATE_OPTIONS, type PrFilter, type PrRow, type PrState } from "./logic/prs";
+import { prList, projectOptions, prValues, shownFilter, STATE_OPTIONS, type PrFilter, type PrRow, type PrState } from "./logic/prs";
 import { requestErrorText } from "./logic/view";
 import { usePrs } from "./query";
 import { Button, Data, Freshness, Muted, Tag, Warn, type Colors } from "./ui";
@@ -17,12 +17,13 @@ export function MyPrs({ colors, compact, now, filter, onFilter, startOpen }: { c
   if (query.isPending) return <Muted testID="loading" colors={colors}>읽는 중…</Muted>;
   if (!query.data) return <Warn colors={colors}>{requestErrorText(query.error)}</Warn>;
   const out = query.data;
-  const { rows, notes } = prList(out, filter, now);
+  const shown = shownFilter(filter, out);
+  const { rows, notes } = prList(out, shown, now);
   return (
     <View style={{ gap: 12 }}>
       {query.isError ? <Warn colors={colors}>{requestErrorText(query.error)}</Warn> : null}
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", gap: 12 }}>
-        <Dropdown field="프로젝트" testID="pr-project" options={projectOptions(out)} value={filter.project} onChange={(project) => onFilter({ ...filter, project })} colors={colors} startOpen={startOpen} />
+        <Dropdown field="프로젝트" testID="pr-project" options={projectOptions(out)} value={shown.project} onChange={(project) => onFilter({ ...filter, project })} colors={colors} startOpen={startOpen} />
         <Dropdown field="상태" testID="pr-state" options={STATE_OPTIONS} value={filter.state} onChange={(state) => onFilter({ ...filter, state: state as PrState })} colors={colors} startOpen={startOpen} />
         <Freshness values={prValues(out)} now={now} colors={colors} />
       </View>
