@@ -1,8 +1,18 @@
 import type { PrsOutput } from "../../shared/contracts";
 import { PR_ICON, type IconEntry } from "./icons";
+import { keys } from "./keys";
+import { REFETCH_MS } from "./refetch";
 import { ago, githubUrl, staleAt, unknownLabel, type Sourced } from "./view";
 
 // The 「내 PR」 view's display decisions (spec 2026-12-15-relay-my-prs MP-R8~R13): filters, one newest-first list, notes.
+
+/**
+ * The 「내 PR」 query (MP-R15~R17): read when shown and older than 10 s, never polled; the preload reads it once (MP-R16);
+ * kept while the client bundle is loaded (`gcTime` Infinity, MP-R17). 「지금 다시 읽기」 invalidates it like any relay key.
+ */
+export function prsQuery<T>(read: () => Promise<T>) {
+  return { queryKey: keys.prs(), queryFn: read, staleTime: REFETCH_MS, gcTime: Infinity };
+}
 
 /** The project filter's 「전체 프로젝트」 id — never a repository (shared/patterns REPO). */
 export const ALL_PROJECTS = "*";

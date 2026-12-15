@@ -7,7 +7,8 @@ import type { z } from "zod";
 import { approvalsRpc, archiveListRpc, archiveSetRpc, epicRpc, overviewRpc, prsRpc, type OverviewOutput } from "../shared/contracts";
 import type { controlResult } from "../shared/control-contracts";
 import { keys } from "./logic/keys";
-import { archiveMutation, controlMutation, epicQuery, overviewQuery, prsQuery, rereadNow } from "./logic/queries";
+import { prsQuery } from "./logic/prs";
+import { archiveMutation, controlMutation, epicQuery, overviewQuery, rereadNow } from "./logic/queries";
 import { REFETCH_MS } from "./logic/refetch";
 
 // Data wiring for the screen (spec R40, R41, R21). The plugin owns its QueryClient so the preload, the screen and

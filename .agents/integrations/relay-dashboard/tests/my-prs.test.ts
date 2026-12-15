@@ -4,8 +4,8 @@ import { QueryClient } from "@tanstack/react-query";
 import { keys } from "../client/logic/keys";
 import { FIRST_VIEW, readLastView, writeLastView } from "../client/logic/last-view";
 import { startPreload } from "../client/logic/preload";
-import { ALL_PROJECTS, PR_FILTER, prList, projectOptions, STATE_OPTIONS, type PrFilter } from "../client/logic/prs";
-import { prsQuery, rereadNow } from "../client/logic/queries";
+import { ALL_PROJECTS, PR_FILTER, prList, prsQuery, projectOptions, STATE_OPTIONS, type PrFilter } from "../client/logic/prs";
+import { rereadNow } from "../client/logic/queries";
 import { REFETCH_MS } from "../client/logic/refetch";
 import { ACTION_ICON, ICON_NAMES } from "../client/logic/icons";
 import { CONTROL_KINDS, createExecutor, READ_KINDS } from "../server/executor";
@@ -306,7 +306,7 @@ test("MP-C8 (MP-R7): the screen has a 「내 PR」 tab; after pressing it the sc
   writeLastView(FIRST_VIEW);
 });
 
-test("MP-C9 (MP-R14·R15): the view sends no RPC when pressed; no polling; not preloaded; the manual re-read invalidates it", async () => {
+test("MP-C9 (MP-R14·R15): the view sends no RPC when pressed; no polling; the 10 s preload rounds skip it; the manual re-read invalidates it", async () => {
   const picked: PrFilter[] = [];
   const r = await view(OUT, { project: ALL_PROJECTS, state: "OPEN" }, (f) => picked.push(f), true);
   const option = (id: string, label: string) => r.byTestID(`${id}-option`).find((n) => n.text === label)!;
@@ -317,20 +317,104 @@ test("MP-C9 (MP-R14·R15): the view sends no RPC when pressed; no polling; not p
   assert.deepEqual(picked.slice(0, 2), [{ project: "o/web", state: "OPEN" }, { project: ALL_PROJECTS, state: "MERGED" }], "each filter changes only its own half");
   const options = prsQuery(async () => OUT);
   assert.deepEqual([options.queryKey, options.staleTime, "refetchInterval" in options], [keys.prs(), REFETCH_MS, false]);
-  const names: string[] = [];
+  const p = preload("active");
+  await flush();
+  const first = p.names.filter((n) => n === "relay.prs").length;
+  await p.tick();
+  await p.tick();
+  assert.equal(p.names.filter((n) => n === "relay.prs").length, first, "a 10 s round reads no 「내 PR」");
+  assert.ok(p.names.filter((n) => n === "relay.overview").length >= 3, "the rounds ran");
+  p.stop();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const stop = startPreload({
-    rpc: (async (contract: { name: string }) => {
-      names.push(contract.name);
-      return contract.name === "relay.overview" ? { repos: OUT.repos, cards: [] } : {};
-    }) as never,
-    queryClient: client, appState: { currentState: "active", addEventListener: () => ({ remove() {} }) },
-    setInterval: (() => 0) as never, clearInterval: (() => {}) as never,
-  });
-  for (let i = 0; i < 20; i++) await new Promise((res) => setImmediate(res));
-  stop();
-  assert.ok(names.includes("relay.overview") && !names.includes("relay.prs"), names.join(","));
   client.setQueryData(keys.prs(), OUT);
   await rereadNow(client, { overview: async () => ({ repos: OUT.repos, cards: [] }), epic: async () => ({}) }, null);
   assert.equal(client.getQueryState(keys.prs())?.isInvalidated, true);
+});
+
+// ---- 2026-12-15 미리 읽기 개정: MP-C13·C14 ----
+
+const flush = async () => {
+  for (let i = 0; i < 20; i++) await new Promise((res) => setImmediate(res));
+};
+
+/** The preload with a fake rpc, one fake interval (`tick` fires it) and an AppState the test switches. */
+function preload(start: "active" | "background", opts: { failPrs?: boolean; gcTime?: number } = {}) {
+  const names: string[] = [];
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, ...(opts.gcTime === undefined ? {} : { gcTime: opts.gcTime }) } } });
+  let interval: (() => void) | null = null;
+  const listeners = new Set<(s: string) => void>();
+  const stop = startPreload({
+    rpc: (async (contract: { name: string }) => {
+      names.push(contract.name);
+      if (contract.name === "relay.prs" && opts.failPrs) throw new Error("boom");
+      return contract.name === "relay.overview" ? { repos: OUT.repos, cards: [] } : contract.name === "relay.prs" ? OUT : {};
+    }) as never,
+    queryClient: client,
+    appState: { currentState: start, addEventListener: (_t: "change", fn: (s: string) => void) => (listeners.add(fn), { remove: () => void listeners.delete(fn) }) },
+    setInterval: ((fn: () => void) => ((interval = fn), 1)) as never,
+    clearInterval: (() => void (interval = null)) as never,
+  });
+  return {
+    names, client, stop,
+    count: () => names.filter((n) => n === "relay.prs").length,
+    /** Ages the cached 「내 PR」 value past its 10 s stale time, so only the once-guard can keep a later round from reading. */
+    age: () => void client.setQueryData(keys.prs(), client.getQueryData(keys.prs()), { updatedAt: Date.now() - 60_000 }),
+    tick: async () => {
+      interval?.();
+      await flush();
+    },
+    to: async (state: string) => {
+      for (const fn of listeners) fn(state);
+      await flush();
+    },
+  };
+}
+
+test("MP-C13 (MP-R16): the preload reads 「내 PR」 exactly once — on the first active state — and never again on rounds or returns", async () => {
+  const a = preload("active");
+  await flush();
+  assert.equal(a.count(), 1, "once at the first active start");
+  assert.deepEqual(a.client.getQueryData(keys.prs()), OUT, "its value is the view's cache");
+  a.age();
+  for (let i = 0; i < 3; i++) await a.tick();
+  await a.to("background");
+  await a.to("active");
+  await a.tick();
+  assert.equal(a.count(), 1, "rounds and a return to active read nothing more");
+  a.stop();
+
+  const b = preload("background");
+  await flush();
+  assert.equal(b.count(), 0, "no read while not active");
+  await b.to("active");
+  assert.equal(b.count(), 1, "the first active state reads it");
+  b.age();
+  await b.to("background");
+  await b.to("active");
+  assert.equal(b.count(), 1);
+  b.stop();
+
+  const c = preload("active", { failPrs: true });
+  await flush();
+  assert.equal(c.count(), 1);
+  assert.equal(c.client.getQueryData(keys.prs()), undefined, "a failed read leaves no value");
+  for (const name of ["relay.overview", "relay.approvals", "relay.archive-list"]) assert.ok(c.names.includes(name), `${name} still read`);
+  c.stop();
+});
+
+test("MP-C14 (MP-R17): the 「내 PR」 value outlives the gc window that drops others, and a stale cached value draws rows without the loading line", async () => {
+  assert.equal(prsQuery(async () => OUT).gcTime, Infinity);
+  const p = preload("active", { gcTime: 20 });
+  await flush();
+  p.stop();
+  assert.ok(p.client.getQueryData(keys.overview()) !== undefined && p.client.getQueryData(keys.prs()) !== undefined, "both cached at first");
+  await new Promise((res) => setTimeout(res, 80));
+  assert.equal(p.client.getQueryData(keys.overview()), undefined, "the window passed: a default-gc value is gone");
+  assert.deepEqual(p.client.getQueryData(keys.prs()), OUT, "「내 PR」 stays");
+  const old = new Date(NOW - 11 * MIN).toISOString();
+  const stale: PrsOutput = { repos: { state: "fresh", source: "github", checkedAt: old, value: [repoOk("o/r", null, [item(1, at(20))], {}, old)] } };
+  const r = await view(stale);
+  assert.equal(r.byTestID("loading").length, 0);
+  assert.equal(r.byTestID("pr-row").length, 1);
+  assert.equal(rowOf(r, 1).style.opacity, "0.5");
 });
