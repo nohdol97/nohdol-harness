@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { QueryClient } from "@tanstack/react-query";
 import { keys } from "../client/logic/keys";
 import { FIRST_VIEW, readLastView, writeLastView } from "../client/logic/last-view";
@@ -10,8 +12,9 @@ import { REFETCH_MS } from "../client/logic/refetch";
 import { ACTION_ICON, ICON_NAMES } from "../client/logic/icons";
 import { CONTROL_KINDS, createExecutor, READ_KINDS } from "../server/executor";
 import { createService } from "../server/service";
-import { prsRpc, type PrsOutput } from "../shared/contracts";
-import { ago, fakeRunner, harnessRoot, MIN, viaRegistry, type Reply } from "./helpers";
+import { prsRpc, type EpicOutput, type PrsOutput } from "../shared/contracts";
+import { repoUrl } from "../client/logic/view";
+import { ago, fakeRunner, harnessRoot, HERE, MIN, viaRegistry, type Reply } from "./helpers";
 import { renderScreen, type RNode, type Rendered } from "./render/render";
 import { THEME } from "./render/theme";
 
@@ -236,12 +239,18 @@ const view = (prs: PrsOutput | undefined, filter: PrFilter = PR_FILTER, onFilter
   renderScreen({ screen: { component: "MyPrs", props: { filter, onFilter, startOpen } }, data: { prs }, now: new Date(NOW).toISOString(), compact });
 const rowOf = (r: Rendered, number: number, repo = "o/r") => r.byTestID("pr-row").find((n) => n.label === `${repo} PR #${number}`)!;
 const texts = (n: RNode) => all(n).filter((x) => x.type === "Text").map((x) => x.text);
+// MP-R21: one GHE repository — #4 carries its own PR address (opens), #8 another repository's (stays text).
+const GHE = "ghe.example.com/t/app";
+const OFF_URL = "https://ghe.example.com/t/other/pull/8";
+const withGhe = (): PrsOutput => {
+  const ghe = repoOk(GHE, "app", [{ ...item(4, at(3), "CLOSED", GHE), url: `https://${GHE}/pull/4` }, { ...item(8, at(4), "OPEN", GHE), url: OFF_URL }]);
+  return { repos: { ...OUT.repos, value: [...(OUT.repos as { value: RepoEntry[] }).value, ghe] } as PrsOutput["repos"] };
+};
 
 test("MP-C7 (MP-R10·R12): rows carry the state icon and phrase, #n, the title, the project under 전체 프로젝트, epics, and GitHub or the address as text", async () => {
-  const ghe = repoOk("ghe.example.com/t/app", "app", [{ ...item(4, at(3), "CLOSED", "ghe.example.com/t/app"), url: "https://ghe.example.com/t/app/pull/4" }]);
-  const out: PrsOutput = { repos: { ...OUT.repos, value: [...(OUT.repos as { value: RepoEntry[] }).value, ghe] } as PrsOutput["repos"] };
+  const out = withGhe();
   const r = await view(out);
-  assert.equal(r.byTestID("pr-row").length, 8);
+  assert.equal(r.byTestID("pr-row").length, 9);
   const seven = rowOf(r, 7);
   assert.deepEqual(all(seven).filter((n) => n.type === "Icon").map((n) => n.attrs["data-icon"]).slice(0, 1), ["GitPullRequest"]);
   for (const want of ["열림", "제목 7", "#7 · o/r · 에픽 #2 · 10분 전", "GitHub"]) assert.ok(texts(seven).includes(want), `row 7 has 「${want}」: ${texts(seven)}`);
@@ -250,9 +259,13 @@ test("MP-C7 (MP-R10·R12): rows carry the state icon and phrase, #n, the title, 
   assert.ok(all(seven).some((n) => n.type === "Text" && n.text === "제목 7" && n.attrs["data-lines"] === undefined), "the title has no line cap (MP-R10 ③, 2026-12-15 모바일 개정)");
   r.press(all(seven).find((n) => n.type === "Pressable" && n.label === "PR #7 GitHub")!);
   assert.deepEqual(r.calls.openExternalUrl, ["https://github.com/o/r/pull/7"]);
-  const app = rowOf(r, 4, "ghe.example.com/t/app");
-  assert.equal(all(app).some((n) => n.type === "Pressable"), false, "a GHE address opens nothing");
-  assert.ok(texts(app).includes("https://ghe.example.com/t/app/pull/4") && texts(app).includes("#4 · app · 3분 전"));
+  const app = rowOf(r, 4, GHE);
+  assert.ok(texts(app).includes("#4 · app · 3분 전") && !texts(app).includes(`https://${GHE}/pull/4`), "a GHE row's own PR address is not text");
+  r.press(all(app).find((n) => n.type === "Pressable" && n.label === "PR #4 GitHub")!);
+  assert.deepEqual(r.calls.openExternalUrl, ["https://github.com/o/r/pull/7", `https://${GHE}/pull/4`], "the GHE row's GitHub button opens its own PR (MP-R21)");
+  const off = rowOf(r, 8, GHE);
+  assert.equal(all(off).some((n) => n.type === "Pressable"), false, "another repository's address opens nothing");
+  assert.ok(texts(off).includes(OFF_URL) && texts(off).includes("#8 · app · 4분 전"));
   assert.equal(r.byTestID("fresh").length, 1, "one freshness mark (B1)");
   for (const t of fixedTexts(r.root)) assert.ok([...t.text].length <= 12, `「${t.text}」 (B2: 12 max)`);
   assert.deepEqual(iconPairingProblems(r.root), []);
@@ -413,9 +426,8 @@ test("MP-C14 (MP-R17): the 「내 PR」 value outlives the gc window that drops 
 
 // ---- 2026-12-15 보기 개정: MP-C15·C16·C17 ----
 
-test("MP-C15 (MP-R18): pressing a github.com row opens its PR on the web; the GitHub button stays; a GHE row is not a link", async () => {
-  const ghe = repoOk("ghe.example.com/t/app", "app", [{ ...item(4, at(3), "CLOSED", "ghe.example.com/t/app"), url: "https://ghe.example.com/t/app/pull/4" }]);
-  const out: PrsOutput = { repos: { ...OUT.repos, value: [...(OUT.repos as { value: RepoEntry[] }).value, ghe] } as PrsOutput["repos"] };
+test("MP-C15 (MP-R18·R21): pressing a github.com or GHE row opens its own PR on the web; the GitHub button stays; another repository's address is not a link", async () => {
+  const out = withGhe();
   const r = await view(out);
   const link = all(rowOf(r, 3, "o/web")).find((n) => n.type === "Pressable" && n.role === "link")!;
   assert.equal(link.label, "제목 3 · 머지됨 · #3 · web · 1분 전 — 웹에서 열기", "the name carries the visible state, title and meta (WCAG 2.5.3)");
@@ -424,9 +436,15 @@ test("MP-C15 (MP-R18): pressing a github.com row opens its PR on the web; the Gi
   assert.deepEqual(r.calls.openExternalUrl, ["https://github.com/o/web/pull/3"]);
   assert.deepEqual(r.calls.rpc, []);
   assert.ok(all(rowOf(r, 3, "o/web")).some((n) => n.label === "PR #3 GitHub"), "the GitHub button stays");
-  const app = rowOf(r, 4, "ghe.example.com/t/app");
-  assert.equal(all(app).some((n) => n.type === "Pressable"), false, "no link, no button");
-  assert.ok(texts(app).includes("https://ghe.example.com/t/app/pull/4"));
+  const app = rowOf(r, 4, GHE);
+  const gheLink = all(app).find((n) => n.type === "Pressable" && n.role === "link")!;
+  assert.equal(gheLink?.label, "제목 4 · 닫힘 · #4 · app · 3분 전 — 웹에서 열기");
+  assert.ok(all(app).some((n) => n.label === "PR #4 GitHub"), "the GHE row has the GitHub button too");
+  r.press(gheLink);
+  assert.deepEqual(r.calls.openExternalUrl, ["https://github.com/o/web/pull/3", `https://${GHE}/pull/4`]);
+  const off = rowOf(r, 8, GHE);
+  assert.equal(all(off).some((n) => n.type === "Pressable"), false, "no link, no button");
+  assert.ok(texts(off).includes(OFF_URL));
 });
 
 test("MP-C16 (MP-R19): the meta line — #n · project · epics · last activity, absent parts dropped — and the row's type sizes and separators", async () => {
@@ -447,7 +465,7 @@ test("MP-C16 (MP-R19): the meta line — #n · project · epics · last activity
   const title = all(seven).find((n) => n.type === "Text" && n.text === "제목 7")!;
   assert.deepEqual([title.style["font-size"] ?? title.style.fontSize, title.style["font-weight"] ?? title.style.fontWeight, title.attrs["data-lines"] ?? null], ["15px", "600", null], "the title has no line limit (MP-D12)");
   const line = all(seven).find((n) => n.type === "Text" && n.text === "#7 · o/r · 에픽 #2 · 10분 전")!;
-  assert.deepEqual([line.style["font-size"] ?? line.style.fontSize, line.style.color, line.attrs["data-lines"] ?? null], ["12px", THEME.colors.foregroundMuted, null], "the meta line wraps too");
+  assert.deepEqual([line.style["font-size"] ?? line.style.fontSize, line.style.color, line.attrs["data-lines"] ?? null, line.style.flex], ["12px", THEME.colors.foregroundMuted, null, "1"], "the meta line wraps in the line's remaining width");
   assert.equal(r.byTestID("pr-sep").length, r.byTestID("pr-row").length - 1);
   for (const t of fixedTexts(r.root)) assert.ok([...t.text].length <= 12, `「${t.text}」 (B2: 12 max)`);
   assert.deepEqual(iconPairingProblems(r.root), []);
@@ -468,8 +486,7 @@ test("MP-C17 (MP-R20): a repository answering 100 PRs carries no truncated flag,
 // ---- 2026-12-15 모바일 개정: MP-C18 ----
 
 test("MP-C18 (MP-R19 ①~③): the title has its own full-width line, the state leads the meta line, and the compact layout drops the GitHub button", async () => {
-  const ghe = repoOk("ghe.example.com/t/app", "app", [{ ...item(4, at(3), "CLOSED", "ghe.example.com/t/app"), url: "https://ghe.example.com/t/app/pull/4" }]);
-  const out: PrsOutput = { repos: { ...OUT.repos, value: [...(OUT.repos as { value: RepoEntry[] }).value, ghe] } as PrsOutput["repos"] };
+  const out = withGhe();
   const parentOf = (root: RNode, node: RNode) => all(root).find((n) => n.children.includes(node))!;
   for (const compact of [false, true]) {
     const r = await view(out, PR_FILTER, () => {}, false, compact);
@@ -485,7 +502,7 @@ test("MP-C18 (MP-R19 ①~③): the title has its own full-width line, the state 
     const tag = line.children.findIndex((c) => all(c).some((n) => n.attrs["data-icon"] === "GitPullRequest") && all(c).some((n) => n.type === "Text" && n.text === "열림"));
     assert.ok(tag >= 0 && tag < line.children.indexOf(meta), `compact=${compact}: icon + 「열림」 lead the meta line`);
     assert.equal(all(seven).some((n) => n.label === "PR #7 GitHub"), !compact, `compact=${compact}: the GitHub button only in the wide layout`);
-    assert.ok(texts(rowOf(r, 4, "ghe.example.com/t/app")).includes("https://ghe.example.com/t/app/pull/4"), `compact=${compact}: GHE address shown`);
+    assert.ok(texts(rowOf(r, 8, GHE)).includes(OFF_URL), `compact=${compact}: an address that does not pass MP-R21 is shown as text`);
     if (compact) {
       const link = all(seven).find((n) => n.type === "Pressable" && n.role === "link")!;
       r.press(link);
@@ -493,3 +510,84 @@ test("MP-C18 (MP-R19 ①~③): the title has its own full-width line, the state 
     }
   }
 });
+
+// ---- 2026-12-15 GHE 링크 개정: MP-C19·C20·C21 ----
+
+test("MP-C19 (MP-R21): repoUrl passes only the repository's own pull or issue address, on github.com or its GHE host", () => {
+  const pass: [string, string, "pull" | "issues"][] = [
+    ["https://github.com/o/r/pull/1", "o/r", "pull"],
+    ["https://ghe.example.com/t/app/pull/4", GHE, "pull"],
+    ["https://GitHub.com/O/R/pull/1", "o/r", "pull"],
+    ["https://GHE.example.com/T/App/pull/4", GHE, "pull"],
+    ["https://github.com/o/r/issues/12", "o/r", "issues"],
+    ["https://ghe.example.com/t/app/issues/9", GHE, "issues"],
+  ];
+  for (const [url, repo, kind] of pass) assert.equal(repoUrl(url, repo, kind), url, `${url} for ${repo} ${kind}`);
+  const refuse: [string, string, "pull" | "issues", string][] = [
+    ["https://ghe.other.com/t/app/pull/4", GHE, "pull", "other host"],
+    ["https://ghe.example.com/x/app/pull/4", GHE, "pull", "other owner"],
+    ["https://ghe.example.com/t/other/pull/4", GHE, "pull", "other name"],
+    ["https://github.com/o/web/pull/3", "o/r", "pull", "another repository's address"],
+    ["https://github.com/t/app/pull/4", GHE, "pull", "a github.com address for a GHE repository"],
+    ["https://ghe.example.com/o/r/pull/1", "o/r", "pull", "a GHE address for a github.com repository"],
+    ["http://github.com/o/r/pull/1", "o/r", "pull", "plain http"],
+    ["http://ghe.example.com/t/app/pull/4", GHE, "pull", "plain http on GHE"],
+    ["https://github.com/o/r/issues/1", "o/r", "pull", "an issue where a pull is wanted"],
+    ["https://github.com/o/r/pull/1", "o/r", "issues", "a pull where an issue is wanted"],
+    ["https://github.com/o/r/pull/3/files", "o/r", "pull", "a sub-path"],
+    ["https://github.com/o/r/pull/3/", "o/r", "pull", "a trailing slash"],
+    ["https://github.com/o/r/pull/3?x=1", "o/r", "pull", "a query"],
+    ["https://github.com/o/r/pull/3#c", "o/r", "pull", "a fragment"],
+    ["https://github.com/o/r/pull/abc", "o/r", "pull", "a non-numeric number"],
+    ["https://github.com/o/r", "o/r", "pull", "the repository page"],
+    ["https://user@github.com/o/r/pull/1", "o/r", "pull", "user info"],
+    ["https://ghe.example.com:8443/t/app/pull/4", GHE, "pull", "a port"],
+    ["https://github.com.evil.example/o/r/pull/1", "o/r", "pull", "lookalike host"],
+    ["javascript:alert(1)", "o/r", "pull", "a script URL"],
+    ["https://github.com/o/r/pull/1", "not a repo", "pull", "a repository not in R75 form"],
+    ["https://github.com/a/o/r/pull/1", "a/o/r", "pull", "a host without a dot"],
+    ["https://github.com/o/r/pull/1", "o/r/x/y", "pull", "a four-segment repository (only the R75 guard refuses it)"],
+  ];
+  for (const [url, repo, kind, why] of refuse) assert.equal(repoUrl(url, repo, kind), null, why);
+  const rows = prList(withGhe(), PR_FILTER, NOW).rows;
+  const byKey = Object.fromEntries(rows.map((row) => [row.key, row]));
+  assert.deepEqual([byKey[`${GHE}#4`].url, byKey[`${GHE}#4`].address], [`https://${GHE}/pull/4`, null]);
+  assert.deepEqual([byKey[`${GHE}#8`].url, byKey[`${GHE}#8`].address], [null, OFF_URL]);
+});
+
+test("MP-C20 (MP-R21 — epic header): the epic's 「GitHub」 button opens its own issue address on github.com or GHE, and nothing else", async () => {
+  const UI = JSON.parse(readFileSync(join(HERE, "fixtures", "mock-ui.json"), "utf8")) as { now: string; data: { epics: Record<"41", EpicOutput> } };
+  const header = async (repo: string, url: string) => {
+    const epic = structuredClone(UI.data.epics["41"]);
+    if (epic.epic.state === "unknown") throw new Error("fixture: #41's epic body is read");
+    epic.repo = repo;
+    epic.epic.value.url = url;
+    const r = await renderScreen({ screen: "epic", data: { epic }, now: UI.now });
+    return { r, gh: r.byType("Pressable").find((b) => b.text === "GitHub") };
+  };
+  const own = await header("example/web", "https://github.com/example/web/issues/41");
+  assert.ok(own.gh, "github.com: the button is there");
+  own.r.press(own.gh!);
+  assert.deepEqual(own.r.calls.openExternalUrl, ["https://github.com/example/web/issues/41"]);
+  const ghe = await header("ghe.example.com/example/web", "https://ghe.example.com/example/web/issues/41");
+  assert.ok(ghe.gh, "GHE: the button is there");
+  ghe.r.press(ghe.gh!);
+  assert.deepEqual(ghe.r.calls.openExternalUrl, ["https://ghe.example.com/example/web/issues/41"]);
+  assert.equal((await header("example/web", "https://github.com/example/tools/issues/41")).gh, undefined, "another repository's issue");
+  assert.equal((await header("example/web", "https://github.com/example/web/pull/41")).gh, undefined, "a pull address for an epic");
+});
+
+test("MP-C21 (MP-R19 ③ wiring): the whole screen drawn compact shows the 「내 PR」 row links without the GitHub buttons", async () => {
+  for (const compact of [true, false]) {
+    const draw = (keepLastView: boolean) => renderScreen({ screen: "screen", now: new Date(NOW).toISOString(), keepLastView, compact, data: { prs: OUT } });
+    const first = await draw(false);
+    first.press(first.byType("Pressable").find((b) => b.label === "내 PR")!);
+    const r = await draw(true);
+    assert.equal(r.byTestID("pr-row").length, 7, `compact=${compact}: the 「내 PR」 tab is drawn`);
+    const seven = rowOf(r, 7);
+    assert.ok(all(seven).some((n) => n.type === "Pressable" && n.role === "link"), `compact=${compact}: the row link`);
+    assert.equal(all(seven).some((n) => n.label === "PR #7 GitHub"), !compact, `compact=${compact}: the GitHub button only when wide`);
+  }
+  writeLastView(FIRST_VIEW);
+});
+

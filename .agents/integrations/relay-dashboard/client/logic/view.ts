@@ -4,6 +4,7 @@ import {
 } from "../../shared/contracts";
 import { parallelInput, type ControlResult, type ParallelInput, type ParallelPreviewOutput, type RejectReason, type StepOutcome } from "../../shared/control-contracts";
 import { delivery } from "../../shared/delivery";
+import { GITHUB, REPO } from "../../shared/patterns";
 import { repoKey } from "../../shared/patterns";
 import { PARALLEL_ICON, type IconEntry, type Tone } from "./icons";
 import { sendableText } from "./message";
@@ -79,9 +80,20 @@ export function epicWidePrs(links: PrLinks): PrLinks {
   return links.filter((l) => l.taskIds.length === 0);
 }
 
-/** Only GitHub https links open externally; anything else is shown as text. */
-export function githubUrl(url: string): string | null {
-  return /^https:\/\/github\.com\/[^\s]*$/.test(url) ? url : null;
+const OWN_URL = /^https:\/\/([^/]+)\/([^/]+)\/([^/]+)\/(pull|issues)\/(\d+)$/;
+
+/**
+ * MP-R21: `url` only when it is `repo`'s own pull request or issue address — `https://github.com/<owner>/<name>/<kind>/<n>`
+ * for `owner/name`, `https://<host>/<owner>/<name>/<kind>/<n>` for a GHE `host/owner/name` — compared without case
+ * (MP-D13); anything else is shown as text. The repository comes from configuration, never from the address.
+ */
+export function repoUrl(url: string, repo: string, kind: "pull" | "issues"): string | null {
+  if (!REPO.test(repo)) return null;
+  const parts = repo.split("/");
+  const [host, owner, name] = parts.length === 3 ? parts : [GITHUB, ...parts];
+  const m = OWN_URL.exec(url);
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  return m && m[4] === kind && same(m[1], host) && same(m[2], owner) && same(m[3], name) ? url : null;
 }
 
 export const ROTATE_AT_TOKENS = 100_000;

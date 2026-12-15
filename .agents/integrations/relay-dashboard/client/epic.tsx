@@ -8,7 +8,7 @@ import { Controls, Message } from "./controls";
 import { useApprovals, useEpic } from "./query";
 import { ACTION_ICON, type IconEntry, NODE_ICON, OVERVIEW_ICON, PARALLEL_ICON, PR_ICON, REASON_ICON, TASK_ICON, toneColor } from "./logic/icons";
 import {
-  checkMissing, doneStats, epicWidePrs, githubUrl, foldLabel, foldEnded, heroView, isBlocked, laneOnly, logSummary, parallelView, pendingFor, plannedNode, prsByTask, requestErrorText, shown, taskHead,
+  checkMissing, doneStats, epicWidePrs, foldLabel, foldEnded, heroView, isBlocked, laneOnly, logSummary, parallelView, pendingFor, plannedNode, prsByTask, repoUrl, requestErrorText, shown, taskHead,
   taskRows, timeRange, toggleOpen, type Sourced as SourcedValue,
 } from "./logic/view";
 import { Button, Data, Freshness, Gauge, Muted, PendingCallout, ProgressBar, Row, StateBadge, Tag, ToneIcon, Warn, type Colors } from "./ui";
@@ -82,7 +82,7 @@ const ROW = { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap:
 
 function Header({ epic, colors, now }: Pass) {
   const e = shown(epic.epic, now);
-  const url = e.known ? githubUrl(e.value.url) : null;
+  const url = e.known ? repoUrl(e.value.url, epic.repo, "issues") : null;
   return (
     <View style={{ gap: 8 }}>
       <View style={ROW}>

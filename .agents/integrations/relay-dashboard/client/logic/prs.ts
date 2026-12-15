@@ -2,7 +2,7 @@ import type { PrsOutput } from "../../shared/contracts";
 import { PR_ICON, type IconEntry } from "./icons";
 import { keys } from "./keys";
 import { REFETCH_MS } from "./refetch";
-import { ago, githubUrl, staleAt, unknownLabel, type Sourced } from "./view";
+import { ago, repoUrl, staleAt, unknownLabel, type Sourced } from "./view";
 
 // The 「내 PR」 view's display decisions (spec 2026-12-15-relay-my-prs MP-R8~R13): filters, one newest-first list, notes.
 
@@ -75,7 +75,7 @@ export function prList(out: PrsOutput, filter: PrFilter, now: number): { rows: P
     const dim = staleAt(e.prs, now);
     for (const pr of items) {
       if (filter.state !== "all" && pr.state !== filter.state) continue;
-      const url = githubUrl(pr.url);
+      const url = repoUrl(pr.url, e.repo, "pull");
       rows.push({
         key: `${e.repo}#${pr.number}`, repo: e.repo, project: name, number: pr.number, title: pr.title, icon: PR_ICON(pr.state),
         url, address: url ? null : pr.url, dim, order, time: time(pr.updatedAt),
