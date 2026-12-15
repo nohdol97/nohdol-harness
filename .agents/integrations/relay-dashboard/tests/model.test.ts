@@ -114,7 +114,7 @@ test("C13·C31: PR links — closingIssuesReferences, Closes|Fixes|Resolves same
   const real = fixture<any[]>("gh-pr-list-closing-refs.json")[0];
   const ref = real.closingIssuesReferences[0];
   const pr = (number: number, title: string, body: string, login = "nohdol97", closing: unknown[] = []) => ({
-    number, title, body, state: "MERGED", url: `https://example/${number}`, author: { login }, closingIssuesReferences: closing,
+    number, title, body, state: "MERGED", url: `https://example/${number}`, updatedAt: "2026-11-29T04:00:00Z", author: { login }, closingIssuesReferences: closing,
   });
   const prs = [
     { ...real, author: { login: real.author.login } },
@@ -317,7 +317,7 @@ test("C171 (R98·R7): 「(YYYY-MM-DD, 덧붙임)」 heading is a log dated by th
 });
 
 test("C285 (R144): epicTaskIds names a task only when the title also names this epic's number", () => {
-  const mk = (n: number, title: string) => ({ number: n, title, url: `https://github.com/o/r/pull/${n}`, state: "MERGED", author: { login: "nohdol97" }, body: "", closingIssuesReferences: [] });
+  const mk = (n: number, title: string) => ({ number: n, title, url: `https://github.com/o/r/pull/${n}`, state: "MERGED", updatedAt: "2026-11-29T04:00:00Z", author: { login: "nohdol97" }, body: "", closingIssuesReferences: [] });
   const prs = [mk(1, "feat: x (#55 T8)"), mk(2, "feat: x (#550 T8)"), mk(3, "feat: x (#5 T8)"), mk(4, "T1a 기본 단어 (#55)"), mk(5, "feat: x (o/r#55 T8)"), mk(6, "feat: T8 only"), mk(7, 'Revert "feat: x (#55 T8)"')];
   const at = (issue: number, ids: string[]) => linkPrs("o/r", issue, ids, prs as any, ["nohdol97"]).map((l) => [l.number, l.taskIds, l.epicTaskIds]);
   assert.deepEqual(at(55, ["T8", "T1a"]), [[1, ["T8"], ["T8"]], [2, ["T8"], []], [3, ["T8"], []], [4, ["T1a"], ["T1a"]], [5, ["T8"], []], [6, ["T8"], []], [7, ["T8"], []]]);

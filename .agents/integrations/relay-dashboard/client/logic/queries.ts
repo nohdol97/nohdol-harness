@@ -19,6 +19,14 @@ export function overviewQuery<T>(read: () => Promise<T>) {
   };
 }
 
+/**
+ * The 「내 PR」 query (2026-12-15-relay-my-prs MP-R15·MP-D5): read when shown and older than 10 s, never polled nor preloaded;
+ * 「지금 다시 읽기」 invalidates it like any relay key.
+ */
+export function prsQuery<T>(read: () => Promise<T>) {
+  return { queryKey: keys.prs(), queryFn: read, staleTime: REFETCH_MS };
+}
+
 /** An epic's query: it polls (R41) only when the cached overview does not list it as open — outside the preload (R40). */
 export function epicQuery<T>(read: () => Promise<T>, at: { repo: string; issue: number; overview: OverviewOutput | undefined; appState: string }) {
   const preloaded = openEpics(at.overview).some((e) => e.repo === at.repo && e.issue === at.issue);

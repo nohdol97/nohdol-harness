@@ -1,5 +1,5 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { approvalsRpc, archiveListRpc, archiveSetRpc, epicRpc, overviewRpc } from "../shared/contracts";
+import { approvalsRpc, archiveListRpc, archiveSetRpc, epicRpc, overviewRpc, prsRpc } from "../shared/contracts";
 import {
   answerRpc, approveRpc, cancelPauseRpc, closeRecordRpc, messageRpc, parallelPreviewRpc, parallelRpc, pauseAfterTaskRpc,
   issueCreateRpc, providerModelsRpc, providersRpc, recheckRpc, rejectRpc, resumePreviewRpc, resumeRpc, stopNowRpc,
@@ -8,7 +8,7 @@ import type { Archive } from "./archive";
 import type { Control } from "./control";
 import type { createService } from "./service";
 
-// RPC registration (spec R2, R21, R47, R87): the three read RPCs, the sixteen control RPCs and the two archive RPCs.
+// RPC registration (spec R2, R21, R47, R87, 2026-12-15-relay-my-prs MP-R1): the four read RPCs, the sixteen control RPCs and the two archive RPCs.
 // The control service and the archive parse every input again with the same contract, so a handler is only a pass-through.
 
 export function registerHandlers(
@@ -18,6 +18,7 @@ export function registerHandlers(
   server.handle(overviewRpc, (input) => service.overview(input));
   server.handle(epicRpc, (input) => service.epic(input));
   server.handle(approvalsRpc, () => service.approvals());
+  server.handle(prsRpc, () => service.prs());
   server.handle(resumePreviewRpc, (input) => control.resumePreview(input));
   server.handle(resumeRpc, (input) => control.resume(input));
   server.handle(messageRpc, (input) => control.message(input));

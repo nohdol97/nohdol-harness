@@ -6,7 +6,7 @@ import { dirname, join, relative } from "node:path";
 import { createAutoLedger } from "../server/auto-ledger";
 import { autoParallelTick } from "../server/auto-parallel";
 import { registerHandlers } from "../server/handlers";
-import { approvalsRpc, archiveListRpc, archiveSetRpc, epicRpc, overviewRpc } from "../shared/contracts";
+import { approvalsRpc, archiveListRpc, archiveSetRpc, epicRpc, overviewRpc, prsRpc } from "../shared/contracts";
 import { controlRpcs } from "../shared/control-contracts";
 import { ControlWorld, ENVELOPE, ISSUE, LAST, NEXT, OWNER, REPO, TITLE, markerPath, setupControl, writeRecord } from "./control-world";
 import { test } from "node:test";
@@ -72,15 +72,15 @@ const PAUSE = /^_workspace\/relay\/pause\/[0-9a-f-]{36}\.json$/;
 const CACHE = /^_workspace\/relay\/cache\/(ended-inspects|overview)\.json$/;
 const ARCHIVE = "_workspace/relay/archive.json";
 
-test("C38·C153 all RPCs change only pause markers, the two cache files, the archive list and one closed record", async () => {
+test("C38·C153·MP-C9 all RPCs change only pause markers, the two cache files, the archive list and one closed record", async () => {
   const world = new ControlWorld();
   const ENDED = "aaaaaaaa-0000-4000-8000-0000000000ee";
   world.sessions.push({ id: ENDED, alive: false, created: Date.parse("2026-11-29T04:00:00Z") });
   const s = setupControl(world);
   const handled = new Map<string, (input: unknown, ctx: unknown) => unknown>();
   registerHandlers({ handle: ((contract: { name: string }, handler: any) => handled.set(contract.name, handler)) as any }, { service: s.service, control: s.control, archive: s.archive });
-  assert.deepEqual([...handled.keys()].sort(), [overviewRpc.name, epicRpc.name, approvalsRpc.name, archiveListRpc.name, archiveSetRpc.name, ...controlRpcs.map((c) => c.name)].sort());
-  assert.equal(handled.size, 21);
+  assert.deepEqual([...handled.keys()].sort(), [overviewRpc.name, epicRpc.name, approvalsRpc.name, prsRpc.name, archiveListRpc.name, archiveSetRpc.name, ...controlRpcs.map((c) => c.name)].sort());
+  assert.equal(handled.size, 22);
 
   const confirm = writeRecord(s.root, OWNER, "confirm");
   const question = writeRecord(s.root, OWNER, "question", {}, "ba9876543210");
@@ -90,6 +90,7 @@ test("C38·C153 all RPCs change only pause markers, the two cache files, the arc
     "relay.overview": {},
     "relay.epic": { repo: REPO, issue: ISSUE },
     "relay.approvals": {},
+    "relay.prs": {},
     "relay.resume-preview": { repo: REPO, issue: ISSUE },
     "relay.resume": {
       repo: REPO, issue: ISSUE, lastAgentId: LAST, expectedNext: NEXT, prompt: `이어서 하자 — #${ISSUE} ${TITLE}. 첫 행동: ${NEXT}\n${ENVELOPE}`,

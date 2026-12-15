@@ -420,7 +420,7 @@ test("C18: <private> text never reaches a client response; unclosed hides to the
   });
   pendingRecord(root, id(1), "question", ago(NOW, 2 * MIN), { options: [{ id: "a", label: "선택 <private>LABELSECRET</private>", suggested: false }] });
   world.prs[REPO] = [{
-    number: 7, title: "feat: T1 <private>PRSECRET</private>", state: "OPEN", url: "u", body: "", author: { login: "nohdol97" }, closingIssuesReferences: [],
+    number: 7, title: "feat: T1 <private>PRSECRET</private>", state: "OPEN", url: "u", updatedAt: "2026-11-29T04:00:00Z", body: "", author: { login: "nohdol97" }, closingIssuesReferences: [],
   }];
   const { service } = setup({ harnessRoot: root, repositories: [REPO] }, world);
   const text = JSON.stringify([await service.overview(), await service.epic({ repo: REPO, issue: 1 }), await service.approvals()]);
@@ -569,7 +569,7 @@ test("S2·C17: a chain member whose inspect fails makes only the Paseo areas unk
 });
 
 test("S4: a PR list as long as the query limit may be cut, so unlinked tasks are 확인 안 됨, not 「연결된 PR 없음」", async () => {
-  const pr = (n: number) => ({ number: n, title: `chore ${n}`, state: "MERGED", url: "u", body: "", author: { login: "nohdol97" }, closingIssuesReferences: [] });
+  const pr = (n: number) => ({ number: n, title: `chore ${n}`, state: "MERGED", url: "u", updatedAt: "2026-11-29T04:00:00Z", body: "", author: { login: "nohdol97" }, closingIssuesReferences: [] });
   for (const [count, expected] of [[100, "확인 안 됨 — 목록 잘림"], [99, "연결된 PR 없음"]] as const) {
     const world = new World();
     world.issues[REPO] = [epicIssue(1)];

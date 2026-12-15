@@ -353,7 +353,7 @@ test("C80 (R45·R46): the service feeds the verdict the main chain's life and OP
     epicIssue(3, "## 태스크\n- [x] T0 골격\n- [ ] T1 남은 일\n", { state: "CLOSED", closedAt: iso(NOW - H) }),
   ];
   const pr = (number: number, title: string, state: string) => ({
-    number, title, state, url: `https://github.com/${REPO}/pull/${number}`, body: "", author: { login: OWNER_LOGIN, is_bot: false }, closingIssuesReferences: [],
+    number, title, state, url: `https://github.com/${REPO}/pull/${number}`, updatedAt: "2026-11-29T04:00:00Z", body: "", author: { login: OWNER_LOGIN, is_bot: false }, closingIssuesReferences: [],
   });
   w.prs = [pr(10, "feat: T3 작업", "OPEN"), pr(11, "feat: T4 작업", "MERGED")];
   w.sessions = [{ id: sid(1), epic: `${REPO}#1`, alive: false, created: NOW - 3 * H }];

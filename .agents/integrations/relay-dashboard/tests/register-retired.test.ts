@@ -44,7 +44,7 @@ test("C313 (R157): no register RPC is in controlRpcs or handled, and the control
   const handled: string[] = [];
   registerHandlers({ handle: ((contract: { name: string }) => handled.push(contract.name)) as any }, { service: {} as any, control: {} as any, archive: {} as any });
   assert.deepEqual(handled.filter((n) => /register/.test(n)), []);
-  assert.deepEqual([...handled].sort(), ["relay.approvals", "relay.archive-list", "relay.archive-set", "relay.epic", "relay.overview", ...controlRpcs.map((r) => r.name)].sort());
+  assert.deepEqual([...handled].sort(), ["relay.approvals", "relay.archive-list", "relay.archive-set", "relay.epic", "relay.overview", "relay.prs", ...controlRpcs.map((r) => r.name)].sort());
   assert.deepEqual(CONTROL_KINDS.filter((k) => k.startsWith("gh-")), []);
   assert.deepEqual(READ_KINDS.filter((k) => /label/.test(k)), []);
 });

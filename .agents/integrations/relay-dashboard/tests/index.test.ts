@@ -4,11 +4,11 @@ import contribute from "../index.server";
 import type { Control } from "../server/control";
 import { registerHandlers } from "../server/handlers";
 import type { Archive } from "../server/archive";
-import { approvalsRpc, archiveListRpc, archiveSetRpc, epicRpc, overviewRpc } from "../shared/contracts";
+import { approvalsRpc, archiveListRpc, archiveSetRpc, epicRpc, overviewRpc, prsRpc } from "../shared/contracts";
 import { controlRpcs } from "../shared/control-contracts";
 import { relaySettings } from "../shared/settings";
 
-test("R2·R21·R87: the server entry registers the settings, the three read RPCs, the sixteen control RPCs and the two archive RPCs, nothing else", async () => {
+test("R2·R21·R87·MP-C4: the server entry registers the settings, the four read RPCs, the sixteen control RPCs and the two archive RPCs, nothing else", async () => {
   const handled = new Map<string, (input: unknown, ctx: unknown) => unknown>();
   const registered: unknown[] = [];
   const server = {
@@ -21,7 +21,7 @@ test("R2·R21·R87: the server entry registers the settings, the three read RPCs
   const cleanup = contribute(server as any);
   assert.equal(typeof cleanup, "function");
   assert.deepEqual(registered, [relaySettings]);
-  assert.deepEqual([...handled.keys()], [overviewRpc.name, epicRpc.name, approvalsRpc.name, ...controlRpcs.map((c) => c.name), archiveListRpc.name, archiveSetRpc.name]);
+  assert.deepEqual([...handled.keys()], [overviewRpc.name, epicRpc.name, approvalsRpc.name, prsRpc.name, ...controlRpcs.map((c) => c.name), archiveListRpc.name, archiveSetRpc.name]);
   // Invalid stored settings read as empty; overview then needs settings and runs nothing.
   const out = overviewRpc.output.parse(await handled.get(overviewRpc.name)!({}, {}));
   assert.ok(out.repos.state === "unknown" && out.repos.reason === "설정 필요");
@@ -92,6 +92,17 @@ test("C89 (R41·R42): the read handlers pass the request's wait through to the s
   await handled.get(overviewRpc.name)!(overviewInput, {});
   await handled.get(epicRpc.name)!(epicInput, {});
   assert.deepEqual(seen, [["overview", { wait: true }], ["epic", { repo: "example/tools", issue: 41, wait: true }]]);
+});
+
+test("MP-C4 (MP-R1): relay.prs is a read RPC named by the pattern, and its handler reaches the service's prs()", async () => {
+  assert.equal(prsRpc.name, "relay.prs");
+  let called = 0;
+  const handled = new Map<string, (input: unknown, ctx: unknown) => unknown>();
+  registerHandlers({ handle: ((contract: { name: string }, handler: any) => handled.set(contract.name, handler)) as any }, {
+    service: { prs: async () => void called++ } as any, control: {} as Control, archive: {} as Archive,
+  });
+  await handled.get(prsRpc.name)!(prsRpc.input.parse({}), {});
+  assert.equal(called, 1);
 });
 
 test("C89 (R47·W1): the server entry gives the service and the control the same executor", async () => {

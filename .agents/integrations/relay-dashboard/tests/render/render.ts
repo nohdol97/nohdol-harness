@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { OverviewUi } from "../../client/logic/view";
-import type { ApprovalsOutput, ArchiveListOutput, EpicOutput, OverviewOutput } from "../../shared/contracts";
+import type { ApprovalsOutput, ArchiveListOutput, EpicOutput, OverviewOutput, PrsOutput } from "../../shared/contracts";
 import type { ProviderModelsOutput, ResumePreviewOutput } from "../../shared/control-contracts";
 import type { hostState } from "./host";
 import { THEME } from "./theme";
@@ -15,6 +15,8 @@ export type ScreenName = "screen" | "overview" | "epic" | "approvals" | "sidebar
 export interface RenderInput {
   screen: ScreenName | { component: string; props: Record<string, unknown> };
   data: { overview?: OverviewOutput; epic?: EpicOutput; approvals?: ApprovalsOutput; preview?: ResumePreviewOutput; archive?: ArchiveListOutput;
+    /** 2026-12-15-relay-my-prs: the 「내 PR」 view's `relay.prs` answer. */
+    prs?: PrsOutput;
     /** R124: each provider's model list as `relay.provider-models` answered it, seeded under that provider's key; a provider absent here is still loading. */
     models?: Record<string, ProviderModelsOutput>;
   };
@@ -126,6 +128,7 @@ export async function renderScreen(input: RenderInput): Promise<Rendered> {
   if (data.approvals) b.queryClient.setQueryData(b.keys.approvals(), data.approvals);
   if (data.epic) b.queryClient.setQueryData(b.keys.epic(data.epic.repo, data.epic.number), data.epic);
   if (data.archive) b.queryClient.setQueryData(b.keys.archive(), data.archive);
+  if (data.prs) b.queryClient.setQueryData(b.keys.prs(), data.prs);
   for (const [provider, list] of Object.entries(data.models ?? {})) b.queryClient.setQueryData(b.keys.models(provider), list);
   if (data.preview) {
     if (!data.epic) throw new Error("render seam: preview data needs data.epic for its repo and issue");

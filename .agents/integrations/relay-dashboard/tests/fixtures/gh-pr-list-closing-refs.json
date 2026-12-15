@@ -1,8 +1,8 @@
 {
   "_source": {
-    "command": "gh pr list -R cli/cli --state merged --limit 15 --json number,title,state,author,body,url,closingIssuesReferences",
+    "command": "gh pr list -R cli/cli --state merged --limit 15 --json number,title,state,author,body,url,updatedAt,closingIssuesReferences",
     "measuredAt": "2026-11-29",
-    "note": "gh 2.86.0, public repository chosen because it has closingIssuesReferences; first such item, body cut to 200 chars, author abridged"
+    "note": "gh 2.86.0, public repository chosen because it has closingIssuesReferences; first such item, body cut to 200 chars, author abridged; updatedAt added 2026-12-15 from gh pr view 15175 -R cli/cli --json number,updatedAt (spec 2026-12-15-relay-my-prs MP-R2)"
   },
   "data": [
     {
@@ -29,7 +29,8 @@
       "number": 15175,
       "state": "MERGED",
       "title": "Add WordPress Studio support to `gh skill`",
-      "url": "https://github.com/cli/cli/pull/15175"
+      "url": "https://github.com/cli/cli/pull/15175",
+      "updatedAt": "2026-11-26T19:38:33Z"
     }
   ]
 }

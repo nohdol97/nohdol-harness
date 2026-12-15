@@ -1,0 +1,336 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { QueryClient } from "@tanstack/react-query";
+import { keys } from "../client/logic/keys";
+import { FIRST_VIEW, readLastView, writeLastView } from "../client/logic/last-view";
+import { startPreload } from "../client/logic/preload";
+import { ALL_PROJECTS, PR_FILTER, prList, projectOptions, STATE_OPTIONS, type PrFilter } from "../client/logic/prs";
+import { prsQuery, rereadNow } from "../client/logic/queries";
+import { REFETCH_MS } from "../client/logic/refetch";
+import { ACTION_ICON, ICON_NAMES } from "../client/logic/icons";
+import { CONTROL_KINDS, createExecutor, READ_KINDS } from "../server/executor";
+import { createService } from "../server/service";
+import { prsRpc, type PrsOutput } from "../shared/contracts";
+import { ago, fakeRunner, harnessRoot, MIN, viaRegistry, type Reply } from "./helpers";
+import { renderScreen, type RNode, type Rendered } from "./render/render";
+
+// Spec docs/specs/2026-12-15-relay-my-prs.md: the 「내 PR」 view — MP-C1·C2·C3·C5~C9 (MP-C4 is in index.test.ts).
+
+const NOW = Date.parse("2026-12-15T03:00:00Z");
+const REPO = "o/r";
+const REPO2 = "o/second";
+const STRANGER = "someone-else";
+
+const pr = (repo: string, number: number, extra: Record<string, unknown> = {}) => ({
+  number, title: `feat ${number}`, state: "OPEN", url: `https://github.com/${repo}/pull/${number}`, body: "", updatedAt: ago(NOW, number * MIN),
+  author: { login: "nohdol97", is_bot: false }, closingIssuesReferences: [] as unknown[], ...extra,
+});
+const closing = (repo: string, number: number) => {
+  const [owner, name] = repo.split("/");
+  return { id: "I_x", number, repository: { id: "R_x", name, owner: { id: "O_x", login: owner } }, url: `https://github.com/${repo}/issues/${number}` };
+};
+const epicIssue = (number: number, login = "nohdol97") => ({
+  number, title: `에픽 ${number}`, state: "OPEN", closedAt: null, updatedAt: ago(NOW, MIN), url: `https://github.com/${REPO}/issues/${number}`,
+  author: { login, is_bot: false }, body: "## 태스크\n- [ ] T1 하나\n", comments: [],
+});
+
+class World {
+  prs: Record<string, unknown[]> = { [REPO]: [], [REPO2]: [] };
+  issues: Record<string, unknown[]> = { [REPO]: [], [REPO2]: [] };
+  /** `<verb>:<repo>` ("pr list:o/second") answers exit 1. */
+  failing = new Set<string>();
+  route = (command: string, args: string[]): Reply | undefined => {
+    if (command !== "gh") return undefined;
+    const verb = `${args[0]} ${args[1]}`;
+    const repo = verb === "repo view" ? args[2] : args[3];
+    if (this.failing.has(`${verb}:${repo}`)) return { exitCode: 1 };
+    if (verb === "pr list") return this.prs[repo];
+    if (verb === "issue list") return this.issues[repo];
+    if (verb === "repo view") return { owner: { id: "x", login: "nohdol97" } };
+    return undefined;
+  };
+}
+
+/** Two repositories: `o/r` with its trusted login written in another case (R74 cell), `o/second` with an empty cell (owner). */
+function setup(world = new World(), settings?: Record<string, unknown>) {
+  let clock = NOW;
+  const { run, calls } = fakeRunner(world.route);
+  const root = harnessRoot();
+  const service = createService({
+    exec: createExecutor(run),
+    readSettings: async () => settings ?? viaRegistry({ harnessRoot: root, paseoCli: "paseo", repositories: [REPO, REPO2], trustedLogins: { [REPO]: ["NohDol97"] } }),
+    now: () => clock,
+  });
+  const gh = (verb: string) => calls.filter((c) => c.command === "gh" && c.args.slice(0, 2).join(" ") === verb).length;
+  return { service, calls, gh, tick: (ms: number) => (clock += ms) };
+}
+
+const fresh = <T>(s: { state: string } & Partial<{ value: T }>): T => {
+  assert.ok(s.state === "fresh", `expected fresh, got ${JSON.stringify(s).slice(0, 200)}`);
+  return s.value as T;
+};
+type RepoEntry = Extract<PrsOutput["repos"], { state: "fresh" | "stale" }>["value"][number];
+type Prs = Extract<RepoEntry["prs"], { state: "fresh" | "stale" }>["value"];
+
+// ---- server: MP-C1·C2·C3 ----
+
+test("MP-C1 (MP-R1·R3·R4·R6): trusted authors only, epic links by closing reference or body keyword, private titles redacted, one failing repository alone unknown", async () => {
+  const world = new World();
+  world.issues[REPO] = [epicIssue(1), epicIssue(2, STRANGER), epicIssue(4)];
+  world.prs[REPO] = [
+    pr(REPO, 10, { closingIssuesReferences: [closing(REPO, 1)] }),
+    pr(REPO, 11, { author: { login: "NOHDOL97" }, body: "요약\n\nCloses #4\nFixes o/r#3" }),
+    pr(REPO, 12, { author: { login: STRANGER } }),
+    pr(REPO, 13, { closingIssuesReferences: [closing(REPO, 2)] }),
+    pr(REPO, 14, { closingIssuesReferences: [closing("other/repo", 1)] }),
+    pr(REPO, 15, { title: "feat: T1 작업 #1" }),
+    pr(REPO, 16, { title: "fix <private>PRSECRET</private>", state: "MERGED" }),
+    pr(REPO, 17, { author: null }),
+  ];
+  world.failing.add(`pr list:${REPO2}`);
+  const { service } = setup(world);
+  const out = prsRpc.output.parse(await service.prs());
+  const repos = fresh<RepoEntry[]>(out.repos);
+  assert.deepEqual(repos.map((r) => [r.repo, r.project]), [[REPO, null], [REPO2, null]], "R59 order");
+  const mine = fresh<Prs>(repos[0].prs);
+  assert.deepEqual(mine.items.map((i) => i.number), [10, 11, 13, 14, 15, 16], "only trusted authors, any case; a ghost author is not trusted");
+  const epics = Object.fromEntries(mine.items.map((i) => [i.number, i.epics]));
+  assert.deepEqual(epics, { 10: [1], 11: [4], 13: [], 14: [], 15: [], 16: [] },
+    "closing reference and body keyword link; a non-epic number, a stranger's epic, another repository and a title alone do not");
+  assert.equal(mine.epicsKnown, true);
+  assert.equal(mine.truncated, false);
+  const p16 = mine.items.find((i) => i.number === 16)!;
+  assert.deepEqual([p16.title, p16.state, p16.url, p16.updatedAt], ["fix 「비공개 1줄 숨김」", "MERGED", `https://github.com/${REPO}/pull/16`, ago(NOW, 16 * MIN)]);
+  assert.equal(JSON.stringify(out).includes("PRSECRET"), false);
+  assert.ok(repos[1].prs.state === "unknown" && repos[1].prs.reason === "확인 안 됨", "o/second alone is unknown");
+});
+
+test("MP-C1 (MP-R1): an unusable repository list is 「설정 필요」 and runs no command", async () => {
+  const { service, calls } = setup(new World(), {});
+  const out = prsRpc.output.parse(await service.prs());
+  assert.ok(out.repos.state === "unknown" && out.repos.reason === "설정 필요");
+  assert.equal(calls.length, 0);
+});
+
+test("MP-C2 (MP-R5·R4): a list as long as the limit is truncated; an unreadable issue list keeps the PRs but marks epic links unknown", async () => {
+  for (const [count, truncated] of [[100, true], [99, false]] as const) {
+    const world = new World();
+    world.prs[REPO] = Array.from({ length: count }, (_, i) => pr(REPO, i + 1));
+    const repos = fresh<RepoEntry[]>(prsRpc.output.parse(await setup(world).service.prs()).repos);
+    assert.equal(fresh<Prs>(repos[0].prs).truncated, truncated, String(count));
+  }
+  const world = new World();
+  world.issues[REPO] = [epicIssue(1)];
+  world.prs[REPO] = [pr(REPO, 10, { closingIssuesReferences: [closing(REPO, 1)] })];
+  world.failing.add(`issue list:${REPO}`);
+  const repos = fresh<RepoEntry[]>(prsRpc.output.parse(await setup(world).service.prs()).repos);
+  const mine = fresh<Prs>(repos[0].prs);
+  assert.deepEqual([mine.items.map((i) => [i.number, i.epics]), mine.epicsKnown], [[[10, []]], false]);
+});
+
+test("MP-C3 (MP-R1·R2·R14): per repository one pr list and one issue list (plus the owner lookup for an empty cell), reused within the GitHub reuse time; no new command kinds", async () => {
+  const { service, gh, calls } = setup();
+  await service.prs();
+  assert.deepEqual({ pr: gh("pr list"), issue: gh("issue list"), owner: gh("repo view"), all: calls.length }, { pr: 2, issue: 2, owner: 1, all: 5 });
+  for (const c of calls.filter((x) => x.args[0] === "pr")) assert.ok(c.args.at(-1)!.split(",").includes("updatedAt"), "the PR fields carry updatedAt");
+  await service.prs();
+  assert.equal(calls.length, 5, "a second call inside the reuse time runs nothing");
+  assert.deepEqual([...READ_KINDS], [
+    "gh-issue-list", "gh-issue-view", "gh-pr-list", "gh-repo-owner", "paseo-ls", "paseo-inspect", "paseo-provider-ls", "paseo-provider-models", "paseo-successors", "paseo-workspace-ls", "context",
+  ]);
+  assert.deepEqual([...CONTROL_KINDS], ["paseo-run", "paseo-send", "paseo-stop", "paseo-detach", "paseo-workspace-rename"]);
+});
+
+test("MP-C3 (MP-R2): a PR answer without updatedAt is that repository's 「확인 안 됨 — 형식 다름」", async () => {
+  const world = new World();
+  const { updatedAt, ...old } = pr(REPO, 10);
+  world.prs[REPO] = [old];
+  world.prs[REPO2] = [pr(REPO2, 3)];
+  const repos = fresh<RepoEntry[]>(prsRpc.output.parse(await setup(world).service.prs()).repos);
+  assert.ok(repos[0].prs.state === "unknown" && repos[0].prs.detail === "gh: 형식 다름");
+  assert.deepEqual(fresh<Prs>(repos[1].prs).items.map((i) => i.number), [3]);
+});
+
+// ---- client logic: MP-C5·C6 ----
+
+const at = (minutes: number) => ago(NOW, minutes * MIN);
+const item = (number: number, updatedAt: string, state = "OPEN", repo = "o/r", epics: number[] = []) => ({
+  number, title: `제목 ${number}`, state, url: `https://github.com/${repo}/pull/${number}`, updatedAt, epics,
+});
+const repoOk = (repo: string, project: string | null, items: ReturnType<typeof item>[], extra: Partial<Prs> = {}, checkedAt = new Date(NOW).toISOString()) => ({
+  repo, project, prs: { state: "fresh" as const, source: "github" as const, checkedAt, value: { items, truncated: false, epicsKnown: true, ...extra } },
+});
+const OUT: PrsOutput = {
+  repos: {
+    state: "fresh", source: "github", checkedAt: new Date(NOW).toISOString(), value: [
+      repoOk("o/r", null, [item(5, at(30), "MERGED"), item(7, at(10), "OPEN", "o/r", [2]), item(6, at(10), "CLOSED"), item(9, "not a time", "OPEN")]),
+      repoOk("o/web", "web", [item(7, at(10), "OPEN", "o/web"), item(3, at(1), "MERGED", "o/web"), item(2, at(60), "OPEN", "o/web")]),
+    ],
+  },
+};
+const keyOf = (rows: { repo: string; number: number }[]) => rows.map((r) => `${r.repo}#${r.number}`);
+
+test("MP-C5 (MP-R9): one list newest-first across repositories — ties by number, then R59 order; an unreadable time last", () => {
+  const { rows, showProject } = prList(OUT, PR_FILTER, NOW);
+  assert.deepEqual(keyOf(rows), ["o/web#3", "o/r#7", "o/web#7", "o/r#6", "o/r#5", "o/web#2", "o/r#9"]);
+  assert.equal(showProject, true);
+  assert.deepEqual(rows.map((r) => r.project), ["web", "o/r", "web", "o/r", "o/r", "web", "o/r"], "the project name: directory, else the repository");
+});
+
+test("MP-C5 (MP-R8): project and state filters, alone and together; the options are 전체 프로젝트 then R59 order", () => {
+  const only = (filter: Partial<PrFilter>) => keyOf(prList(OUT, { ...PR_FILTER, ...filter }, NOW).rows);
+  assert.deepEqual(only({ project: "o/web" }), ["o/web#3", "o/web#7", "o/web#2"]);
+  assert.equal(prList(OUT, { ...PR_FILTER, project: "o/web" }, NOW).showProject, false);
+  assert.deepEqual(only({ state: "OPEN" }), ["o/r#7", "o/web#7", "o/web#2", "o/r#9"]);
+  assert.deepEqual(only({ state: "MERGED" }), ["o/web#3", "o/r#5"]);
+  assert.deepEqual(only({ state: "CLOSED" }), ["o/r#6"]);
+  assert.deepEqual(only({ project: "o/web", state: "OPEN" }), ["o/web#7", "o/web#2"]);
+  assert.deepEqual(only({ project: "o/r", state: "MERGED" }), ["o/r#5"]);
+  assert.deepEqual(projectOptions(OUT), [{ id: ALL_PROJECTS, label: "전체 프로젝트" }, { id: "o/r", label: "o/r", name: "o/r" }, { id: "o/web", label: "web", name: "o/web" }]);
+  assert.deepEqual(projectOptions({ repos: { state: "unknown", source: "github", checkedAt: OUT.repos.checkedAt, reason: "설정 필요", detail: "" } }), [{ id: ALL_PROJECTS, label: "전체 프로젝트" }]);
+  assert.deepEqual(STATE_OPTIONS.map((o) => [o.id, o.label]), [["all", "전체"], ["OPEN", "열림"], ["MERGED", "머지됨"], ["CLOSED", "닫힘"]]);
+  assert.deepEqual(PR_FILTER, { project: ALL_PROJECTS, state: "all" });
+});
+
+test("MP-C6 (MP-R11): per-repository notes in R59 order — unknown, truncated, epic links unknown — narrowed by the project filter", () => {
+  const out: PrsOutput = {
+    repos: {
+      state: "fresh", source: "github", checkedAt: OUT.repos.checkedAt, value: [
+        repoOk("o/r", null, [item(1, at(1))], { truncated: true, epicsKnown: false }),
+        { repo: "o/down", project: "down", prs: { state: "unknown", source: "github", checkedAt: OUT.repos.checkedAt, reason: "확인 안 됨", detail: "gh: failed 1" } },
+        repoOk("o/web", "web", [item(2, at(2), "OPEN", "o/web")], { truncated: true }),
+      ],
+    },
+  };
+  assert.deepEqual(prList(out, PR_FILTER, NOW).notes, [
+    "o/r: PR 100개 넘음 — 오래된 PR은 빠졌을 수 있음",
+    "o/r: 에픽 연결 확인 안 됨",
+    "down: 확인 안 됨",
+    "web: PR 100개 넘음 — 오래된 PR은 빠졌을 수 있음",
+  ]);
+  assert.deepEqual(prList(out, { ...PR_FILTER, project: "o/down" }, NOW).notes, ["down: 확인 안 됨"]);
+  assert.deepEqual(keyOf(prList(out, PR_FILTER, NOW).rows), ["o/r#1", "o/web#2"], "the other repositories' rows still show");
+  const all = prList({ repos: { state: "unknown", source: "github", checkedAt: OUT.repos.checkedAt, reason: "설정 필요", detail: "x" } }, PR_FILTER, NOW);
+  assert.deepEqual([all.notes, all.rows], [["확인 안 됨 — 설정 필요"], []]);
+});
+
+// ---- the view, drawn: MP-C7·C8·C9 ----
+
+const all = (n: RNode): RNode[] => [n, ...n.children.flatMap(all)];
+const EXEMPT = new Set(["data", "value", "warn", "lines", "note"]);
+function fixedTexts(root: RNode): RNode[] {
+  const out: RNode[] = [];
+  const walk = (n: RNode, exempt: boolean) => {
+    const ex = exempt || (n.testID !== null && EXEMPT.has(n.testID));
+    if (n.type === "Text" && !ex) out.push(n);
+    n.children.forEach((c) => walk(c, ex));
+  };
+  walk(root, false);
+  return out;
+}
+function iconPairingProblems(root: RNode): string[] {
+  const out: string[] = [];
+  const walk = (n: RNode, ancestors: RNode[]) => {
+    if (n.type === "Icon") {
+      const beside = ancestors.at(-1)?.children.some((c) => c.type === "Text" && c.text !== "");
+      if (!beside && !(n.label !== null || ancestors.some((a) => a.label !== null))) out.push(String(n.attrs["data-icon"]));
+    }
+    n.children.forEach((c) => walk(c, [...ancestors, n]));
+  };
+  walk(root, []);
+  return out;
+}
+const view = (prs: PrsOutput | undefined, filter: PrFilter = PR_FILTER, onFilter: (f: PrFilter) => void = () => {}, startOpen = false) =>
+  renderScreen({ screen: { component: "MyPrs", props: { filter, onFilter, startOpen } }, data: { prs }, now: new Date(NOW).toISOString() });
+const rowOf = (r: Rendered, number: number, repo = "o/r") => r.byTestID("pr-row").find((n) => n.label === `${repo} PR #${number}`)!;
+const texts = (n: RNode) => all(n).filter((x) => x.type === "Text").map((x) => x.text);
+
+test("MP-C7 (MP-R10·R12): rows carry the state icon and phrase, #n, the title, the project under 전체 프로젝트, epics, and GitHub or the address as text", async () => {
+  const ghe = repoOk("ghe.example.com/t/app", "app", [{ ...item(4, at(3), "CLOSED", "ghe.example.com/t/app"), url: "https://ghe.example.com/t/app/pull/4" }]);
+  const out: PrsOutput = { repos: { ...OUT.repos, value: [...(OUT.repos as { value: RepoEntry[] }).value, ghe] } as PrsOutput["repos"] };
+  const r = await view(out);
+  assert.equal(r.byTestID("pr-row").length, 8);
+  const seven = rowOf(r, 7);
+  assert.deepEqual(all(seven).filter((n) => n.type === "Icon").map((n) => n.attrs["data-icon"]).slice(0, 1), ["GitPullRequest"]);
+  for (const want of ["열림", "#7", "제목 7", "o/r", "에픽 #2", "10분 전", "GitHub"]) assert.ok(texts(seven).includes(want), `row 7 has 「${want}」: ${texts(seven)}`);
+  assert.ok(texts(rowOf(r, 5)).includes("머지됨") && all(rowOf(r, 5)).some((n) => n.attrs["data-icon"] === "GitMerge"));
+  assert.ok(texts(rowOf(r, 6)).includes("닫힘") && all(rowOf(r, 6)).some((n) => n.attrs["data-icon"] === "GitPullRequestClosed"));
+  assert.ok(all(seven).some((n) => n.type === "Text" && n.text === "제목 7" && n.attrs["data-lines"] === "2"), "the title is capped at 2 lines");
+  r.press(all(seven).find((n) => n.type === "Pressable")!);
+  assert.deepEqual(r.calls.openExternalUrl, ["https://github.com/o/r/pull/7"]);
+  const app = rowOf(r, 4, "ghe.example.com/t/app");
+  assert.equal(all(app).some((n) => n.type === "Pressable"), false, "a GHE address opens nothing");
+  assert.ok(texts(app).includes("https://ghe.example.com/t/app/pull/4") && texts(app).includes("app"));
+  assert.equal(r.byTestID("fresh").length, 1, "one freshness mark (B1)");
+  for (const t of fixedTexts(r.root)) assert.ok([...t.text].length <= 12, `「${t.text}」 (B2: 12 max)`);
+  assert.deepEqual(iconPairingProblems(r.root), []);
+  for (const n of r.byType("Icon")) assert.ok(ICON_NAMES.includes(String(n.attrs["data-icon"])), String(n.attrs["data-icon"]));
+  assert.equal(ICON_NAMES.length, 45, "no new Lucide name");
+  assert.equal(ACTION_ICON.prs.icon, "GitPullRequest");
+  const narrowed = await view(out, { ...PR_FILTER, project: "o/r" });
+  assert.equal(texts(rowOf(narrowed, 7)).includes("o/r"), false, "one project chosen: no project name on rows");
+  assert.equal(texts(rowOf(narrowed, 5)).some((t) => t.startsWith("에픽")), false, "no epics, no epic text");
+});
+
+test("MP-C7 (MP-R11·R12·R13): notes as warn lines, stale rows dimmed, 「PR 없음」 for an empty list, loading without a value", async () => {
+  const old = new Date(NOW - 11 * MIN).toISOString();
+  const out: PrsOutput = { repos: { state: "fresh", source: "github", checkedAt: old, value: [
+    repoOk("o/r", null, [item(1, at(20))], { truncated: true }, old),
+    repoOk("o/web", "web", [item(2, at(1), "OPEN", "o/web")]),
+  ] } };
+  const r = await view(out);
+  assert.ok(r.byTestID("warn").some((n) => n.text === "o/r: PR 100개 넘음 — 오래된 PR은 빠졌을 수 있음"));
+  const dim = (n: RNode) => n.style.opacity === "0.5";
+  assert.deepEqual([dim(rowOf(r, 1)), dim(rowOf(r, 2, "o/web"))], [true, false], "the 11-minute-old repository's row is dimmed");
+  const empty = await view(out, { ...PR_FILTER, state: "CLOSED" });
+  assert.equal(empty.byTestID("pr-row").length, 0);
+  assert.ok(all(empty.root).some((n) => n.type === "Text" && n.text === "PR 없음"));
+  const loading = await view(undefined);
+  assert.equal(loading.byTestID("loading").length, 1);
+  assert.equal(loading.byTestID("pr-row").length, 0);
+});
+
+test("MP-C8 (MP-R7): the screen has a 「내 PR」 tab; after pressing it the screen drawn again opens on it with the list", async () => {
+  writeLastView(FIRST_VIEW);
+  const draw = (keepLastView: boolean) => renderScreen({ screen: "screen", now: new Date(NOW).toISOString(), keepLastView, data: { prs: OUT } });
+  const first = await draw(false);
+  const tab = (r: Rendered) => r.byType("Pressable").find((b) => b.label === "내 PR")!;
+  assert.ok(tab(first), "the tab is there");
+  assert.equal(first.byTestID("pr-row").length, 0, "not shown before it is chosen");
+  first.press(tab(first));
+  const again = await draw(true);
+  assert.equal(tab(again).attrs["aria-selected"], "true");
+  assert.equal(again.byTestID("pr-row").length, 7);
+  writeLastView({ tab: "prs", selected: null });
+  assert.deepEqual(readLastView(), { tab: "prs", selected: null });
+  writeLastView(FIRST_VIEW);
+});
+
+test("MP-C9 (MP-R14·R15): the view sends no RPC when pressed; no polling; not preloaded; the manual re-read invalidates it", async () => {
+  const picked: PrFilter[] = [];
+  const r = await view(OUT, { project: ALL_PROJECTS, state: "OPEN" }, (f) => picked.push(f), true);
+  const option = (id: string, label: string) => r.byTestID(`${id}-option`).find((n) => n.text === label)!;
+  r.press(option("pr-project", "web"));
+  r.press(option("pr-state", "머지됨"));
+  for (const b of r.byType("Pressable")) r.press(b);
+  assert.deepEqual(r.calls.rpc, [], "nothing but the cached read");
+  assert.deepEqual(picked.slice(0, 2), [{ project: "o/web", state: "OPEN" }, { project: ALL_PROJECTS, state: "MERGED" }], "each filter changes only its own half");
+  const options = prsQuery(async () => OUT);
+  assert.deepEqual([options.queryKey, options.staleTime, "refetchInterval" in options], [keys.prs(), REFETCH_MS, false]);
+  const names: string[] = [];
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const stop = startPreload({
+    rpc: (async (contract: { name: string }) => {
+      names.push(contract.name);
+      return contract.name === "relay.overview" ? { repos: OUT.repos, cards: [] } : {};
+    }) as never,
+    queryClient: client, appState: { currentState: "active", addEventListener: () => ({ remove() {} }) },
+    setInterval: (() => 0) as never, clearInterval: (() => {}) as never,
+  });
+  for (let i = 0; i < 20; i++) await new Promise((res) => setImmediate(res));
+  stop();
+  assert.ok(names.includes("relay.overview") && !names.includes("relay.prs"), names.join(","));
+  client.setQueryData(keys.prs(), OUT);
+  await rereadNow(client, { overview: async () => ({ repos: OUT.repos, cards: [] }), epic: async () => ({}) }, null);
+  assert.equal(client.getQueryState(keys.prs())?.isInvalidated, true);
+});

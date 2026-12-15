@@ -4,10 +4,10 @@ import type { PluginRpcContract } from "@getpaseo/plugin";
 import { useEffect, useState } from "react";
 import { AppState } from "react-native";
 import type { z } from "zod";
-import { approvalsRpc, archiveListRpc, archiveSetRpc, epicRpc, overviewRpc, type OverviewOutput } from "../shared/contracts";
+import { approvalsRpc, archiveListRpc, archiveSetRpc, epicRpc, overviewRpc, prsRpc, type OverviewOutput } from "../shared/contracts";
 import type { controlResult } from "../shared/control-contracts";
 import { keys } from "./logic/keys";
-import { archiveMutation, controlMutation, epicQuery, overviewQuery, rereadNow } from "./logic/queries";
+import { archiveMutation, controlMutation, epicQuery, overviewQuery, prsQuery, rereadNow } from "./logic/queries";
 import { REFETCH_MS } from "./logic/refetch";
 
 // Data wiring for the screen (spec R40, R41, R21). The plugin owns its QueryClient so the preload, the screen and
@@ -40,6 +40,12 @@ export function useEpic(repo: string, issue: number) {
 export function useApprovals() {
   const rpc = useRpc(approvalsRpc);
   return useQuery({ queryKey: keys.approvals(), queryFn: () => rpc({}), staleTime: REFETCH_MS });
+}
+
+/** The 「내 PR」 view (2026-12-15-relay-my-prs MP-R15): outside the preload, not polled. */
+export function usePrs() {
+  const rpc = useRpc(prsRpc);
+  return useQuery(prsQuery(() => rpc({})));
 }
 
 /** The archive list (R86, R88): the preload re-reads it with the overview. */

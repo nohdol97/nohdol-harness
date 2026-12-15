@@ -224,6 +224,7 @@ export interface GhPr {
   title: string;
   state: string;
   url: string;
+  updatedAt: string;
   body: string;
   author: { login: string };
   closingIssuesReferences: { number: number; repository: { name: string; owner: { login: string } } }[];
@@ -253,20 +254,52 @@ export function filterEpics(issues: GhIssue[], trusted: string[], now: number): 
 const CLOSING = /\b(?:closes|fixes|resolves)\s+(?:([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+))?#(\d+)\b/gi;
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+/** The PR closes this issue of `repo`: a closing reference, or Closes|Fixes|Resolves `#n` / `repo#n` in its body (R7). */
+function closesIssue(repo: string, issue: number, pr: GhPr): boolean {
+  const viaRef = pr.closingIssuesReferences.some(
+    (r) => r.number === issue && sameLogin(`${r.repository.owner.login}/${r.repository.name}`, repo),
+  );
+  return viaRef || [...pr.body.matchAll(CLOSING)].some((m) => Number(m[2]) === issue && (!m[1] || sameLogin(m[1], repo)));
+}
+
 /** PRs of trusted authors that close this issue or name one of its task IDs in the title (R7). */
 export function linkPrs(repo: string, issue: number, taskIds: string[], prs: GhPr[], trusted: string[]): PrLink[] {
   const links: PrLink[] = [];
   for (const pr of prs) {
     if (!trustedLogin(pr.author.login, trusted)) continue;
-    const viaRef = pr.closingIssuesReferences.some(
-      (r) => r.number === issue && sameLogin(`${r.repository.owner.login}/${r.repository.name}`, repo),
-    );
-    const viaBody = [...pr.body.matchAll(CLOSING)].some((m) => Number(m[2]) === issue && (!m[1] || sameLogin(m[1], repo)));
     const ids = taskIds.filter((id) => new RegExp(`(?<![A-Za-z0-9])${escape(id)}(?![A-Za-z0-9])`).test(pr.title));
     const namesEpic = new RegExp(`(?<![A-Za-z0-9/#])#${issue}(?![0-9])`).test(pr.title);
-    if (viaRef || viaBody || ids.length) links.push({ number: pr.number, title: pr.title, url: pr.url, state: pr.state, taskIds: ids, epicTaskIds: namesEpic && !/^Revert\b/.test(pr.title) ? ids : [] });
+    if (closesIssue(repo, issue, pr) || ids.length) links.push({ number: pr.number, title: pr.title, url: pr.url, state: pr.state, taskIds: ids, epicTaskIds: namesEpic && !/^Revert\b/.test(pr.title) ? ids : [] });
   }
   return links;
+}
+
+export interface MyPr {
+  number: number;
+  title: string;
+  state: string;
+  url: string;
+  updatedAt: string;
+  /** The trusted epic issues of `repo` this PR closes, ascending (2026-12-15-relay-my-prs MP-R4). */
+  epics: number[];
+}
+
+/**
+ * The 「내 PR」 items (MP-R3·R4): PRs whose author is a trusted login, in list order, each with the epics it closes.
+ * `epics` is the repository's trusted epic issue numbers, or null when the issue list was unread (every `epics` is empty).
+ */
+export function myPrs(repo: string, prs: GhPr[], trusted: string[], epics: number[] | null): MyPr[] {
+  return prs
+    .filter((pr) => trustedLogin(pr.author.login, trusted))
+    .map((pr) => ({
+      number: pr.number, title: pr.title, state: pr.state, url: pr.url, updatedAt: pr.updatedAt,
+      epics: (epics ?? []).filter((issue) => closesIssue(repo, issue, pr)).sort((a, b) => a - b),
+    }));
+}
+
+/** Numbers of the trusted authors' issues in an epic-labelled list (R74). */
+export function trustedEpics(issues: GhIssue[], trusted: string[]): number[] {
+  return issues.filter((i) => trustedLogin(i.author.login, trusted)).map((i) => i.number);
 }
 
 // ---- Paseo agents and the chain (R8, R13) ----

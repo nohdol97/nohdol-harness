@@ -141,6 +141,22 @@ export const epicRpc = defineRpc({
   }),
 });
 
+// The 「내 PR」 view (spec 2026-12-15-relay-my-prs MP-R1·R4·R5): each listed repository's PRs by a trusted login, in R59 order.
+const myPr = z.strictObject({ number: issueNumber, title: text, state: text, url: text, updatedAt: time, epics: z.array(issueNumber) });
+
+export const prsRpc = defineRpc({
+  name: "relay.prs",
+  input: z.strictObject({}),
+  output: z.strictObject({
+    repos: sourced(z.array(z.strictObject({
+      repo,
+      project: z.string().nullable(),
+      /** `truncated`: the list hit the PR limit (MP-R5); `epicsKnown`: false when the epic issue list was unread (MP-R4). */
+      prs: sourced(z.strictObject({ items: z.array(myPr), truncated: z.boolean(), epicsKnown: z.boolean() })),
+    }))),
+  }),
+});
+
 const owner = sourced(z.strictObject({ ended: z.boolean() }));
 const recordBase = {
   recordId: z.string().regex(/^[0-9a-f]{12}$/),
@@ -204,3 +220,4 @@ export type ArchiveSetInput = z.infer<typeof archiveSetRpc.input>;
 export type ArchiveSetOutput = z.infer<typeof archiveSetRpc.output>;
 export type EpicOutput = z.infer<typeof epicRpc.output>;
 export type ApprovalsOutput = z.infer<typeof approvalsRpc.output>;
+export type PrsOutput = z.infer<typeof prsRpc.output>;

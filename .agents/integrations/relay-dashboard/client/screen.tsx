@@ -7,14 +7,16 @@ import { Approvals } from "./approvals";
 import { EpicDetail } from "./epic";
 import { ACTION_ICON, type IconEntry } from "./logic/icons";
 import { readLastView, writeLastView, type LastView } from "./logic/last-view";
+import { PR_FILTER, type PrFilter } from "./logic/prs";
 import { pendingBadge, TITLE } from "./logic/register";
 import { OVERVIEW_UI, type OverviewUi, type Sourced } from "./logic/view";
 import { Overview } from "./overview";
 import { ParallelSession } from "./parallel";
+import { MyPrs } from "./prs";
 import { queryClient, useApprovals, useOverview, useRefresh } from "./query";
 import { CountPill, Freshness, ToneIcon, type Colors } from "./ui";
 
-// The one screen (spec R2): inner tabs 전체 현황 · 에픽 상세 · 승인 대기함, manual refresh (R4).
+// The one screen (spec R2): inner tabs 전체 현황 · 에픽 상세 · 승인 대기함 · 내 PR (2026-12-15-relay-my-prs MP-R7), manual refresh (R4).
 
 export function Screen(props: PluginScreenProps) {
   return (
@@ -37,6 +39,8 @@ function RelayScreen({ theme, layout, navigation }: PluginScreenProps) {
   const [overviewUi, setOverviewUi] = useState<OverviewUi>(OVERVIEW_UI);
   // D123: the 「남은 것만」 checkbox (R92) is one value for every epic, kept across inner tabs, not saved (R5).
   const [remainingOnly, setRemainingOnly] = useState(true);
+  // MP-R8·MP-D8: the 「내 PR」 filters last while the screen is up, across inner tabs.
+  const [prFilter, setPrFilter] = useState<PrFilter>(PR_FILTER);
   const refresh = useRefresh(selected);
   const badge = pendingBadge(useApprovals().data);
   const overview = useOverview().data;
@@ -52,6 +56,7 @@ function RelayScreen({ theme, layout, navigation }: PluginScreenProps) {
         <Tab entry={ACTION_ICON.overview} active={tab === "overview"} onPress={() => setTab("overview")} colors={colors} />
         <Tab entry={ACTION_ICON.epic} active={tab === "epic"} disabled={!selected} onPress={() => setTab("epic")} colors={colors} />
         <Tab entry={ACTION_ICON.approvals} active={tab === "approvals"} count={badge} onPress={() => setTab("approvals")} colors={colors} />
+        <Tab entry={ACTION_ICON.prs} active={tab === "prs"} onPress={() => setTab("prs")} colors={colors} />
         {layout.compact ? null : <View style={{ flex: 1 }} />}
         {marks.map((v) => <Freshness key={v[0].source} values={v} now={now} colors={colors} />)}
         <Pressable
@@ -75,6 +80,7 @@ function RelayScreen({ theme, layout, navigation }: PluginScreenProps) {
         </EpicDetail>
       ) : null}
       {tab === "approvals" ? <Approvals {...common} onOpenEpic={open} /> : null}
+      {tab === "prs" ? <MyPrs colors={colors} now={now} filter={prFilter} onFilter={setPrFilter} /> : null}
     </ScrollView>
   );
 }

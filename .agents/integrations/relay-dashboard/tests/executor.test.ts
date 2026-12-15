@@ -28,7 +28,7 @@ test("R20: read argv are the fixed forms", () => {
   assert.deepEqual(ALL.map((c) => readArgv(c, TOOLS)), [
     { command: "gh", args: ["issue", "list", "-R", "o/r", "--label", "epic", "--state", "all", "--limit", "100", "--json", issueFields] },
     { command: "gh", args: ["issue", "view", "43", "-R", "o/r", "--json", issueFields] },
-    { command: "gh", args: ["pr", "list", "-R", "o/r", "--state", "all", "--limit", "100", "--json", "number,title,state,author,body,url,closingIssuesReferences"] },
+    { command: "gh", args: ["pr", "list", "-R", "o/r", "--state", "all", "--limit", "100", "--json", "number,title,state,author,body,url,updatedAt,closingIssuesReferences"] },
     { command: "gh", args: ["repo", "view", "o/r", "--json", "owner"] },
     { command: "paseo", args: ["ls", "-a", "-g", "--json"] },
     { command: "paseo", args: ["inspect", ID, "--json"] },

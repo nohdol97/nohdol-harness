@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import { STALE_AFTER_MS, type ApprovalsOutput, type EpicOutput, type OverviewOutput, type epicInput } from "../shared/contracts";
+import { STALE_AFTER_MS, type ApprovalsOutput, type EpicOutput, type OverviewOutput, type PrsOutput, type epicInput } from "../shared/contracts";
 import { diskCache, type EndedEntry } from "./cache";
 import { validateConfig, type Check, type Config } from "./config";
 import { epicLabel } from "./epic-label";
@@ -14,11 +14,13 @@ import {
   groupApprovals,
   isAlive,
   linkPrs,
+  myPrs,
   parseChecklist,
   parseComments,
   present,
   sameLogin,
   sortCards,
+  trustedEpics,
   withReasons,
   type ChainNode,
   type ChainState,
@@ -59,6 +61,7 @@ type Failure = Extract<Read<never>, { ok: false }>;
 type Context = { tokens: number | null; reason: z.infer<typeof contextOutput>["reason"] };
 type Card = OverviewOutput["cards"][number];
 type RepoEntry = (OverviewOutput["repos"] & { state: "fresh" })["value"][number];
+type PrsEntry = (PrsOutput["repos"] & { state: "fresh" })["value"][number];
 
 const needsSetting = (source: Source, checkedAt: number, check: Check<unknown>): Failure => ({
   ok: false, source, checkedAt, reason: "설정 필요", detail: check.ok ? "" : check.detail,
@@ -503,5 +506,27 @@ export function createService({ exec, readSettings, now = Date.now, files = file
     };
   }
 
-  return { overview, epic, approvals, warm };
+  /**
+   * The 「내 PR」 view (spec 2026-12-15-relay-my-prs MP-R1~R6): per listed repository, its trusted logins, then its PR list and
+   * epic issue list through the GitHub reuse (R43). No snapshot (MP-D6); one repository's failure leaves only it unknown.
+   */
+  async function prs(): Promise<PrsOutput> {
+    const { config, r, at } = await load();
+    if (!config.repositories.ok) return { repos: present(needsSetting("github", at, config.repositories), at) };
+    const value = await Promise.all(config.repositories.value.map(async (repo): Promise<PrsEntry> => {
+      const project = config.projects.get(repo) ?? null;
+      const trusted = await r.trusted(repo);
+      if (!trusted.ok) return { repo, project, prs: present(trusted as Failure, at) };
+      const [list, issues] = await Promise.all([r.gh({ kind: "gh-pr-list", repo }, ghPr.array()), r.gh({ kind: "gh-issue-list", repo }, ghIssue.array())]);
+      if (!list.ok) return { repo, project, prs: present(list as Failure, at) };
+      const epics = issues.ok ? trustedEpics(issues.value, trusted.value) : null;
+      return {
+        repo, project,
+        prs: present({ ...list, value: { items: myPrs(repo, list.value, trusted.value, epics), truncated: list.value.length >= PR_LIMIT, epicsKnown: epics !== null } }, at),
+      };
+    }));
+    return { repos: { state: "fresh", source: "github", checkedAt: new Date(at).toISOString(), value } };
+  }
+
+  return { overview, epic, approvals, prs, warm };
 }

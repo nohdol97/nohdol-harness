@@ -78,6 +78,8 @@ export const ACTION_ICON = {
   overview: entry("LayoutGrid", "idle", "전체 현황"),
   epic: entry("FileText", "idle", "에픽 상세"),
   approvals: entry("Inbox", "idle", "승인 대기함"),
+  /** 2026-12-15-relay-my-prs MP-R7·MP-D7: the 「내 PR」 tab, a name already in the PR row. */
+  prs: entry("GitPullRequest", "idle", "내 PR"),
   arrow: entry("ArrowRight", "idle", "다음 세션"),
   route: entry("Route", "idle", "이어달리기 관제"),
   tasks: entry("SquareCheck", "idle", "태스크"),

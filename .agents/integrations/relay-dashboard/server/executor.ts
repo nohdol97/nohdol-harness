@@ -79,7 +79,8 @@ export type Executor = (command: Command, tools: Tools) => Promise<ExecOutcome>;
 const ISSUE_FIELDS = "number,title,state,author,body,comments,closedAt,updatedAt,url";
 /** `gh pr list` returns at most this many; a full page may hide older PRs. */
 export const PR_LIMIT = 100;
-const PR_FIELDS = "number,title,state,author,body,url,closingIssuesReferences";
+/** `updatedAt` orders the 「내 PR」 view (spec 2026-12-15-relay-my-prs MP-R2). */
+const PR_FIELDS = "number,title,state,author,body,url,updatedAt,closingIssuesReferences";
 
 class Refused extends Error {}
 

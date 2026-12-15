@@ -1,0 +1,84 @@
+import type { PrsOutput } from "../../shared/contracts";
+import { PR_ICON, type IconEntry } from "./icons";
+import { ago, githubUrl, staleAt, unknownLabel, type Sourced } from "./view";
+
+// The 「내 PR」 view's display decisions (spec 2026-12-15-relay-my-prs MP-R8~R13): filters, one newest-first list, notes.
+
+/** The project filter's 「전체 프로젝트」 id — never a repository (shared/patterns REPO). */
+export const ALL_PROJECTS = "*";
+export type PrState = "all" | "OPEN" | "MERGED" | "CLOSED";
+export interface PrFilter { project: string; state: PrState }
+/** MP-R8: the first value, kept while the screen is up (MP-D8). */
+export const PR_FILTER: PrFilter = { project: ALL_PROJECTS, state: "all" };
+
+export const STATE_OPTIONS: { id: PrState; label: string }[] = [
+  { id: "all", label: "전체" }, { id: "OPEN", label: "열림" }, { id: "MERGED", label: "머지됨" }, { id: "CLOSED", label: "닫힘" },
+];
+
+type Entry = Extract<PrsOutput["repos"], { state: "fresh" | "stale" }>["value"][number];
+
+const entries = (out: PrsOutput): Entry[] => (out.repos.state === "unknown" ? [] : out.repos.value);
+/** A repository's name on screen (R60): its project directory, else the repository. */
+const nameOf = (e: Entry) => e.project ?? e.repo;
+
+/** MP-R8 ①: 전체 프로젝트, then every repository in R59 order, named by its accessible repository. */
+export function projectOptions(out: PrsOutput | undefined): { id: string; label: string; name?: string }[] {
+  return [{ id: ALL_PROJECTS, label: "전체 프로젝트" }, ...(out ? entries(out) : []).map((e) => ({ id: e.repo, label: nameOf(e), name: e.repo }))];
+}
+
+export interface PrRow {
+  key: string;
+  repo: string;
+  project: string;
+  number: number;
+  title: string;
+  icon: IconEntry;
+  /** A github.com link the button opens, else null. */
+  url: string | null;
+  /** The address shown as text when it is not a github.com link (MP-R10 ⑦). */
+  address: string | null;
+  epics: string | null;
+  ago: string;
+  dim: boolean;
+}
+
+const time = (s: string) => {
+  const t = Date.parse(s);
+  return Number.isNaN(t) ? -Infinity : t;
+};
+
+/** MP-R9·R11: the filtered PRs as one list, newest activity first; the chosen repositories' notes in R59 order. */
+export function prList(out: PrsOutput, filter: PrFilter, now: number): { rows: PrRow[]; notes: string[]; showProject: boolean } {
+  const showProject = filter.project === ALL_PROJECTS;
+  if (out.repos.state === "unknown") return { rows: [], notes: [unknownLabel(out.repos.reason)], showProject };
+  const notes: string[] = [];
+  const rows: (PrRow & { order: number; time: number })[] = [];
+  entries(out).forEach((e, order) => {
+    if (!showProject && e.repo !== filter.project) return;
+    const name = nameOf(e);
+    if (e.prs.state === "unknown") {
+      notes.push(`${name}: ${unknownLabel(e.prs.reason)}`);
+      return;
+    }
+    const { items, truncated, epicsKnown } = e.prs.value;
+    if (truncated) notes.push(`${name}: PR 100개 넘음 — 오래된 PR은 빠졌을 수 있음`);
+    if (!epicsKnown) notes.push(`${name}: 에픽 연결 확인 안 됨`);
+    const dim = staleAt(e.prs, now);
+    for (const pr of items) {
+      if (filter.state !== "all" && pr.state !== filter.state) continue;
+      const url = githubUrl(pr.url);
+      rows.push({
+        key: `${e.repo}#${pr.number}`, repo: e.repo, project: name, number: pr.number, title: pr.title, icon: PR_ICON(pr.state),
+        url, address: url ? null : pr.url, epics: pr.epics.length ? `에픽 ${pr.epics.map((n) => `#${n}`).join(", ")}` : null,
+        ago: ago(pr.updatedAt, now), dim, order, time: time(pr.updatedAt),
+      });
+    }
+  });
+  rows.sort((a, b) => b.time - a.time || b.number - a.number || a.order - b.order);
+  return { rows: rows.map(({ order, time, ...row }) => row), notes, showProject };
+}
+
+/** MP-R12: every value the view read, for its one freshness mark. */
+export function prValues(out: PrsOutput): Sourced<unknown>[] {
+  return [out.repos, ...entries(out).map((e) => e.prs)];
+}

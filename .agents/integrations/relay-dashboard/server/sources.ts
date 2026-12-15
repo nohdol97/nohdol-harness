@@ -31,6 +31,7 @@ export const ghPr = z.object({
   title: safe,
   state: z.string(),
   url: z.string(),
+  updatedAt: z.string(),
   body: z.string(),
   author,
   closingIssuesReferences: z.array(z.object({
