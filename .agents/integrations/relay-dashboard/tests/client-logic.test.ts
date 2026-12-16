@@ -68,17 +68,25 @@ test("C22 resume modal offers providers, notes manual-only, defaults to last ses
 });
 
 test("C35 registerRelayClient registers one screen, sidebar item and command item", async () => {
-  const added: Record<string, any[]> = { screen: [], sidebar: [], command: [] };
+  const added: Record<string, any[]> = { screen: [], sidebar: [], view: [], command: [] };
   const cleaned: string[] = [];
   const client = {
     addScreen: (c: any) => (added.screen.push(c), () => cleaned.push("screen")),
     addSidebarHeaderItem: (c: any) => (added.sidebar.push(c), () => cleaned.push("sidebar")),
+    addSidebarView: (c: any) => (added.view.push(c), () => cleaned.push("view")),
     addCommandCenterItem: (c: any) => (added.command.push(c), () => cleaned.push("command")),
   };
   const Screen = () => null;
   const SidebarItem = () => null;
-  const cleanup = registerRelayClient(client as any, { Screen, SidebarItem });
-  assert.deepEqual(Object.values(added).map((a) => a.length), [1, 1, 1]);
+  const SidebarView = () => null;
+  const cleanup = registerRelayClient(client as any, { Screen, SidebarItem, SidebarView });
+  assert.deepEqual(Object.values(added).map((a) => a.length), [1, 1, 1, 1]);
+  // SV-C1
+  const [view] = added.view;
+  assert.equal(view.id, "relay-sidebar-view");
+  assert.equal(view.title, "이어달리기 관제");
+  assert.equal(view.description, "에픽·체인·승인 대기를 사이드바에");
+  assert.equal(view.Component, SidebarView);
   const [screen] = added.screen;
   assert.equal(screen.id, "relay");
   assert.equal(screen.title, "이어달리기 관제");
@@ -94,7 +102,7 @@ test("C35 registerRelayClient registers one screen, sidebar item and command ite
   assert.deepEqual(opened, [{ screenId: "relay" }]);
   assert.equal(cleaned.length, 0);
   cleanup();
-  assert.deepEqual(cleaned.sort(), ["command", "screen", "sidebar"]);
+  assert.deepEqual(cleaned.sort(), ["command", "screen", "sidebar", "view"]);
 });
 
 function inbox(confirm: number, question: number): ApprovalsOutput {

@@ -20,12 +20,13 @@ import { CountPill, Freshness, ToneIcon, type Colors } from "./ui";
 export function Screen(props: PluginScreenProps) {
   return (
     <QueryClientProvider client={queryClient}>
-      <RelayScreen {...props} />
+      <RelayScreen theme={props.theme} layout={props.layout} navigation={props.navigation} />
     </QueryClientProvider>
   );
 }
 
-function RelayScreen({ theme, layout, navigation }: PluginScreenProps) {
+/** The body both the screen and the sidebar view draw (SV-R2). */
+export function RelayScreen({ theme, layout, navigation }: Pick<PluginScreenProps, "theme" | "layout" | "navigation">) {
   const colors = theme.colors;
   // LV-R2: the inner tab and epic open from the last view and write it back on every change.
   const [{ tab, selected }, setView] = useState(readLastView);

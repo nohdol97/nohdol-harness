@@ -15,6 +15,9 @@ export const hostState = {
   settings: { status: "ready", values: {}, revision: "7", saving: false, saveError: null } as Props,
   saves: [] as { values: unknown; revision: string }[],
   saveResult: true,
+  /** The refs `useAgents`/`useWorkspaces` answer (SV-R4); a test fills them. */
+  agents: [] as unknown[],
+  workspaces: [] as unknown[],
   reset() {
     this.seq = 0;
     this.handlers = new Map();
@@ -23,6 +26,8 @@ export const hostState = {
     this.settings = { status: "ready", values: {}, revision: "7", saving: false, saveError: null };
     this.saves = [];
     this.saveResult = true;
+    this.agents = [];
+    this.workspaces = [];
   },
 };
 
@@ -122,6 +127,9 @@ export const useSettings = () => ({
   reset: async () => true,
   reload: async () => {},
 });
+
+export const useAgents = () => hostState.agents;
+export const useWorkspaces = () => hostState.workspaces;
 
 export const openExternalUrl = async (url: string) => {
   hostState.externalUrls.push(url);

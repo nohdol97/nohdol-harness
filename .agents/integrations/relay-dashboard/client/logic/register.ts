@@ -2,6 +2,7 @@ import type {
   PluginClientContext,
   PluginScreenContribution,
   PluginSidebarItemContribution,
+  PluginSidebarViewContribution,
 } from "@getpaseo/plugin/client";
 import type { ApprovalsOutput } from "../../shared/contracts";
 import { startPreload } from "./preload";
@@ -15,13 +16,19 @@ export const TITLE = "이어달리기 관제";
 type PreloadDeps = Parameters<typeof startPreload>[0];
 
 export function registerRelayClient(
-  client: Pick<PluginClientContext, "addScreen" | "addSidebarHeaderItem" | "addCommandCenterItem" | "rpc">,
-  components: { Screen: PluginScreenContribution["Component"]; SidebarItem: PluginSidebarItemContribution["Component"] },
+  client: Pick<PluginClientContext, "addScreen" | "addSidebarHeaderItem" | "addSidebarView" | "addCommandCenterItem" | "rpc">,
+  components: {
+    Screen: PluginScreenContribution["Component"];
+    SidebarItem: PluginSidebarItemContribution["Component"];
+    SidebarView: PluginSidebarViewContribution["Component"];
+  },
   deps: Partial<PreloadDeps> = {},
 ): () => void {
   const cleanups = [
     client.addScreen({ id: SCREEN_ID, title: TITLE, Component: components.Screen }),
     client.addSidebarHeaderItem({ id: "relay-sidebar", title: TITLE, Component: components.SidebarItem }),
+    // SV-R1 (2026-12-16-relay-sidebar-view)
+    client.addSidebarView({ id: "relay-sidebar-view", title: TITLE, description: "에픽·체인·승인 대기를 사이드바에", Component: components.SidebarView }),
     client.addCommandCenterItem({
       id: "relay-open",
       title: `${TITLE} 열기`,

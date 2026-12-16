@@ -157,11 +157,11 @@ test("C70 (R40): background reads nothing, active reads at once, cleanup stops i
 
 test("C70 (R40): registerRelayClient starts the preload when it registers, and its cleanup stops it", async () => {
   const h = harness();
-  const client = { addScreen: () => () => {}, addSidebarHeaderItem: () => () => {}, addCommandCenterItem: () => () => {}, rpc: h.deps.rpc };
+  const client = { addScreen: () => () => {}, addSidebarHeaderItem: () => () => {}, addSidebarView: () => () => {}, addCommandCenterItem: () => () => {}, rpc: h.deps.rpc };
   const deps: Partial<Deps> = { queryClient: h.queryClient, appState: h.deps.appState, setInterval: h.deps.setInterval, clearInterval: h.deps.clearInterval };
   // Called loosely: the third `deps` parameter and the `rpc` pick are #46's signature (spec seam table), which T2 adds.
   const register = registerRelayClient as unknown as (client: unknown, components: unknown, deps: Partial<Deps>) => () => void;
-  const cleanup = register(client, { Screen: () => null, SidebarItem: () => null }, deps);
+  const cleanup = register(client, { Screen: () => null, SidebarItem: () => null, SidebarView: () => null }, deps);
   await flush();
   assert.equal(h.count("relay.overview"), 1, "registering starts the preload");
   cleanup();

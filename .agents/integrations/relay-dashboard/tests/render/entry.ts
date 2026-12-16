@@ -13,6 +13,7 @@ export { OVERVIEW_UI } from "../../client/logic/view";
 export { queryClient } from "../../client/query";
 export { Screen } from "../../client/screen";
 export { SidebarItem } from "../../client/sidebar";
+export { SidebarView } from "../../client/sidebar-view";
 export { Freshness, Gauge, PendingCallout, ProgressBar, StateBadge } from "../../client/ui";
 export { hostState } from "./host";
 export { CreatePanel } from "../../client/issue-create";
