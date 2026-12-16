@@ -8,7 +8,7 @@ import { refetchInterval } from "./refetch";
 // Preload from the client registration function (spec R40, D65): overview, approvals, the archive list (R88) and every
 // open epic's detail into the screens' queryClient, at once and then every 10 s while the app is active (R41). One batch at a
 // time; a failed read leaves that key's previous value in the cache. The 「내 PR」 list is read once, on the first active state, never
-// in the rounds (2026-12-15-relay-my-prs MP-R16).
+// in the rounds and without the view's poll (2026-12-15-relay-my-prs MP-R16; the shown tab polls itself, MP-R15).
 
 /** The epics the preload reads: the overview's open cards. */
 export function openEpics(overview: OverviewOutput | undefined): { repo: string; issue: number }[] {

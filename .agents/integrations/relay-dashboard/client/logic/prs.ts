@@ -1,17 +1,40 @@
 import type { PrsOutput } from "../../shared/contracts";
 import { PR_ICON, type IconEntry } from "./icons";
 import { keys } from "./keys";
-import { REFETCH_MS } from "./refetch";
+import { REFETCH_MS, refetchInterval } from "./refetch";
 import { ago, repoUrl, staleAt, unknownLabel, type Sourced } from "./view";
 
 // The 「내 PR」 view's display decisions (spec 2026-12-15-relay-my-prs MP-R8~R13): filters, one newest-first list, notes.
 
+/** MP-R15 poll period: max(floor, reads per poll × one hour ÷ the hourly target) — the R43 formula (server `githubTtlMs`). */
+export const PRS_POLL_MIN_MS = 30_000;
+/** One `relay.prs` read per repository: the PR list and the epic list (the owner lookup is reused for an hour). */
+export const PRS_READS_PER_REPO = 2;
+/** R43's hourly target in REST points — the server's `GITHUB_BUDGET_PER_HOUR`, which the client does not import. */
+export const PRS_BUDGET_PER_HOUR = 1000;
+
+/** The shown tab's poll period for the last answer; no answer or an unknown list counts zero repositories. */
+export function prsPollMs(out: PrsOutput | undefined): number {
+  const reads = PRS_READS_PER_REPO * (out ? entries(out).length : 0);
+  return Math.max(PRS_POLL_MIN_MS, (reads * 3_600_000) / PRS_BUDGET_PER_HOUR);
+}
+
 /**
- * The 「내 PR」 query (MP-R15~R17): read when shown and older than 10 s, never polled; the preload reads it once (MP-R16);
- * kept while the client bundle is loaded (`gcTime` Infinity, MP-R17). 「지금 다시 읽기」 invalidates it like any relay key.
+ * The 「내 PR」 query (MP-R15~R17): read when shown and older than 10 s; with the app state (the view) it also polls at
+ * `prsPollMs` while active — a failed poll keeps the previous value and the next poll still runs. Without it (the preload's
+ * one read, MP-R16) it never polls. Kept while the client bundle is loaded (`gcTime` Infinity, MP-R17). 「지금 다시 읽기」
+ * invalidates it like any relay key.
  */
-export function prsQuery<T>(read: () => Promise<T>) {
-  return { queryKey: keys.prs(), queryFn: read, staleTime: REFETCH_MS, gcTime: Infinity };
+export function prsQuery<T>(read: () => Promise<T>, appState?: string): {
+  queryKey: ReturnType<typeof keys.prs>; queryFn: () => Promise<T>; staleTime: number; gcTime: number;
+  refetchInterval?: false | ((query: { state: { data: unknown } }) => number);
+} {
+  const options = { queryKey: keys.prs(), queryFn: read, staleTime: REFETCH_MS, gcTime: Infinity };
+  if (appState === undefined) return options;
+  return {
+    ...options,
+    refetchInterval: refetchInterval({ appState }) === false ? false : (query: { state: { data: unknown } }) => prsPollMs(query.state.data as PrsOutput | undefined),
+  };
 }
 
 /** The project filter's 「전체 프로젝트」 id — never a repository (shared/patterns REPO). */

@@ -6,12 +6,12 @@ import { QueryClient } from "@tanstack/react-query";
 import { keys } from "../client/logic/keys";
 import { FIRST_VIEW, readLastView, writeLastView } from "../client/logic/last-view";
 import { startPreload } from "../client/logic/preload";
-import { ALL_PROJECTS, PR_FILTER, prList, prsQuery, projectOptions, STATE_OPTIONS, type PrFilter } from "../client/logic/prs";
+import { ALL_PROJECTS, PR_FILTER, PRS_BUDGET_PER_HOUR, prList, prsPollMs, prsQuery, projectOptions, STATE_OPTIONS, type PrFilter } from "../client/logic/prs";
 import { rereadNow } from "../client/logic/queries";
 import { REFETCH_MS } from "../client/logic/refetch";
 import { ACTION_ICON, ICON_NAMES } from "../client/logic/icons";
 import { CONTROL_KINDS, createExecutor, READ_KINDS } from "../server/executor";
-import { createService } from "../server/service";
+import { createService, GITHUB_BUDGET_PER_HOUR } from "../server/service";
 import { prsRpc, type EpicOutput, type PrsOutput } from "../shared/contracts";
 import { repoUrl } from "../client/logic/view";
 import { ago, fakeRunner, ghRead, harnessRoot, HERE, MIN, restReply, viaRegistry, type Reply } from "./helpers";
@@ -304,7 +304,7 @@ test("MP-C8 (MP-R7): the screen has a 「내 PR」 tab; after pressing it the sc
   writeLastView(FIRST_VIEW);
 });
 
-test("MP-C9 (MP-R14·R15): the view sends no RPC when pressed; no polling; the 10 s preload rounds skip it; the manual re-read invalidates it", async () => {
+test("MP-C9 (MP-R14·R15): the view sends no RPC when pressed; the preload's options do not poll; the 10 s preload rounds skip it; the manual re-read invalidates it", async () => {
   const picked: PrFilter[] = [];
   const r = await view(OUT, { project: ALL_PROJECTS, state: "OPEN" }, (f) => picked.push(f), true);
   const option = (id: string, label: string) => r.byTestID(`${id}-option`).find((n) => n.text === label)!;
@@ -610,3 +610,39 @@ test("MP-C24 (MP-R23·R24 ②): the remembered 「내 PR」 filters draw again; 
   assert.deepEqual(picked, [{ project: "o/web", state: "MERGED" }], "changing the state while 전체 is shown keeps the remembered project");
 });
 
+
+// ---- 2026-12-16 주기 읽기 개정: MP-C26 ----
+
+/** An answer listing `n` repositories, each with no PRs. */
+const withRepos = (n: number): PrsOutput => ({
+  repos: { ...OUT.repos, value: Array.from({ length: n }, (_, i) => repoOk(`o/r${i}`, null, [])) } as PrsOutput["repos"],
+});
+
+test("MP-C26 (MP-R15·R16): the shown tab polls at max(30 s, 2 reads per repository × 3.6 s) while active, never otherwise; the preload still reads once", async () => {
+  const unknown: PrsOutput = { repos: { state: "unknown", source: "github", checkedAt: OUT.repos.checkedAt, reason: "설정 필요", detail: "" } };
+  assert.deepEqual(
+    [prsPollMs(undefined), prsPollMs(unknown), prsPollMs(OUT), prsPollMs(withRepos(5)), prsPollMs(withRepos(11)), prsPollMs(withRepos(20))],
+    [30_000, 30_000, 30_000, 36_000, 79_200, 144_000],
+  );
+  assert.equal(PRS_BUDGET_PER_HOUR, GITHUB_BUDGET_PER_HOUR, "the view's hourly target is the server's R43 target");
+
+  const read = async () => OUT;
+  const shown = prsQuery(read, "active");
+  const interval = shown.refetchInterval as (q: { state: { data: unknown } }) => number | false;
+  assert.equal(typeof interval, "function", "the period follows the last answer");
+  assert.equal(interval({ state: { data: withRepos(11) } }), 79_200);
+  assert.equal(interval({ state: { data: undefined } }), 30_000);
+  for (const state of ["background", "inactive"]) assert.equal(prsQuery(read, state).refetchInterval, false, `${state}: no polling`);
+  const preloaded = prsQuery(read);
+  assert.deepEqual([shown.queryKey, shown.staleTime, shown.gcTime], [preloaded.queryKey, preloaded.staleTime, preloaded.gcTime]);
+  assert.deepEqual([preloaded.staleTime, preloaded.gcTime], [REFETCH_MS, Infinity]);
+  const source = readFileSync(join(HERE, "..", "client", "query.ts"), "utf8");
+  assert.match(source, /useQuery\(prsQuery\(\(\) => rpc\(\{\}\), useAppState\(\)\)\)/, "usePrs hands the app state to the view's query");
+
+  const p = preload("active");
+  await flush();
+  p.age();
+  for (let i = 0; i < 3; i++) await p.tick();
+  assert.equal(p.count(), 1, "the preload's rounds read no 「내 PR」");
+  p.stop();
+});

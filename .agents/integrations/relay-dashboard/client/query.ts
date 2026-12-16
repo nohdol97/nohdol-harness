@@ -43,10 +43,10 @@ export function useApprovals() {
   return useQuery({ queryKey: keys.approvals(), queryFn: () => rpc({}), staleTime: REFETCH_MS });
 }
 
-/** The 「내 PR」 view (2026-12-15-relay-my-prs MP-R15): outside the preload, not polled. */
+/** The 「내 PR」 view (2026-12-15-relay-my-prs MP-R15): outside the preload; polls at `prsPollMs` while shown and active. */
 export function usePrs() {
   const rpc = useRpc(prsRpc);
-  return useQuery(prsQuery(() => rpc({})));
+  return useQuery(prsQuery(() => rpc({}), useAppState()));
 }
 
 /** The archive list (R86, R88): the preload re-reads it with the overview. */
