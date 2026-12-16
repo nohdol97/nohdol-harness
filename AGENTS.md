@@ -149,7 +149,7 @@ Persist cross-session work with `work-tracker`: GitHub Issue when remote exists,
 
 Criterion: **model-read → English; chat → Korean; user-facing documents → Korean.** English saves repeated input tokens.
 
-**Chat**: Write questions, updates, explanations, and summaries in Korean only, without an English pairing. Honor the user's explicit language or format request.
+**Chat**: Write questions, updates, explanations, and summaries in Korean only, without an English pairing. Honor the user's explicit language or format request. Cite a PR or issue outside the root harness repository by full URL, or as `owner/repo#N` when it is on the root remote's host, never as a bare `#N`: a chat that links references (Paseo) takes the host, and absent a prefix the repository, from the root's remote.
 
 **Readable explanations** (substantive chat and user-facing documents): keep headings and technical content when revising. Explain terms on first use, why/when concepts matter, and their connections, with examples; use plain words and helpful everyday analogies for abstract ideas (note where they fail); recap each chapter at its end. Preserve templates, accuracy, and evidence; no padding in brief updates.
 
