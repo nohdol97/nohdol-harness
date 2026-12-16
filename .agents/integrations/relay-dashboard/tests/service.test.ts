@@ -9,9 +9,9 @@ import { approvalsRpc, epicRpc, overviewRpc } from "../shared/contracts";
 import { epicLabel } from "../server/epic-label";
 import { createExecutor } from "../server/executor";
 import { present } from "../server/model";
-import { createService } from "../server/service";
+import { createService, githubTtlMs } from "../server/service";
 import { readPause, readPending } from "../server/sources";
-import { DAY, MIN, ago, fakeRunner, fixture, harnessRoot, viaRegistry, writeJson, type Reply } from "./helpers";
+import { DAY, MIN, ago, fakeRunner, fixture, ghRead, harnessRoot, realIssue, realPulls, restReply, viaRegistry, writeJson, type Reply } from "./helpers";
 
 const NOW = Date.parse("2026-11-29T05:00:00Z");
 const REPO = "o/r";
@@ -37,13 +37,10 @@ class World {
     const tool = command === "gh" ? "gh" : command === "python3" ? "python3" : "paseo";
     if (this.failing.has(tool)) return { fail: "enoent" };
     if (tool === "gh") {
-      const verb = `${args[0]} ${args[1]}`;
-      const repo = verb === "issue view" ? args[4] : verb === "repo view" ? args[2] : args[3];
-      if (this.failing.has(`gh:${repo}`)) return { exitCode: 1 };
-      if (verb === "issue list") return this.issues[repo];
-      if (verb === "issue view") return this.issues[repo].find((i) => String(i.number) === args[2]) ?? { exitCode: 1 };
-      if (verb === "pr list") return this.prs[repo];
-      if (verb === "repo view") return { owner: { id: "x", login: this.owner[repo] } };
+      const read = ghRead(args);
+      if (!read) return undefined;
+      if (this.failing.has(`gh:${read.repo}`) || this.failing.has(`${read.verb}:${read.repo}`)) return { exitCode: 1 };
+      return restReply(read, { issues: this.issues[read.repo], prs: this.prs[read.repo], owner: this.owner[read.repo] });
     }
     if (tool === "paseo") {
       if (args[0] === "ls") return this.sessions.map((s) => ({
@@ -120,13 +117,13 @@ test("C16·C75: GitHub reads are reused for 15 s (githubTtlMs of a 3-read cycle)
   const world = new World();
   world.issues[REPO] = [epicIssue(1)];
   const { service, calls, tick } = setup({ harnessRoot: root, repositories: [REPO] }, world);
-  const gh = () => calls.filter((c) => c.command === "gh").map((c) => c.args.slice(0, 2).join(" "));
+  const gh = () => calls.filter((c) => c.command === "gh").map((c) => ghRead(c.args)!.verb);
   const first = overviewRpc.output.parse(await service.overview());
   assert.equal(first.cards.length, 1);
   // `wait` rebuilds the snapshot (R42), so only the GitHub reuse decides what runs.
   tick(14_000);
   await service.overview({ wait: true });
-  assert.deepEqual(gh(), ["repo view", "issue list"], "second call within 15 s ran no gh command");
+  assert.deepEqual(gh(), ["repo", "issues"], "second call within 15 s ran no gh command");
   tick(2_000);
   world.failing.add(`gh:${REPO}`);
   const later = overviewRpc.output.parse(await service.overview({ wait: true }));
@@ -274,16 +271,16 @@ test("C17: an unreadable pending directory makes the inbox unknown, not empty", 
   }
 });
 
-test("C31: empty trustedLogins trusts the gh repo view owner; explicit lists replace it", async () => {
+test("C31: empty trustedLogins trusts the repository read's owner (R161 ⑤); explicit lists replace it", async () => {
   const world = new World();
-  world.owner[REPO] = fixture<any>("gh-repo-owner.json").owner.login;
+  world.owner[REPO] = fixture<any>("gh-api-repo.json").owner.login;
   world.issues[REPO] = [epicIssue(1), epicIssue(2, { author: { login: "stranger", is_bot: false } })];
   const viaOwner = setup({ harnessRoot: harnessRoot(), repositories: [REPO] }, world);
   assert.deepEqual(overviewRpc.output.parse(await viaOwner.service.overview()).cards.map((c) => c.number), [1]);
-  assert.ok(viaOwner.calls.some((c) => c.args.join(" ") === `repo view ${REPO} --json owner`));
+  assert.ok(viaOwner.calls.some((c) => c.args.join(" ") === `api repos/${REPO}`));
   const explicit = setup({ harnessRoot: harnessRoot(), repositories: [REPO], trustedLogins: { [REPO]: ["stranger"] } }, world);
   assert.deepEqual(overviewRpc.output.parse(await explicit.service.overview()).cards.map((c) => c.number), [2]);
-  assert.equal(explicit.calls.some((c) => c.args[0] === "repo"), false);
+  assert.equal(explicit.calls.some((c) => ghRead(c.args)?.verb === "repo"), false);
   const detail = epicRpc.output.parse(await explicit.service.epic({ repo: REPO, issue: 1 }));
   assert.ok(detail.epic.state === "unknown" && detail.epic.reason === "신뢰 안 됨");
 });
@@ -313,9 +310,8 @@ test("C32: overview order and the 7-day window end to end", async () => {
 test("C14·C15·C13: epic detail from the real #43 shapes — chain, pause marker, no PR, context", async () => {
   const root = harnessRoot();
   const world = new World();
-  const real = fixture<any>("gh-issue-view.json");
-  world.issues[REPO] = [{ ...real, number: 1 }];
-  world.prs[REPO] = fixture("gh-pr-list.json");
+  world.issues[REPO] = [{ ...realIssue(), number: 1 }];
+  world.prs[REPO] = realPulls();
   world.sessions = [
     { id: id(2), epic: `${REPO}#1`, from: id(1), alive: true, created: NOW - 1 * DAY },
     { id: id(1), epic: `${REPO}#1`, alive: false, created: NOW - 2 * DAY },
@@ -420,7 +416,7 @@ test("C18: <private> text never reaches a client response; unclosed hides to the
   });
   pendingRecord(root, id(1), "question", ago(NOW, 2 * MIN), { options: [{ id: "a", label: "선택 <private>LABELSECRET</private>", suggested: false }] });
   world.prs[REPO] = [{
-    number: 7, title: "feat: T1 <private>PRSECRET</private>", state: "OPEN", url: "u", updatedAt: "2026-11-29T04:00:00Z", body: "", author: { login: "nohdol97" }, closingIssuesReferences: [],
+    number: 7, title: "feat: T1 <private>PRSECRET</private>", state: "OPEN", url: "u", updatedAt: "2026-11-29T04:00:00Z", body: "", author: { login: "nohdol97" },
   }];
   const { service } = setup({ harnessRoot: root, repositories: [REPO] }, world);
   const text = JSON.stringify([await service.overview(), await service.epic({ repo: REPO, issue: 1 }), await service.approvals()]);
@@ -569,7 +565,7 @@ test("S2·C17: a chain member whose inspect fails makes only the Paseo areas unk
 });
 
 test("S4: a PR list as long as the query limit may be cut, so unlinked tasks are 확인 안 됨, not 「연결된 PR 없음」", async () => {
-  const pr = (n: number) => ({ number: n, title: `chore ${n}`, state: "MERGED", url: "u", updatedAt: "2026-11-29T04:00:00Z", body: "", author: { login: "nohdol97" }, closingIssuesReferences: [] });
+  const pr = (n: number) => ({ number: n, title: `chore ${n}`, state: "MERGED", url: "u", updatedAt: "2026-11-29T04:00:00Z", body: "", author: { login: "nohdol97" } });
   for (const [count, expected] of [[100, "확인 안 됨 — 목록 잘림"], [99, "연결된 PR 없음"]] as const) {
     const world = new World();
     world.issues[REPO] = [epicIssue(1)];
@@ -593,8 +589,8 @@ test("S3: a pending record for a T8a-style task is shown, not counted malformed"
 test("C281 (R143): epic detail sends a handed-off session that Paseo still lists as idle as ended", async () => {
   const root = harnessRoot();
   const world = new World();
-  world.issues[REPO] = [{ ...fixture<any>("gh-issue-view.json"), number: 1 }];
-  world.prs[REPO] = fixture("gh-pr-list.json");
+  world.issues[REPO] = [{ ...realIssue(), number: 1 }];
+  world.prs[REPO] = realPulls();
   world.sessions = [
     { id: id(1), epic: `${REPO}#1`, alive: true, created: NOW - 2 * DAY },
     { id: id(2), epic: `${REPO}#1`, from: id(1), alive: true, created: NOW - DAY },
@@ -606,4 +602,69 @@ test("C281 (R143): epic detail sends a handed-off session that Paseo still lists
     [id(1), false, "후속 세션으로 교대"], [id(2), true, null],
   ]);
   assert.equal(out.state.state === "fresh" && out.state.value, "진행 중");
+});
+
+// ---- 2026-12-16 REST reads (spec R161–R163): C328 the comments page, C329 the cycle cost ----
+
+const note = (n: number, body: string) => ({ author: { login: "nohdol97" }, authorAssociation: "OWNER", createdAt: ago(NOW, (300 - n) * MIN), body });
+const logNote = (n: number, next: string) => note(n, `### 진행 로그 (2026-11-29)\n- 완료: T1\n- 다음: ${next}\n`);
+const commentReads = (calls: { command: string; args: string[] }[]) => calls.filter((c) => ghRead(c.args)?.verb === "comments").map((c) => c.args.at(-1));
+
+test("C328 (R163): an epic with 250 comments reads only page 3, once, and that page's newest trusted log is 「다음」", async () => {
+  const world = new World();
+  const comments = Array.from({ length: 250 }, (_, i) => (i === 149 ? logNote(i, "옛 다음") : i === 249 ? logNote(i, "새 다음") : note(i, `코멘트 ${i + 1}`)));
+  world.issues[REPO] = [epicIssue(1, { comments })];
+  const { service, calls } = setup({ harnessRoot: harnessRoot(), repositories: [REPO] }, world);
+  const out = epicRpc.output.parse(await service.epic({ repo: REPO, issue: 1 }));
+  assert.ok(out.epic.state === "fresh");
+  assert.equal(out.epic.value.latestNext, "새 다음");
+  assert.deepEqual(out.epic.value.logs.map((l) => l.next), ["새 다음"], "page 2's log is not read (U63)");
+  assert.deepEqual(commentReads(calls), ["repos/o/r/issues/1/comments?per_page=100&page=3"]);
+});
+
+test("C328 (R163·R6): the overview reads comments only for kept epics that have some, and a recently closed card keeps its 「다음」", async () => {
+  const world = new World();
+  world.issues[REPO] = [
+    epicIssue(1, { comments: [logNote(1, "하나 다음")] }),
+    epicIssue(2),
+    epicIssue(3, { state: "CLOSED", closedAt: ago(NOW, DAY), comments: [logNote(3, "셋 다음")] }),
+    epicIssue(4, { state: "CLOSED", closedAt: ago(NOW, 8 * DAY), comments: [logNote(4, "넷 다음")] }),
+    epicIssue(5, { author: { login: "stranger", is_bot: false }, comments: [logNote(5, "다섯 다음")] }),
+  ];
+  const { service, calls } = setup({ harnessRoot: harnessRoot(), repositories: [REPO] }, world);
+  const out = overviewRpc.output.parse(await service.overview());
+  assert.deepEqual(out.cards.map((c) => [c.number, c.latestNext]).sort(), [[1, "하나 다음"], [2, null], [3, "셋 다음"]]);
+  assert.deepEqual(commentReads(calls).sort(), ["repos/o/r/issues/1/comments?per_page=100", "repos/o/r/issues/3/comments?per_page=100"]);
+});
+
+test("C328 (R163·D192): a failing comments read leaves that repository 「확인 안 됨」 and the other repository as read", async () => {
+  const world = new World();
+  world.issues[REPO] = [epicIssue(1, { comments: [logNote(1, "하나 다음")] })];
+  world.issues[REPO2] = [epicIssue(2, { comments: [logNote(2, "둘 다음")] })];
+  world.failing.add(`comments:${REPO}`);
+  const out = overviewRpc.output.parse(await setup({ harnessRoot: harnessRoot(), repositories: [REPO, REPO2] }, world).service.overview());
+  assert.ok(out.repos.state === "fresh");
+  assert.deepEqual(out.repos.value.map((r) => [r.repo, r.read.state]), [[REPO, "unknown"], [REPO2, "fresh"]]);
+  assert.deepEqual(out.cards.map((c) => [c.repo, c.number, c.latestNext]), [[REPO2, 2, "둘 다음"]]);
+});
+
+test("C329 (R43): the cycle cost counts the list, the overview's comment reads, the PR list and each open epic — 1 + 3 + 1 + 3 = 8, 28.8 s", async () => {
+  const world = new World();
+  world.issues[REPO] = [
+    epicIssue(1, { comments: [logNote(1, "하나")] }),
+    epicIssue(2, { comments: [logNote(2, "둘")] }),
+    epicIssue(3, { state: "CLOSED", closedAt: ago(NOW, DAY), comments: [logNote(3, "셋")] }),
+    epicIssue(4),
+    epicIssue(5, { state: "CLOSED", closedAt: ago(NOW, 8 * DAY), comments: [logNote(5, "다섯")] }),
+  ];
+  const { service, calls, tick } = setup({ harnessRoot: harnessRoot(), repositories: [REPO] }, world);
+  const lists = () => calls.filter((c) => ghRead(c.args)?.verb === "issues").length;
+  await service.overview();
+  assert.equal(githubTtlMs(8), 28_800);
+  tick(28_000);
+  await service.overview({ wait: true });
+  assert.equal(lists(), 1, "28 s later (within 28.8 s) the list is reused");
+  tick(1_000);
+  await service.overview({ wait: true });
+  assert.equal(lists(), 2, "29 s later it is read again");
 });

@@ -9,7 +9,7 @@ import { epicLabel } from "../server/epic-label";
 import { fileOps } from "../server/file-guard";
 import { relaySettings } from "../shared/settings";
 import { ControlWorld, EPIC, ISSUE, LAST, NOW, PREV, REPO, markerPath, setupControl, writeMarker, writeRecord } from "./control-world";
-import { MIN, writeJson } from "./helpers";
+import { MIN, ghRead, writeJson } from "./helpers";
 
 // Auto-parallel tick (spec R127, R129–R133, C243–C248, C253, C254). Timer functions are injected; the control service is
 // the real one over the fake GitHub + Paseo of control-world, and the ledger is the real file under the fake root.
@@ -34,7 +34,7 @@ const depsOf = (s: S, settings: Record<string, unknown> = {}, ledger?: AutoLedge
   readSettings: async () => ({ ...(await s.deps.readSettings()), ...settings }), control: s.control, ledger: ledger ?? createAutoLedger(s.deps),
 });
 const tickOf = (s: S, settings: Record<string, unknown> = {}, ledger?: AutoLedger) => autoParallelTick(depsOf(s, settings, ledger));
-const issueViews = (s: S) => s.calls.filter((c) => c.args[0] === "issue" && c.args[1] === "view").length;
+const issueViews = (s: S) => s.calls.filter((c) => ghRead(c.args)?.verb === "issue").length;
 const runLabels = (s: S) => s.ran("run").map((c) => c.args.filter((a) => a.startsWith("relay-task=")).join());
 const runProviders = (s: S) => s.ran("run").map((c) => c.args[c.args.indexOf("--provider") + 1]);
 const ledgerPath = (s: S) => join(s.root, LEDGER);
@@ -474,7 +474,7 @@ test("C254 (R129): a cleanup called while a tick runs stops it before the next c
     let reached = false;
     const route = w.route;
     w.route = (command, args) => {
-      if (point === "verdict read" && command === "gh" && args[1] === "list" && !reached) { reached = true; stop(); }
+      if (point === "verdict read" && command === "gh" && ghRead(args)?.verb === "issues" && !reached) { reached = true; stop(); }
       if (args[0] === "inspect" && args[1] === LAST) {
         inspects++;
         if (point === "launch check" && inspects === 2) { reached = true; stop(); }

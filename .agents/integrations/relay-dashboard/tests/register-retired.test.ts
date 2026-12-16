@@ -49,17 +49,20 @@ test("C313 (R157): no register RPC is in controlRpcs or handled, and the control
   assert.deepEqual(READ_KINDS.filter((k) => /label/.test(k)), []);
 });
 
-test("C313 (R157): every gh argv the executor can build is a read — no edit, create, comment or close", () => {
+test("C313·C326 (R157·R161): every gh argv the executor can build is a REST GET read — `gh api` with no method, field, input or pagination flag", () => {
   const ID = "29a613f7-4c19-4290-8416-8f4a3c2801b4";
   const tools = { paseoCli: "paseo", harnessRoot: "/h" };
-  const sample = (kind: string) => ({ kind, repo: "o/r", issue: 5, agentId: ID, provider: "claude", workspaceId: "wks_0123456789abcdef", title: "t", message: "m", behavior: "steer", model: null, mode: null, thinking: null, cwd: "/h", handoffFrom: null, prompt: "p" });
+  const sample = (kind: string) => ({ kind, repo: "o/r", issue: 5, page: 2, agentId: ID, provider: "claude", workspaceId: "wks_0123456789abcdef", title: "t", message: "m", behavior: "steer", model: null, mode: null, thinking: null, cwd: "/h", handoffFrom: null, prompt: "p" });
   const built = [
     ...READ_KINDS.map((k) => readArgv(sample(k) as unknown as ReadCommand, tools)),
     ...CONTROL_KINDS.map((k) => controlArgv(sample(k) as unknown as ControlCommand, tools)),
   ].filter((a) => a.command === "gh");
-  assert.ok(built.length >= 4, "the gh reads are still built");
+  assert.equal(built.length, 5, "the five REST reads are built");
   for (const { args } of built) {
-    assert.ok(["list", "view"].includes(args[1]), args.join(" "));
+    assert.equal(args[0], "api", args.join(" "));
+    assert.ok(/^repos\//.test(args[args[1] === "--hostname" ? 3 : 1]), args.join(" "));
+    assert.deepEqual(args.filter((a) => a.startsWith("-")).filter((a) => a !== "--jq"), [], `only --jq (D193) as a flag: ${args.join(" ")}`);
+    assert.ok(!args.some((a) => /^(-X|--method|-f|-F|--field|--raw-field|--input|--paginate|--slurp)(=|$)/.test(a)), args.join(" "));
     assert.ok(!args.some((a) => ["edit", "create", "comment", "close", "--add-label"].includes(a)), args.join(" "));
   }
   const kinds: Command["kind"][] = [...READ_KINDS, ...CONTROL_KINDS];

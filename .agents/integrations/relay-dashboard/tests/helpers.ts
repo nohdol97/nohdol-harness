@@ -7,6 +7,8 @@ import { dirname, join } from "node:path";
 import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
 import type { Runner, WindowsProcess } from "../server/executor";
+import type { GhIssue, GhPr } from "../server/model";
+import { ghComments, ghIssue, ghPulls } from "../server/sources";
 
 export const HERE = dirname(fileURLToPath(import.meta.url));
 export const PLUGIN_DIR = dirname(HERE);
@@ -43,6 +45,74 @@ export function fakeRunner(route: (command: string, args: string[]) => Reply | u
   };
   return { run, calls };
 }
+
+// ---- The fake GitHub (spec R161·R162): worlds keep issues and PRs in the model's shape and answer `gh api` reads in REST shape ----
+
+export type GhVerb = "issues" | "issue" | "comments" | "pulls" | "repo";
+export interface GhRead {
+  verb: GhVerb;
+  /** `owner/name`, or `host/owner/name` when the argv names `--hostname host`. */
+  repo: string;
+  issue: number | null;
+  page: number | null;
+}
+
+/** The REST read a `gh api` argv makes (R161); null for any other argv. Parsed here, never built by implementation code. */
+export function ghRead(args: string[]): GhRead | null {
+  if (args[0] !== "api") return null;
+  const host = args[1] === "--hostname" ? args[2] : null;
+  const [path, query = ""] = args[host === null ? 1 : 3].split("?");
+  const m = /^repos\/([^/]+\/[^/]+)(?:\/(issues|pulls)(?:\/(\d+)(\/comments)?)?)?$/.exec(path);
+  if (!m) return null;
+  const verb: GhVerb = m[2] === undefined ? "repo" : m[2] === "pulls" ? "pulls" : m[4] ? "comments" : m[3] ? "issue" : "issues";
+  const page = new URLSearchParams(query).get("page");
+  return { verb, repo: host === null ? m[1] : `${host}/${m[1]}`, issue: m[3] ? Number(m[3]) : null, page: page === null ? null : Number(page) };
+}
+
+const restUser = (author: { login: string } | null | undefined) => (author ? { login: author.login, type: "User" } : null);
+
+/** A world issue (model shape: `author`, `closedAt`, `comments` array) as the REST issue read answers it. */
+export const restIssue = (i: any) => ({
+  number: i.number, title: i.title, state: String(i.state).toLowerCase(), user: restUser(i.author), author_association: "OWNER",
+  body: i.body, comments: i.comments.length, closed_at: i.closedAt, updated_at: i.updatedAt, html_url: i.url,
+});
+export const restComment = (c: any) => ({
+  user: restUser(c.author), author_association: c.authorAssociation, body: c.body, created_at: c.createdAt,
+});
+/** A world PR (model shape: state OPEN·MERGED·CLOSED) as the REST PR list answers it — MERGED is a closed PR with `merged_at`. */
+export const restPr = (p: any) => ({
+  number: p.number, title: p.title, state: p.state === "OPEN" ? "open" : "closed", merged_at: p.state === "MERGED" ? p.updatedAt : null,
+  user: restUser(p.author), html_url: p.url, updated_at: p.updatedAt, body: p.body,
+});
+
+/** The REST answer to `read` from a world's issues (one repository's), PRs and owner login; an unknown issue fails with exit 1. */
+export function restReply(read: GhRead, world: { issues: any[]; prs: any[]; owner: string }): Reply {
+  const found = world.issues.find((i) => i.number === read.issue);
+  switch (read.verb) {
+    case "issues":
+      return world.issues.map(restIssue);
+    case "issue":
+      return found ? restIssue(found) : { exitCode: 1 };
+    case "comments": {
+      if (!found) return { exitCode: 1 };
+      const page = read.page ?? 1;
+      return found.comments.slice((page - 1) * 100, page * 100).map(restComment);
+    }
+    case "pulls":
+      return world.prs.map(restPr);
+    case "repo":
+      return { full_name: read.repo, owner: { login: world.owner, type: "User" } };
+  }
+}
+
+/** The real #43 issue with its comments (gh-api-issue.json, gh-api-issue-comments.json) in the model's shape, through the adapters. */
+export function realIssue(): GhIssue {
+  const { commentCount: _count, ...head } = ghIssue.parse(fixture("gh-api-issue.json"));
+  return { ...head, comments: ghComments.parse(fixture("gh-api-issue-comments.json")) };
+}
+
+/** The real PR list (gh-api-pulls.json) in the model's shape, through the adapter. */
+export const realPulls = (): GhPr[] => ghPulls.parse(fixture("gh-api-pulls.json"));
 
 /** A temporary harness root that passes the R3 check, with optional pause markers and pending records. */
 export function harnessRoot(): string {

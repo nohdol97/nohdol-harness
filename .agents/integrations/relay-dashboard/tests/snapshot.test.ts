@@ -3,8 +3,8 @@ import { createRequire } from "node:module";
 import { mock, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { SNAPSHOT_FRESH_MS, SNAPSHOT_MAX_SERVE_MS, createSnapshot } from "../server/snapshot";
-import { GITHUB_BUDGET_PER_HOUR, GITHUB_TTL_MIN_MS, INSPECT_CONCURRENCY, OWNER_TTL_MS, githubTtlMs } from "../server/service";
-import { MIN, fakeRunner, harnessRoot, viaRegistry } from "./helpers";
+import { GH_CONCURRENCY, GITHUB_BUDGET_PER_HOUR, GITHUB_TTL_MIN_MS, INSPECT_CONCURRENCY, OWNER_TTL_MS, githubTtlMs } from "../server/service";
+import { MIN, fakeRunner, ghRead, harnessRoot, viaRegistry } from "./helpers";
 import { NOW, REPO, ServiceWorld, epicIssue, flush, progressLog, settle, settledNow, setupService, sid } from "./service-world";
 
 // #46 (ADR 067): C73–C76 — server snapshots (R42), the warm-up at load (R42) and read cost (R43).
@@ -222,9 +222,9 @@ test("C73 (R42): each epic detail has its own snapshot with the same rules", asy
   t.tick(5_000);
   assert.deepEqual(await t.service.epic({ repo: REPO, issue: 1 }), first);
   assert.equal(t.started.length, built, "epic #1 again within 10 s runs no command");
-  const views = t.count("issue view");
+  const views = t.count("issue");
   await t.service.epic({ repo: REPO, issue: 2 });
-  assert.equal(t.count("issue view"), views + 1, "epic #2 is not served from #1's snapshot");
+  assert.equal(t.count("issue"), views + 1, "epic #2 is not served from #1's snapshot");
 
   t.tick(6_000);
   const lsBefore = t.count("ls");
@@ -293,8 +293,8 @@ test("C74 (R42): loading the server entry builds the overview once and each open
   try {
     factory(fakeRequire).default(server);
     await settle(() => fake.calls.length);
-    const views = (n: number) => fake.calls.filter((c) => c.args[0] === "issue" && c.args[1] === "view" && c.args[2] === String(n)).length;
-    assert.equal(fake.calls.filter((c) => c.args[0] === "issue" && c.args[1] === "list").length, 1, "one overview without a request");
+    const views = (n: number) => fake.calls.filter((c) => ghRead(c.args)?.verb === "issue" && ghRead(c.args)?.issue === n).length;
+    assert.equal(fake.calls.filter((c) => ghRead(c.args)?.verb === "issues").length, 1, "one overview without a request");
     assert.deepEqual([views(1), views(2)], [1, 1], "one detail per open epic without a request");
     assert.equal(views(3), 0, "no detail for a closed epic");
     const after = fake.calls.length;
@@ -321,35 +321,35 @@ test("C75 (R43): the repository owner lookup runs once for two overviews 20 minu
   await t.service.overview();
   t.tick(20 * MIN);
   await t.service.overview({ wait: true });
-  assert.ok(t.count("issue list") >= 2, "the second overview read GitHub again");
-  assert.equal(t.count("repo view"), 1);
+  assert.ok(t.count("issues") >= 2, "the second overview read GitHub again");
+  assert.equal(t.count("repo"), 1);
 });
 
 test("C75 (R43): a failed GitHub read runs again on the next call; a successful one is reused", async () => {
   const w = world();
-  w.failing.add("issue list");
+  w.failing.add("issues");
   const t = setupService(w);
   const out = await t.service.overview();
   assert.equal(out.repos.state === "fresh" && out.repos.value[0].read.state, "unknown");
   await t.service.overview({ wait: true });
-  assert.equal(t.count("issue list"), 2, "the failed issue list ran again");
-  assert.equal(t.count("repo view"), 1, "the successful owner lookup was reused");
+  assert.equal(t.count("issues"), 2, "the failed issue list ran again");
+  assert.equal(t.count("repo"), 1, "the successful owner lookup was reused");
 });
 
-test("C75 (R43): the GitHub reuse time follows the last overview's cycle cost — one repository, five open epics: 1 + 1 + 5 = 7 reads, 25.2 s", async () => {
+test("C75 (R43·R161): the GitHub reuse time follows the last overview's cycle cost — one repository, five open epics with comments: 1 + 5 + 1 + 5 = 12 reads, 43.2 s", async () => {
   const w = world();
   w.issues = [1, 2, 3, 4, 5].map((n) => epicIssue(n, BODY, { comments: [progressLog("T1 하나", iso(NOW - 5 * MIN))] }));
   w.sessions = [];
   const t = setupService(w);
   await t.service.overview();
-  assert.equal(t.count("issue list"), 1);
-  assert.equal(githubTtlMs(7), 25_200);
-  t.tick(20_000);
+  assert.deepEqual([t.count("issues"), t.count("comments")], [1, 5]);
+  assert.equal(githubTtlMs(12), 43_200);
+  t.tick(40_000);
   await t.service.overview({ wait: true });
-  assert.equal(t.count("issue list"), 1, "20 s later (past the 15 s floor, within 25.2 s) the issue list is reused");
-  t.tick(6_000);
+  assert.equal(t.count("issues"), 1, "40 s later (past the 15 s floor, within 43.2 s) the issue list is reused");
+  t.tick(4_000);
   await t.service.overview({ wait: true });
-  assert.equal(t.count("issue list"), 2, "26 s later it is read again");
+  assert.equal(t.count("issues"), 2, "44 s later it is read again");
 });
 
 // ---- C76 inspect reuse ----
@@ -385,6 +385,27 @@ test("C76 (R43): reading a ten-member chain never has more than four inspects in
   await t.service.epic({ repo: REPO, issue: 1 });
   assert.deepEqual(t.inspected().sort(), w.sessions.map((s) => s.id).sort(), "every member is inspected once");
   assert.ok(t.inspect.max >= 1 && t.inspect.max <= 4, `max in flight ${t.inspect.max}`);
+});
+
+test("C333 (R164): a cold overview of twenty epics with comments never has more than eight gh reads in flight, and reads them all", async () => {
+  assert.equal(GH_CONCURRENCY, 8);
+  const w = new ServiceWorld();
+  // Closed a day ago: kept by the list filter (R6), so each comment is read, without the open-epic detail preload.
+  w.issues = Array.from({ length: 20 }, (_, i) => epicIssue(i + 1, BODY, {
+    state: "CLOSED", closedAt: iso(NOW - 24 * 60 * MIN), comments: [progressLog("T1 하나", iso(NOW - 5 * MIN))],
+  }));
+  const t = setupService(w, {}, { delayMs: (command) => (command === "gh" ? 5 : 0) });
+  const overview = await t.service.overview({ wait: true });
+  assert.equal(overview.cards.length, 20, JSON.stringify(overview.repos));
+  assert.equal(t.count("comments"), 20, "every kept epic's comments are read");
+  let now = 0;
+  let max = 0;
+  for (const { kind, args } of t.events) {
+    if (args[0] !== "api") continue;
+    now += kind === "start" ? 1 : -1;
+    max = Math.max(max, now);
+  }
+  assert.equal(max, GH_CONCURRENCY, `gh reads in flight at once: ${max}`);
 });
 
 test("C76 (R43): reading three open epics at once (the warm-up, then concurrent details) never has more than four inspects in flight across them", async () => {

@@ -3,9 +3,9 @@ import { STALE_AFTER_MS, type ApprovalsOutput, type EpicOutput, type OverviewOut
 import { diskCache, type EndedEntry } from "./cache";
 import { validateConfig, type Check, type Config } from "./config";
 import { epicLabel } from "./epic-label";
-import { PR_LIMIT, type ExecOutcome, type Executor, type ReadCommand, type Tools } from "./executor";
+import { PAGE_SIZE, type ExecOutcome, type Executor, type ReadCommand, type Tools } from "./executor";
 import { fileOps, type FileOps } from "./file-guard";
-import { INSPECT_CONCURRENCY, OWNER_TTL_MS, limiter } from "./read-limits";
+import { GH_CONCURRENCY, INSPECT_CONCURRENCY, OWNER_TTL_MS, limiter } from "./read-limits";
 import {
   buildLanes,
   chainMembers,
@@ -34,17 +34,19 @@ import {
 import { launchedTasks } from "./control";
 import { epicVerdict } from "./parallel";
 import { createSnapshot } from "./snapshot";
-import { contextOutput, fromOutcome, ghIssue, ghOwner, ghPr, inspectInfo, lsAgents, parseJson, readPause, readPending } from "./sources";
+import {
+  contextOutput, fromOutcome, ghIssues, ghOwner, ghPulls, inspectInfo, lsAgents, parseJson, readIssue, readPause, readPending, withComments,
+} from "./sources";
 
 // Read RPC handlers (spec R4, R6–R9, R12). Each area is read on its own, so one failing source or
 // setting leaves only its area unknown (C17).
 
-// Read cost (spec R43, D68·D69): GitHub answers are reused for githubTtlMs(one cycle's reads), the owner lookup for an hour.
+// Read cost (spec R43, D68·D69): GitHub answers are reused for githubTtlMs(one cycle's REST reads), the owner lookup for an hour.
 export const GITHUB_TTL_MIN_MS = 15_000;
 export const GITHUB_BUDGET_PER_HOUR = 1000;
-export { INSPECT_CONCURRENCY, OWNER_TTL_MS };
+export { GH_CONCURRENCY, INSPECT_CONCURRENCY, OWNER_TTL_MS };
 
-/** GitHub reuse time for one cycle of `cost` reads: max(15 s, cost × 3600 s ÷ 1000). */
+/** GitHub reuse time for one cycle of `cost` REST reads (1 point each, R161): max(15 s, cost × 3600 s ÷ 1000). */
 export function githubTtlMs(cost: number): number {
   return Math.max(GITHUB_TTL_MIN_MS, (cost * 3_600_000) / GITHUB_BUDGET_PER_HOUR);
 }
@@ -98,7 +100,7 @@ export function createService({ exec, readSettings, now = Date.now, files = file
   // GitHub answers are reused (R43); failures are not cached. Identical concurrent reads share one run (R43).
   const ghCache = new Map<string, { checkedAt: number; stdout: string }>();
   const ghInFlight = new Map<string, Promise<{ checkedAt: number; outcome: ExecOutcome }>>();
-  /** One cycle's GitHub reads, from the last built overview (R43); 0 until one is built, which gives the 15 s floor. */
+  /** One cycle's GitHub REST reads, from the last built overview (R43); 0 until one is built, which gives the 15 s floor. */
   let cycleCost = 0;
   /** An ended session's last inspect and the `ls` status it was read under; reused while that status holds (R43, D69). */
   const endedInspects = new Map<string, { lsStatus: string; read: Extract<Read<InspectInfo>, { ok: true }> }>();
@@ -113,6 +115,8 @@ export function createService({ exec, readSettings, now = Date.now, files = file
   const parallelCounts = new Map<string, number | null>();
   /** One `inspect` limit for the whole service: the warm-up and the preload read every open epic at once (R43). */
   const inspectSlot = limiter(INSPECT_CONCURRENCY);
+  /** One `gh` limit for the whole service: a cold overview starts every repository's list and every epic's comments at once (R164). */
+  const ghSlot = limiter(GH_CONCURRENCY);
 
   /** The reads of one RPC call; the agent list, each inspect and the pending records are read once per call. */
   function reads(config: Config) {
@@ -129,12 +133,12 @@ export function createService({ exec, readSettings, now = Date.now, files = file
     async function gh<T>(cmd: ReadCommand, schema: z.ZodType<T>): Promise<Read<T>> {
       const key = JSON.stringify(cmd);
       const hit = ghCache.get(key);
-      const ttl = cmd.kind === "gh-repo-owner" ? OWNER_TTL_MS : githubTtlMs(cycleCost);
+      const ttl = cmd.kind === "gh-repo" ? OWNER_TTL_MS : githubTtlMs(cycleCost);
       if (hit && now() - hit.checkedAt < ttl) return parseJson(hit.stdout, "github", hit.checkedAt, schema, "gh");
       let flight = ghInFlight.get(key);
       if (!flight) {
         const checkedAt = now();
-        const run: Promise<{ checkedAt: number; outcome: ExecOutcome }> = exec(cmd, tools)
+        const run: Promise<{ checkedAt: number; outcome: ExecOutcome }> = ghSlot(() => exec(cmd, tools))
           .then((outcome) => {
             if (outcome.ok) ghCache.set(key, { checkedAt, stdout: outcome.stdout });
             return { checkedAt, outcome };
@@ -173,7 +177,7 @@ export function createService({ exec, readSettings, now = Date.now, files = file
       const check = config.trustedLogins(repo);
       if (!check.ok) return needsSetting("github", now(), check);
       if (check.value.length) return { ok: true, source: "github", checkedAt: now(), value: check.value };
-      const owner = await gh({ kind: "gh-repo-owner", repo }, ghOwner);
+      const owner = await gh({ kind: "gh-repo", repo }, ghOwner);
       return owner.ok ? { ...owner, value: [owner.value.owner.login] } : owner;
     }
 
@@ -296,12 +300,21 @@ export function createService({ exec, readSettings, now = Date.now, files = file
     const built = await Promise.all(config.repositories.value.map(async (repo): Promise<Built> => {
       const project = config.projects.get(repo) ?? null;
       const trusted = await r.trusted(repo);
-      const issues = trusted.ok ? await r.gh({ kind: "gh-issue-list", repo }, ghIssue.array()) : trusted;
+      const issues = trusted.ok ? await r.gh({ kind: "gh-issues", repo }, ghIssues) : trusted;
       if (!trusted.ok || !issues.ok) return { cost: 1, repo: { repo, project, read: present(issues as Failure, at) }, entries: [] };
-      const kept = filterEpics(issues.value, trusted.value, at);
-      const open = kept.filter((i) => i.state === "OPEN").length;
-      const listed = present(issues, at) as { state: "fresh" | "stale"; checkedAt: string };
-      const entries = await Promise.all(kept.map(async (issue): Promise<Built["entries"][number]> => {
+      // R163: each kept epic's comments, for its 「다음」 — one read per epic that has any; one failure leaves the repository unknown (D192).
+      const heads = filterEpics(issues.value, trusted.value, at);
+      const withNotes = await Promise.all(heads.map((head) => withComments(r.gh, repo, { ...issues, value: head })));
+      const listCost = 1 + heads.filter((h) => h.commentCount > 0).length;
+      const kept: Extract<Read<GhIssue>, { ok: true }>[] = [];
+      for (const one of withNotes) {
+        if (!one.ok) return { cost: listCost, repo: { repo, project, read: present(one, at) }, entries: [] };
+        kept.push(one);
+      }
+      const open = kept.filter((k) => k.value.state === "OPEN").length;
+      const entries = await Promise.all(kept.map(async ({ value: issue, checkedAt }): Promise<Built["entries"][number]> => {
+        // A card is as fresh as the older of the list and its comments (R163).
+        const listed = present({ ...issues, checkedAt }, at) as { state: "fresh" | "stale"; checkedAt: string };
         const split = await r.lanes(repo, issue.number);
         const nodes = mainOf(split);
         const { read } = await r.state(issue, nodes, laneActive(split, `${repo}#${issue.number}`, at));
@@ -329,7 +342,8 @@ export function createService({ exec, readSettings, now = Date.now, files = file
           },
         };
       }));
-      return { cost: 1 + (open ? 1 + open : 0), repo: { repo, project, read: present({ ...issues, value: kept.length }, at) }, entries };
+      // R43: the list and the comment reads above, then the PR list and each open epic's issue read its detail makes.
+      return { cost: listCost + (open ? 1 + open : 0), repo: { repo, project, read: present({ ...issues, value: kept.length }, at) }, entries };
     }));
     cycleCost = built.reduce((sum, b) => sum + b.cost, 0);
     const repos: OverviewOutput["repos"] = { state: "fresh", source: "github", checkedAt: new Date(at).toISOString(), value: built.map((b) => b.repo) };
@@ -350,10 +364,10 @@ export function createService({ exec, readSettings, now = Date.now, files = file
     // R65: the GitHub reads start with the chain's; the PR and list reads are dropped unread when the epic is not trusted.
     const github = async () => {
       if (!listed) return null;
-      const prs = r.gh({ kind: "gh-pr-list", repo }, ghPr.array());
-      const list = r.gh({ kind: "gh-issue-list", repo }, ghIssue.array());
+      const prs = r.gh({ kind: "gh-pulls", repo }, ghPulls);
+      const list = r.gh({ kind: "gh-issues", repo }, ghIssues);
       const view = r.trusted(repo).then(async (trusted) => ({
-        trusted, read: (trusted.ok ? await r.gh({ kind: "gh-issue-view", repo, issue }, ghIssue) : trusted) as Read<GhIssue>,
+        trusted, read: (trusted.ok ? await readIssue(r.gh, repo, issue) : trusted) as Read<GhIssue>,
       }));
       // Awaited together so no started read is left unobserved if another rejects.
       const [{ trusted, read }, prsRead, listRead] = await Promise.all([view, prs, list]);
@@ -411,7 +425,7 @@ export function createService({ exec, readSettings, now = Date.now, files = file
         value: {
           links,
           // A full page may have cut older PRs off, so a task without a link is not known to have none (R7).
-          unlinked: prs.value.length >= PR_LIMIT ? "확인 안 됨 — 목록 잘림" as const : "연결된 PR 없음" as const,
+          unlinked: prs.value.length >= PAGE_SIZE ? "확인 안 됨 — 목록 잘림" as const : "연결된 PR 없음" as const,
         },
       } : prs, at),
       chain: present(await r.nodesWithContext(nodes, chainState.ok ? chainState.value : null, at, marker.ok ? marker.value : null), at),
@@ -517,7 +531,7 @@ export function createService({ exec, readSettings, now = Date.now, files = file
       const project = config.projects.get(repo) ?? null;
       const trusted = await r.trusted(repo);
       if (!trusted.ok) return { repo, project, prs: present(trusted as Failure, at) };
-      const [list, issues] = await Promise.all([r.gh({ kind: "gh-pr-list", repo }, ghPr.array()), r.gh({ kind: "gh-issue-list", repo }, ghIssue.array())]);
+      const [list, issues] = await Promise.all([r.gh({ kind: "gh-pulls", repo }, ghPulls), r.gh({ kind: "gh-issues", repo }, ghIssues)]);
       if (!list.ok) return { repo, project, prs: present(list as Failure, at) };
       const epics = issues.ok ? trustedEpics(issues.value, trusted.value) : null;
       return {

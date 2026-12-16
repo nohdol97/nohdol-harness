@@ -1,7 +1,7 @@
 import { parallelReasons, type ParallelReason } from "../shared/contracts";
 import {
   TASK_ID, TRUSTED_ASSOCIATIONS, filterEpics, linkPrs, parseChecklist, parseComments,
-  type ChainNode, type GhComment, type GhIssue, type GhPr, type Read, type TaskItem,
+  type ChainNode, type GhComment, type GhIssue, type GhPr, type IssueHead, type Read, type TaskItem,
 } from "./model";
 
 // Parallel-candidate verdict (spec R45, 「병렬 가능 판정」, D72–D75).
@@ -152,7 +152,7 @@ export function epicVerdict(i: {
   now: number;
   lanes: Read<{ main: ChainNode[]; lanes: { task: string; nodes: ChainNode[] }[] }>;
   prs: Read<GhPr[]>;
-  list: Read<GhIssue[]>;
+  list: Read<IssueHead[]>;
   launched: readonly string[];
 }): Read<Verdict[]> {
   const { view, lanes, prs } = i;

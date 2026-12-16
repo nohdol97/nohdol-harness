@@ -4,42 +4,86 @@ import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { AGENT_ID, REPO, TASK } from "../shared/patterns";
-import type { ExecOutcome } from "./executor";
+import { PAGE_SIZE, type ExecOutcome, type ReadCommand } from "./executor";
 import { fileOps, openGuarded, type FileOps } from "./file-guard";
-import { redactPrivate, type GhIssue, type GhPr, type InspectInfo, type LsAgent, type Marker, type Read, type Source } from "./model";
+import {
+  redactPrivate, type GhComment, type GhIssue, type GhPr, type InspectInfo, type IssueHead, type LsAgent, type Marker, type Read, type Source,
+} from "./model";
 
 // Adapters: CLI output and harness record files in, validated and redacted values out (spec R4, R11, R22).
 // External shapes are parsed loosely (unknown fields ignored) but every field used is type-checked.
 
 const safe = z.string().transform(redactPrivate);
+/** REST `user` (R162): a deleted account answers null and reads as `ghost`. */
 const author = z.object({ login: z.string() }).nullable().transform((a) => ({ login: a?.login ?? "ghost" }));
+/** REST `body` (R162): an issue or PR without a body answers null — the empty text. */
+const body = z.string().nullable().transform((b) => b ?? "");
+const openOrClosed = z.enum(["open", "closed"]);
 
-const ghComment = z.object({ author, authorAssociation: z.string(), body: safe, createdAt: z.string() });
+// GitHub REST answers (R161·R162) moved to the model's names; states as `gh … --json` gave them (OPEN·CLOSED·MERGED).
+export const ghComments = z.array(
+  z.object({ user: author, author_association: z.string(), body: safe, created_at: z.string() })
+    .transform((c) => ({ author: c.user, authorAssociation: c.author_association, body: c.body, createdAt: c.created_at })),
+) satisfies z.ZodType<GhComment[]>;
 export const ghIssue = z.object({
   number: z.number().int().positive(),
   title: safe,
-  state: z.string(),
-  closedAt: z.string().nullable(),
-  updatedAt: z.string(),
-  url: z.string(),
-  body: safe,
-  comments: z.array(ghComment),
-  author,
-}) satisfies z.ZodType<GhIssue>;
-export const ghPr = z.object({
-  number: z.number().int().positive(),
-  title: safe,
-  state: z.string(),
-  url: z.string(),
-  updatedAt: z.string(),
-  body: z.string(),
-  author,
-  closingIssuesReferences: z.array(z.object({
-    number: z.number().int(),
-    repository: z.object({ name: z.string(), owner: z.object({ login: z.string() }) }),
+  state: openOrClosed,
+  closed_at: z.string().nullable(),
+  updated_at: z.string(),
+  html_url: z.string(),
+  body: body.transform(redactPrivate),
+  comments: z.number().int().nonnegative(),
+  user: author,
+}).transform((i) => ({
+  number: i.number, title: i.title, state: i.state === "open" ? "OPEN" : "CLOSED", closedAt: i.closed_at, updatedAt: i.updated_at, url: i.html_url,
+  body: i.body, author: i.user, commentCount: i.comments,
+})) satisfies z.ZodType<IssueHead>;
+/** The epic list (R161 ①): the issues endpoint lists PRs too — an item with `pull_request` is dropped before it is checked. */
+export const ghIssues = z.preprocess(
+  (list) => (Array.isArray(list) ? list.filter((i) => !(i !== null && typeof i === "object" && "pull_request" in i)) : list),
+  z.array(ghIssue),
+) satisfies z.ZodType<IssueHead[]>;
+export const ghPulls = z.array(
+  z.object({
+    number: z.number().int().positive(),
+    title: safe,
+    state: openOrClosed,
+    merged_at: z.string().nullable(),
+    html_url: z.string(),
+    updated_at: z.string(),
+    body,
+    user: author,
+  }).transform((p) => ({
+    number: p.number, title: p.title, state: p.merged_at !== null ? "MERGED" : p.state === "open" ? "OPEN" : "CLOSED",
+    url: p.html_url, updatedAt: p.updated_at, body: p.body, author: p.user,
   })),
-}) satisfies z.ZodType<GhPr>;
+) satisfies z.ZodType<GhPr[]>;
 export const ghOwner = z.object({ owner: z.object({ login: z.string() }) });
+
+/** The comments read an issue needs (R163): none without comments, page-less up to one page, else the last page — the newest. */
+export function commentsRead(repo: string, issue: Pick<IssueHead, "number" | "commentCount">): ReadCommand | null {
+  if (issue.commentCount === 0) return null;
+  return { kind: "gh-issue-comments", repo, issue: issue.number, page: issue.commentCount <= PAGE_SIZE ? null : Math.ceil(issue.commentCount / PAGE_SIZE) };
+}
+
+/** One GitHub read through the caller's reuse or budget (the service's `gh`, the control's `read`). */
+export type GhRead = <T>(cmd: ReadCommand, schema: z.ZodType<T>) => Promise<Read<T>>;
+
+/** The issue with its comments (R163); a failed comments read is the answer. Its time is the older of the two reads. */
+export async function withComments(read: GhRead, repo: string, head: Extract<Read<IssueHead>, { ok: true }>): Promise<Read<GhIssue>> {
+  const { commentCount: _count, ...issue } = head.value;
+  const cmd = commentsRead(repo, head.value);
+  if (cmd === null) return { ...head, value: { ...issue, comments: [] } };
+  const comments = await read(cmd, ghComments);
+  return comments.ok ? { ...head, checkedAt: Math.min(head.checkedAt, comments.checkedAt), value: { ...issue, comments: comments.value } } : comments;
+}
+
+/** One issue (R161 ②), then its comments — in turn, as its count picks the page (R163). */
+export async function readIssue(read: GhRead, repo: string, issue: number): Promise<Read<GhIssue>> {
+  const head = await read({ kind: "gh-issue", repo, issue }, ghIssue);
+  return head.ok ? withComments(read, repo, head) : head;
+}
 
 export const lsAgents = z
   .array(z.object({ id: z.string(), name: safe, status: z.string(), labels: z.record(z.string(), z.string()).default({}) }))

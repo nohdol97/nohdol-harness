@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { validateConfig } from "../server/config";
-import { harnessRoot, MIN, viaRegistry } from "./helpers";
+import { ghRead, harnessRoot, MIN, viaRegistry } from "./helpers";
 import { NOW, ServiceWorld, epicIssue, progressLog, setupService, sid, type WSession } from "./service-world";
 
 // 2026-11-30 revision 「프로젝트 저장소·초기 로딩」: C109–C110 (R59 repository list) and C115–C116 (R64·R65 parallel reads).
@@ -160,15 +160,15 @@ test("C115 (R64): 3 repositories × 2 cards finish in under half the one-at-a-ti
   assert.equal(parallel.out.cards.length, 6);
   assert.ok(parallel.t.inspect.max <= 4, `inspects at once: ${parallel.t.inspect.max}`);
   assert.ok(parallel.t.inspect.max > 1, `the cards overlap (${parallel.t.inspect.max})`);
-  // cycleCost = 3 × (1 issue list + 1 pr list + 2 issue view) = 12 → githubTtlMs 43.2 s: reused at 43 s, read again after.
+  // cycleCost = 3 × (1 issues + 2 comments + 1 pulls + 2 issue) = 18 → githubTtlMs 64.8 s: reused at 64 s, read again after.
   for (const { t } of [serial, parallel]) {
-    assert.equal(t.count("issue list"), 3);
-    t.tick(43_000);
+    assert.equal(t.count("issues"), 3);
+    t.tick(64_000);
     await t.service.overview({ wait: true });
-    assert.equal(t.count("issue list"), 3, "43 s later the lists are reused");
+    assert.equal(t.count("issues"), 3, "64 s later the lists are reused");
     t.tick(1_000);
     await t.service.overview({ wait: true });
-    assert.equal(t.count("issue list"), 6, "44 s later they are read again");
+    assert.equal(t.count("issues"), 6, "65 s later they are read again");
   }
 });
 
@@ -201,12 +201,12 @@ async function epicRun(serial: boolean, author: string) {
 }
 
 for (const [name, author] of [["a trusted author", "nohdol97"], ["an author outside the trusted list", "stranger"]] as const) {
-  test(`C116 (R65): with ${name}, gh issue view, pr list and issue list start before the chain's last inspect ends, and the answer is the one-at-a-time one`, async () => {
+  test(`C116 (R65): with ${name}, the issue, pulls and issues reads start before the chain's last inspect ends, and the answer is the one-at-a-time one`, async () => {
     const { t, out } = await epicRun(false, author);
     const ev = t.events;
     const lastInspectEnd = Math.max(...ev.flatMap((e, i) => (e.kind === "end" && e.args[0] === "inspect" ? [i] : [])));
-    for (const verb of ["issue view", "pr list", "issue list"]) {
-      const start = ev.findIndex((e) => e.kind === "start" && `${e.args[0]} ${e.args[1]}` === verb);
+    for (const verb of ["issue", "pulls", "issues"]) {
+      const start = ev.findIndex((e) => e.kind === "start" && ghRead(e.args)?.verb === verb);
       assert.ok(start !== -1 && start < lastInspectEnd, `${verb} starts (${start}) before the last inspect ends (${lastInspectEnd})`);
     }
     const reference = await epicRun(true, author);

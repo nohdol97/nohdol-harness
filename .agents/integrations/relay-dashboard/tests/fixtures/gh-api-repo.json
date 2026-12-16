@@ -1,0 +1,14 @@
+{
+  "_source": {
+    "command": "gh api repos/nohdol97/nohdol-harness",
+    "measuredAt": "2026-11-29",
+    "note": "Converted 2026-12-16 from gh-repo-owner.json (the gh 2.86 --json answer of `gh repo view nohdol97/nohdol-harness --json owner`, measured 2026-11-29) into the REST shape of this command: field names and value forms per the GitHub REST docs and the 2026-12-16 corporate GHE measurement (spec R161·R162). Not re-measured — the values are the 2026-11-29 ones. Only the fields the plugin reads, plus full_name; the REST answer has many more."
+  },
+  "data": {
+    "full_name": "nohdol97/nohdol-harness",
+    "owner": {
+      "login": "nohdol97",
+      "type": "User"
+    }
+  }
+}

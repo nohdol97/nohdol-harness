@@ -20,7 +20,8 @@ import {
   type InspectInfo,
 } from "../server/model";
 import { epicLabel } from "../server/epic-label";
-import { DAY, fixture } from "./helpers";
+import { DAY, fixture, realIssue, realPulls } from "./helpers";
+import { ghIssues } from "../server/sources";
 
 const comment = (body: string, createdAt: string, authorAssociation = "OWNER", login = "nohdol97"): GhComment => ({
   author: { login },
@@ -30,7 +31,7 @@ const comment = (body: string, createdAt: string, authorAssociation = "OWNER", l
 });
 
 test("C13: real #43 body gives ID tasks, done count, and a progress log digest newest first", () => {
-  const issue = fixture<GhIssue>("gh-issue-view.json");
+  const issue = realIssue();
   const list = parseChecklist(issue.body);
   assert.deepEqual(list.tasks.map((t) => t.id), ["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8a", "T9", "T8b"]);
   assert.deepEqual(list.tasks.map((t) => t.ordinal), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
@@ -68,7 +69,7 @@ test("C13: checklist without IDs (work-tracker template, bold titles) is ordinal
   ]);
   assert.deepEqual(list.outOfFormat, ["자유 문장 한 줄"]);
   assert.deepEqual([list.done, list.total], [2, 3]);
-  const real = parseChecklist(fixture<GhIssue[]>("gh-issue-list.json").find((i) => i.number === 41)!.body);
+  const real = parseChecklist(ghIssues.parse(fixture("gh-api-issues.json")).find((i) => i.number === 41)!.body);
   assert.ok(real.total >= 9 && real.tasks.every((t) => t.id === null));
 });
 
@@ -110,15 +111,13 @@ test("C31: untrusted 진행 로그 is only 「신뢰 안 됨」 and an older tru
   ]);
 });
 
-test("C13·C31: PR links — closingIssuesReferences, Closes|Fixes|Resolves same repo, task ID in title, trusted authors only", () => {
-  const real = fixture<any[]>("gh-pr-list-closing-refs.json")[0];
-  const ref = real.closingIssuesReferences[0];
-  const pr = (number: number, title: string, body: string, login = "nohdol97", closing: unknown[] = []) => ({
-    number, title, body, state: "MERGED", url: `https://example/${number}`, updatedAt: "2026-11-29T04:00:00Z", author: { login }, closingIssuesReferences: closing,
+test("C13·C31·C330 (R7·D189): PR links — Closes|Fixes|Resolves same repo in the body, task ID in title, trusted authors only; no closing-reference path", () => {
+  const pr = (number: number, title: string, body: string, login = "nohdol97") => ({
+    number, title, body, state: "MERGED", url: `https://example/${number}`, updatedAt: "2026-11-29T04:00:00Z", author: { login },
   });
   const prs = [
-    { ...real, author: { login: real.author.login } },
-    pr(1, "fix: 무관", "본문에 Closes 없음", "nohdol97", [{ number: 43, repository: { name: "r", owner: { login: "o" } } }]),
+    // GitHub held a closing reference to o/r#43 for this one (its 「Development」 link); the plugin no longer reads that field.
+    pr(1, "fix: 무관", "본문에 Closes 없음"),
     pr(2, "docs", "Fixes #43"),
     pr(3, "docs", "resolves o/r#43 too"),
     pr(4, "docs", "Closes other/repo#43"),
@@ -126,13 +125,11 @@ test("C13·C31: PR links — closingIssuesReferences, Closes|Fixes|Resolves same
     pr(6, "feat: T50 아님", "no keyword"),
     pr(7, "feat: T5 남의 PR", "Closes #43", "stranger"),
     pr(8, "docs", "Closes #430"),
-    pr(9, "docs", "closes #43", "nohdol97", [{ number: 43, repository: { name: "other", owner: { login: "o" } } }]),
+    pr(9, "docs", "closes #43"),
   ];
-  const links = linkPrs("o/r", 43, ["T1", "T5"], prs as any, ["nohdol97", real.author.login]);
-  assert.deepEqual(links.map((l) => [l.number, l.taskIds]), [[1, []], [2, []], [3, []], [5, ["T5"]], [9, []]]);
-  const upstream = linkPrs(`${ref.repository.owner.login}/${ref.repository.name}`, ref.number, [], prs as any, [real.author.login]);
-  assert.deepEqual(upstream.map((l) => l.number), [real.number], "closingIssuesReferences alone links, real shape");
-  assert.deepEqual(linkPrs("nohdol97/nohdol-harness", 43, ["T1"], fixture("gh-pr-list.json"), ["nohdol97"]), [],
+  const links = linkPrs("o/r", 43, ["T1", "T5"], prs, ["nohdol97"]);
+  assert.deepEqual(links.map((l) => [l.number, l.taskIds]), [[2, []], [3, []], [5, ["T5"]], [9, []]]);
+  assert.deepEqual(linkPrs("nohdol97/nohdol-harness", 43, ["T1"], realPulls(), ["nohdol97"]), [],
     "a main-commit repository has no linked PR and that is not an error");
 });
 
@@ -151,7 +148,7 @@ test("C31·C32: overview keeps trusted authors' epics, open or closed within 7 d
     issue(5, "NOHDOL97", "OPEN", null),
   ], TRUSTED, now);
   assert.deepEqual(kept.map((i) => i.number), [1, 3, 5]);
-  const real = filterEpics(fixture<GhIssue[]>("gh-issue-list.json"), TRUSTED, Date.parse("2026-11-29T05:00:00Z"));
+  const real = filterEpics(ghIssues.parse(fixture("gh-api-issues.json")), TRUSTED, Date.parse("2026-11-29T05:00:00Z"));
   assert.deepEqual(real.map((i) => i.number), [43], "#41 closed in July is out");
 });
 
@@ -317,7 +314,7 @@ test("C171 (R98·R7): 「(YYYY-MM-DD, 덧붙임)」 heading is a log dated by th
 });
 
 test("C285 (R144): epicTaskIds names a task only when the title also names this epic's number", () => {
-  const mk = (n: number, title: string) => ({ number: n, title, url: `https://github.com/o/r/pull/${n}`, state: "MERGED", updatedAt: "2026-11-29T04:00:00Z", author: { login: "nohdol97" }, body: "", closingIssuesReferences: [] });
+  const mk = (n: number, title: string) => ({ number: n, title, url: `https://github.com/o/r/pull/${n}`, state: "MERGED", updatedAt: "2026-11-29T04:00:00Z", author: { login: "nohdol97" }, body: "" });
   const prs = [mk(1, "feat: x (#55 T8)"), mk(2, "feat: x (#550 T8)"), mk(3, "feat: x (#5 T8)"), mk(4, "T1a 기본 단어 (#55)"), mk(5, "feat: x (o/r#55 T8)"), mk(6, "feat: T8 only"), mk(7, 'Revert "feat: x (#55 T8)"')];
   const at = (issue: number, ids: string[]) => linkPrs("o/r", issue, ids, prs as any, ["nohdol97"]).map((l) => [l.number, l.taskIds, l.epicTaskIds]);
   assert.deepEqual(at(55, ["T8", "T1a"]), [[1, ["T8"], ["T8"]], [2, ["T8"], []], [3, ["T8"], []], [4, ["T1a"], ["T1a"]], [5, ["T8"], []], [6, ["T8"], []], [7, ["T8"], []]]);

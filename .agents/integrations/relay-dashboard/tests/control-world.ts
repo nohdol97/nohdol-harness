@@ -6,7 +6,7 @@ import { createControl } from "../server/control";
 import { epicLabel } from "../server/epic-label";
 import { createExecutor, type Runner } from "../server/executor";
 import { createService } from "../server/service";
-import { MIN, ago, fakeRunner, fixture, harnessRoot, viaRegistry, writeJson, type Reply } from "./helpers";
+import { MIN, ago, fakeRunner, fixture, ghRead, harnessRoot, restReply, viaRegistry, writeJson, type Reply } from "./helpers";
 
 // A fake GitHub + Paseo for the control tests (T0, spec 「시험 접점 (T0)」). Replies route by argv;
 // expected argv in the tests are literals, never built by implementation code.
@@ -99,12 +99,11 @@ export class ControlWorld {
     const tool = command === "gh" ? "gh" : command === "python3" ? "python3" : "paseo";
     if (this.failing.has(tool)) return { fail: "enoent" };
     if (tool === "gh") {
-      const verb = `${args[0]} ${args[1]}`;
-      if (verb === "issue view") return this.issue();
-      if (verb === "issue list") return [this.issue()];
-      if (verb === "pr list") return this.prs;
-      if (verb === "repo view") return { owner: { id: "x", login: "nohdol97" } };
-      return undefined;
+      const read = ghRead(args);
+      if (!read) return undefined;
+      // Any issue number reads this world's one issue (as `gh issue view` did before R161).
+      const issue = this.issue();
+      return restReply(read, { issues: [read.issue === null ? issue : { ...issue, number: read.issue }], prs: this.prs, owner: "nohdol97" });
     }
     if (tool === "python3") return { ...CONTEXT, agentId: args[3] };
     const joined = args.join(" ");
@@ -174,7 +173,8 @@ export function setupControl(world = new ControlWorld(), root = harnessRoot(), r
   };
   const control = createControl(deps);
   const argv = () => fake.calls.map((c) => c.args);
-  const ran = (verb: string) => fake.calls.filter((c) => c.args[0] === verb);
+  /** Calls by gh REST read name ("issue", "comments", "pulls", "issues", "repo" — R161) or by the argv's first word. */
+  const ran = (verb: string) => fake.calls.filter((c) => (ghRead(c.args)?.verb ?? c.args[0]) === verb);
   return { control, service: createService(deps), archive: createArchive(deps), calls: fake.calls, argv, ran, sent, started, root, world, deps };
 }
 

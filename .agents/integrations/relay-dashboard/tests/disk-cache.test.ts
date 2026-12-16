@@ -297,7 +297,7 @@ test("C125 (R69): the saved overview carries no <private> text; an overview that
   const before = text;
 
   const w = world();
-  w.failing.add("issue list");
+  w.failing.add("issues");
   const t = boot(root, w);
   const out = await t.service.overview({ wait: true });
   assert.equal(out.repos.state === "fresh" && out.repos.value[0].read.state, "unknown");

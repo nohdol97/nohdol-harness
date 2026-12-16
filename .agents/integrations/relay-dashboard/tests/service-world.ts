@@ -2,7 +2,7 @@ import type { ApprovalsOutput, EpicOutput, OverviewOutput } from "../shared/cont
 import { epicLabel } from "../server/epic-label";
 import { createExecutor, type Runner } from "../server/executor";
 import { createService } from "../server/service";
-import { MIN, ago, fakeRunner, fixture, harnessRoot, viaRegistry, type Reply } from "./helpers";
+import { MIN, ago, fakeRunner, fixture, ghRead, harnessRoot, restReply, viaRegistry, type Reply } from "./helpers";
 
 // A fake GitHub + Paseo for the #46 service tests (snapshot, read cost, parallel verdict): one repository whose
 // epics, PRs and sessions the tests set, a runner that can be held or slowed, and per-verb call counts.
@@ -43,21 +43,18 @@ export class ServiceWorld {
   issues: any[] = [];
   prs: any[] = [];
   sessions: WSession[] = [];
-  /** gh verbs ("issue list", "repo view", …) that fail with exit 1. */
+  /** gh REST reads ("issues", "issue", "comments", "pulls", "repo" — R161) that fail with exit 1. */
   failing = new Set<string>();
   /** Each repository's epics (R59 several repositories); unset, every repository answers with `issues`. */
   byRepo: Record<string, any[]> | null = null;
 
   route = (command: string, args: string[]): Reply | undefined => {
     if (command === "gh") {
-      const verb = `${args[0]} ${args[1]}`;
-      if (this.failing.has(verb)) return { exitCode: 1 };
-      const issues = this.byRepo ? this.byRepo[args[args.indexOf("-R") + 1]] ?? [] : this.issues;
-      if (verb === "issue list") return issues;
-      if (verb === "issue view") return issues.find((i) => String(i.number) === args[2]) ?? { exitCode: 1 };
-      if (verb === "pr list") return this.prs;
-      if (verb === "repo view") return { owner: { id: "x", login: OWNER_LOGIN } };
-      return undefined;
+      const read = ghRead(args);
+      if (!read) return undefined;
+      if (this.failing.has(read.verb)) return { exitCode: 1 };
+      const issues = this.byRepo ? this.byRepo[read.repo] ?? [] : this.issues;
+      return restReply(read, { issues, prs: this.prs, owner: OWNER_LOGIN });
     }
     if (command === "python3") return { ...CONTEXT, agentId: args[3] };
     if (args[0] === "ls") {
@@ -168,8 +165,8 @@ export function setupService(world = new ServiceWorld(), settings: Record<string
     readSettings: async () => viaRegistry({ harnessRoot: harnessRoot(), repositories: [REPO], paseoCli: "paseo", ...settings }),
     now: () => clock,
   }) as unknown as NextService;
-  /** Started commands whose argv starts with `verb` ("issue view", "ls", "inspect"). */
-  const count = (verb: string) => started.filter((a) => a.slice(0, verb.split(" ").length).join(" ") === verb).length;
+  /** Started commands: gh REST reads by their name ("issues", "issue", "comments", "pulls", "repo" — R161), others by argv start ("ls", "inspect"). */
+  const count = (verb: string) => started.filter((a) => (ghRead(a)?.verb ?? a.slice(0, verb.split(" ").length).join(" ")) === verb).length;
   const inspected = () => started.filter((a) => a[0] === "inspect").map((a) => a[1]);
   return {
     service, world, started, events, count, inspected, inspect,

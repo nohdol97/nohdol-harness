@@ -31,15 +31,27 @@ export const WIN_TIMEOUT_MS = 30_000;
 export const WIN_RUN_TIMEOUT_MS = 60_000;
 /** The longest cmd.exe line a command script is started with (R114): measured ~7,974 passed and 8,407 failed. */
 export const WIN_COMMAND_LINE_MAX = 6_000;
-/** The epic label the issue-list read filters on (the plugin never writes it). */
+/** The epic label the epic-list read filters on (the plugin never writes it). */
 export const EPIC_LABEL = "epic";
+/** One page of a REST read (R161, R163): the two lists read one page — a full PR page may hide older PRs (R7) — and comments are paged by it. */
+export const PAGE_SIZE = 100;
 export const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
+/** A REST `user` cut to its login (R161, D193); a deleted account stays null. */
+const JQ_USER = "user: (if .user then {login: .user.login} else null end)";
+/**
+ * The fixed `--jq` projections of the two list reads (R161 ①④, D193): only the fields the adapters read. Constants — no input
+ * reaches them. Unprojected, a 100-PR page measured up to 1,827,817 B against the 2 MiB output cap; projected, about 370 KB.
+ * A PR item of the issue list keeps `pull_request` (as `true`) so the adapter can drop it.
+ */
+export const ISSUES_JQ = `[.[] | {number, title, state, closed_at, updated_at, html_url, body, comments, ${JQ_USER}} + (if .pull_request then {pull_request: true} else {} end)]`;
+export const PULLS_JQ = `[.[] | {number, title, state, merged_at, html_url, updated_at, body, ${JQ_USER}}]`;
 
 export type ReadCommand =
-  | { kind: "gh-issue-list"; repo: string }
-  | { kind: "gh-issue-view"; repo: string; issue: number }
-  | { kind: "gh-pr-list"; repo: string }
-  | { kind: "gh-repo-owner"; repo: string }
+  | { kind: "gh-issues"; repo: string }
+  | { kind: "gh-issue"; repo: string; issue: number }
+  | { kind: "gh-issue-comments"; repo: string; issue: number; page: number | null }
+  | { kind: "gh-pulls"; repo: string }
+  | { kind: "gh-repo"; repo: string }
   | { kind: "paseo-ls" }
   | { kind: "paseo-inspect"; agentId: string }
   | { kind: "paseo-provider-ls" }
@@ -59,7 +71,7 @@ export type ControlCommand =
 export type Command = ReadCommand | ControlCommand;
 
 export const READ_KINDS = [
-  "gh-issue-list", "gh-issue-view", "gh-pr-list", "gh-repo-owner", "paseo-ls", "paseo-inspect", "paseo-provider-ls", "paseo-provider-models", "paseo-successors", "paseo-workspace-ls", "context",
+  "gh-issues", "gh-issue", "gh-issue-comments", "gh-pulls", "gh-repo", "paseo-ls", "paseo-inspect", "paseo-provider-ls", "paseo-provider-models", "paseo-successors", "paseo-workspace-ls", "context",
 ] as const;
 export const CONTROL_KINDS = ["paseo-run", "paseo-send", "paseo-stop", "paseo-detach", "paseo-workspace-rename"] as const;
 const controlKinds = new Set<string>(CONTROL_KINDS);
@@ -76,12 +88,6 @@ export type ExecOutcome =
   | { ok: false; error: ExecError; exitCode: number | null; stdout: string; stderr?: string };
 export type Executor = (command: Command, tools: Tools) => Promise<ExecOutcome>;
 
-const ISSUE_FIELDS = "number,title,state,author,body,comments,closedAt,updatedAt,url";
-/** `gh pr list` returns at most this many; a full page may hide older PRs. */
-export const PR_LIMIT = 100;
-/** `updatedAt` orders the 「내 PR」 view (spec 2026-12-15-relay-my-prs MP-R2). */
-const PR_FIELDS = "number,title,state,author,body,url,updatedAt,closingIssuesReferences";
-
 class Refused extends Error {}
 
 const repo = (value: string) => {
@@ -94,6 +100,10 @@ const agent = (value: string) => {
 };
 const issue = (value: number) => {
   if (!Number.isSafeInteger(value) || value < 1) throw new Refused("issue number");
+  return String(value);
+};
+const page = (value: number) => {
+  if (!Number.isSafeInteger(value) || value < 1) throw new Refused("page");
   return String(value);
 };
 export const WORKSPACE_ID = /^wks_[0-9a-f]{16}$/;
@@ -153,6 +163,18 @@ export function resolveCommand(command: string, env: NodeJS.ProcessEnv): string 
   }
 }
 
+/**
+ * `gh api` GET of a repository path (R161): `host/owner/name` names its host with `--hostname`, `owner/name` is github.com.
+ * The path is built from the validated repository only, and `.`·`..` segments are refused so it cannot climb out of it;
+ * `jq` is one of the constant projections above, never an input.
+ */
+function ghApi(value: string, path: string, jq?: string): { command: string; args: string[] } {
+  const parts = repo(value).split("/");
+  const [owner, name] = parts.slice(-2);
+  if ([owner, name].some((p) => p === "." || p === "..")) throw new Refused("repository");
+  return { command: "gh", args: ["api", ...(parts.length === 3 ? ["--hostname", parts[0]] : []), `repos/${owner}/${name}${path}`, ...(jq ? ["--jq", jq] : [])] };
+}
+
 const paseoArgv = (tools: Tools, args: string[]) => {
   if (!validPaseoCli(tools.paseoCli)) throw new Refused("paseoCli");
   return { command: tools.paseoCli, args };
@@ -161,14 +183,17 @@ const paseoArgv = (tools: Tools, args: string[]) => {
 /** The fixed argv of each read; throws when an id, number, repository or tool path is outside its pattern. */
 export function readArgv(cmd: ReadCommand, tools: Tools): { command: string; args: string[] } {
   switch (cmd.kind) {
-    case "gh-issue-list":
-      return { command: "gh", args: ["issue", "list", "-R", repo(cmd.repo), "--label", EPIC_LABEL, "--state", "all", "--limit", "100", "--json", ISSUE_FIELDS] };
-    case "gh-issue-view":
-      return { command: "gh", args: ["issue", "view", issue(cmd.issue), "-R", repo(cmd.repo), "--json", ISSUE_FIELDS] };
-    case "gh-pr-list":
-      return { command: "gh", args: ["pr", "list", "-R", repo(cmd.repo), "--state", "all", "--limit", String(PR_LIMIT), "--json", PR_FIELDS] };
-    case "gh-repo-owner":
-      return { command: "gh", args: ["repo", "view", repo(cmd.repo), "--json", "owner"] };
+    case "gh-issues":
+      return ghApi(cmd.repo, `/issues?labels=${EPIC_LABEL}&state=all&per_page=${PAGE_SIZE}&sort=updated&direction=desc`, ISSUES_JQ);
+    case "gh-issue":
+      return ghApi(cmd.repo, `/issues/${issue(cmd.issue)}`);
+    case "gh-issue-comments":
+      return ghApi(cmd.repo, `/issues/${issue(cmd.issue)}/comments?per_page=${PAGE_SIZE}${cmd.page === null ? "" : `&page=${page(cmd.page)}`}`);
+    case "gh-pulls":
+      // Created-desc, as `gh pr list` answered: 「내 PR」 and the R7 truncation rely on that set and order (D190).
+      return ghApi(cmd.repo, `/pulls?state=all&per_page=${PAGE_SIZE}&sort=created&direction=desc`, PULLS_JQ);
+    case "gh-repo":
+      return ghApi(cmd.repo, "");
     case "paseo-ls":
       return paseoArgv(tools, ["ls", "-a", "-g", "--json"]);
     case "paseo-inspect":

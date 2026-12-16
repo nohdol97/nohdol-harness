@@ -17,10 +17,10 @@ import {
   buildLanes, chainMembers, isAlive, issueCreatePrompt, issueCreateTitle, parseComments, resumePrompt, sameLogin, taskLine, workspaceTitle, type ChainNode, type GhIssue, type LsAgent, type Read,
 } from "./model";
 import { epicVerdict, nextHeadTask, type Verdict } from "./parallel";
-import { INSPECT_CONCURRENCY, OWNER_TTL_MS, limiter } from "./read-limits";
+import { GH_CONCURRENCY, INSPECT_CONCURRENCY, OWNER_TTL_MS, limiter } from "./read-limits";
 import type { ServiceDeps } from "./service";
 import {
-  fromOutcome, ghIssue, ghOwner, ghPr, inspectInfo, lsAgents, readPause, readPending, type PendingRecord,
+  fromOutcome, ghIssues, ghOwner, ghPulls, inspectInfo, lsAgents, readIssue, readPause, readPending, type PendingRecord,
 } from "./sources";
 
 // Control service (spec R14–R17, R19–R21, R47). Every method parses its input with its contract first;
@@ -201,6 +201,8 @@ export function createControl({ exec, readSettings, now = Date.now, files = file
   const endedInspects = new Map<string, { lsStatus: string; read: Extract<Read<InspectSettings>, { ok: true }> }>();
   /** R135: chain-member inspects across every control request, at most INSPECT_CONCURRENCY at once. */
   const inspectSlot = limiter(INSPECT_CONCURRENCY);
+  /** R164: GitHub reads across every control request (auto-parallel surveys several epics at once), at most GH_CONCURRENCY at once. */
+  const ghSlot = limiter(GH_CONCURRENCY);
   /** R136: each repository's owner login as last read, reused for OWNER_TTL_MS; failures are not kept. */
   const owners = new Map<string, Extract<Read<string[]>, { ok: true }>>();
 
@@ -232,7 +234,10 @@ export function createControl({ exec, readSettings, now = Date.now, files = file
   /** One read; within a budget it resolves as not known once the budget is spent, its process left to the executor's own limit (R137). */
   async function read<T>(cmd: ReadCommand, tools: Scoped, schema: z.ZodType<T>, source: "github" | "paseo"): Promise<Read<T>> {
     const { budget } = tools;
-    const outcome = budget?.expired ? OVER : await (budget ? Promise.race([exec(cmd, tools), budget.over]) : exec(cmd, tools));
+    // A GitHub read waits for a slot (R164); one whose budget is spent by then starts no process (R137).
+    const run = () => (budget?.expired ? Promise.resolve(OVER) : exec(cmd, tools));
+    const slotted = () => (source === "github" ? ghSlot(run) : run());
+    const outcome = budget?.expired ? OVER : await (budget ? Promise.race([slotted(), budget.over]) : slotted());
     return fromOutcome(outcome, source, now(), schema, source === "github" ? "gh" : "paseo");
   }
 
@@ -282,19 +287,19 @@ export function createControl({ exec, readSettings, now = Date.now, files = file
     // A negative age (the clock went back) is not fresh.
     const age = kept ? now() - kept.checkedAt : -1;
     if (kept && age >= 0 && age < OWNER_TTL_MS) return kept;
-    const owner = await read({ kind: "gh-repo-owner", repo }, tools, ghOwner, "github");
+    const owner = await read({ kind: "gh-repo", repo }, tools, ghOwner, "github");
     if (!owner.ok) return owner;
     const found = { ...owner, value: [owner.value.owner.login] };
     owners.set(repo, found);
     return found;
   }
 
-  /** The epic issue read uncached (R14, R47), with the logins that trusted it; "untrusted" outside them. */
+  /** The epic issue and its comments read uncached (R14, R47, R163), with the logins that trusted it; "untrusted" outside them. */
   async function trustedIssue(config: Config, tools: Tools, repo: string, issue: number): Promise<Read<{ issue: GhIssue; logins: string[] }> | "untrusted"> {
     const check = config.trustedLogins(repo);
     if (!check.ok) return "untrusted";
-    // Both reads at once (R135); trust is decided only once both are in.
-    const [logins, view] = await Promise.all([loginsOf(check.value, tools, repo), read({ kind: "gh-issue-view", repo, issue }, tools, ghIssue, "github")]);
+    // Both at once (R135) — the issue then its comments; trust is decided only once both are in.
+    const [logins, view] = await Promise.all([loginsOf(check.value, tools, repo), readIssue((cmd, schema) => read(cmd, tools, schema, "github"), repo, issue)]);
     if (!logins.ok) return logins;
     if (!view.ok) return view;
     return logins.value.some((l) => sameLogin(l, view.value.author.login)) ? { ...view, value: { issue: view.value, logins: logins.value } } : "untrusted";
@@ -570,8 +575,8 @@ export function createControl({ exec, readSettings, now = Date.now, files = file
     const [view, c, prs, list] = await Promise.all([
       trustedIssue(config, tools, repo, issue),
       chain(tools, repo, issue),
-      read({ kind: "gh-pr-list", repo }, tools, ghPr.array(), "github"),
-      read({ kind: "gh-issue-list", repo }, tools, ghIssue.array(), "github"),
+      read({ kind: "gh-pulls", repo }, tools, ghPulls, "github"),
+      read({ kind: "gh-issues", repo }, tools, ghIssues, "github"),
     ]);
     if (view === "untrusted" || !view.ok) return view;
     const at = now();

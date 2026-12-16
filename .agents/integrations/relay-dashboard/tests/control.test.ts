@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { PREVIEW_BUDGET_MS, RUN_BUDGET_MS, createControl } from "../server/control";
-import { OWNER_TTL_MS } from "../server/service";
+import { GH_CONCURRENCY, OWNER_TTL_MS } from "../server/service";
 import { createExecutor, type WindowsProcess } from "../server/executor";
 import { epicLabel } from "../server/epic-label";
 import { workspaceTitle } from "../server/model";
@@ -17,7 +17,7 @@ import {
   markerPath, setupControl, writeMarker, writeRecord,
 } from "./control-world";
 import { mock, test } from "node:test";
-import { MIN, ago, fakeRunner, fakeWindows, harnessRoot, onWindows, until, viaRegistry, withPlatform } from "./helpers";
+import { MIN, ago, fakeRunner, fakeWindows, ghRead, harnessRoot, onWindows, until, viaRegistry, withPlatform } from "./helpers";
 import { parallelPreviewOutput } from "../shared/control-contracts";
 
 // T7 control service (spec R14–R17, R19–R21, R20a; C24–C27, C43).
@@ -785,10 +785,10 @@ test("C82 (R47): refused when the prompt is whitespace only", () =>
 test("C82 (R47): the run re-reads the issue past the GitHub cache", async () => {
   const s = setupControl(parallelWorld());
   await s.service.epic({ repo: REPO, issue: ISSUE });
-  const views = () => s.calls.filter((c) => c.args[0] === "issue" && c.args[1] === "view").length;
+  const views = () => s.calls.filter((c) => ghRead(c.args)?.verb === "issue").length;
   const before = views();
   assert.equal(parsed(await s.control.parallel(parallelInput())).status, "accepted");
-  assert.ok(views() > before, "parallel ran its own gh issue view");
+  assert.ok(views() > before, "parallel ran its own issue read");
 });
 
 test("C83 (R47·R20): an accepted run is the exact paseo run argv with relay-task and no handoff-from, then one detach of the new id", async () => {
@@ -900,13 +900,17 @@ test("C87 (R47·R14): an ended session in the 「다음」 head task's lane does
 test("C81 (R47): unreadable Paseo, PR list or issue close the preview as paseo-unknown or github-unknown, and the run fails without paseo run", async () => {
   const cases: [string, (w: ControlWorld) => void, string][] = [
     ["paseo ls", (w) => override(w, (a) => a[0] === "ls", { exitCode: 1 }), "paseo-unknown"],
-    ["gh pr list", (w) => {
+    ["gh pulls", (w) => {
       const route = w.route;
-      w.route = (command, args) => (command === "gh" && args[0] === "pr" ? { exitCode: 1 } : route(command, args));
+      w.route = (command, args) => (command === "gh" && ghRead(args)?.verb === "pulls" ? { exitCode: 1 } : route(command, args));
     }, "github-unknown"],
-    ["gh issue view", (w) => {
+    ["gh issue", (w) => {
       const route = w.route;
-      w.route = (command, args) => (command === "gh" && args[1] === "view" ? { exitCode: 1 } : route(command, args));
+      w.route = (command, args) => (command === "gh" && ghRead(args)?.verb === "issue" ? { exitCode: 1 } : route(command, args));
+    }, "github-unknown"],
+    ["gh issue comments", (w) => {
+      const route = w.route;
+      w.route = (command, args) => (command === "gh" && ghRead(args)?.verb === "comments" ? { exitCode: 1 } : route(command, args));
     }, "github-unknown"],
   ];
   for (const [name, fail, blocked] of cases) {
@@ -1243,7 +1247,7 @@ function longChainWorld() {
   return world;
 }
 const keyOf = (args: string[]) =>
-  args[0] === "ls" ? (args.includes("--label") ? "ls --label" : "ls") : args[0] === "inspect" ? "inspect" : `${args[0]} ${args[1]}`;
+  ghRead(args)?.verb ?? (args[0] === "ls" ? (args.includes("--label") ? "ls --label" : "ls") : args[0] === "inspect" ? "inspect" : `${args[0]} ${args[1]}`);
 const never = () => new Promise<void>(() => {});
 const inspected = (s: ReturnType<typeof setupControl>, from: number) => s.ran("inspect").slice(from).map((c) => c.args[1]);
 
@@ -1281,7 +1285,7 @@ test("C257 (R135): the parallel preview starts its independent reads together, a
   const preview = parallelPreviewOutput.parse(await s.control.parallelPreview({ repo: REPO, issue: ISSUE, task: "T3" }));
   assert.equal(preview.blocked, null, JSON.stringify(preview));
   const { before, max, inspectAfterLs } = overlap(events);
-  for (const key of ["repo view", "issue view", "ls", "pr list", "issue list", "provider ls"]) assert.ok(before.has(key), `${key} starts before any command ends: ${[...before]}`);
+  for (const key of ["repo", "issue", "ls", "pulls", "issues", "provider ls"]) assert.ok(before.has(key), `${key} starts before any command ends: ${[...before]}`);
   assert.ok(inspectAfterLs, "inspects wait for `ls`");
   assert.ok(max >= 2 && max <= 4, `inspects in flight at once: ${max}`);
 });
@@ -1293,9 +1297,26 @@ test("C257 (R135): the resume preview starts the issue, the chain and the provid
   const preview = await s.control.resumePreview({ repo: REPO, issue: ISSUE });
   assert.equal(preview.blocked, "not-ended", JSON.stringify(preview));
   const { before, max, inspectAfterLs } = overlap(events);
-  for (const key of ["repo view", "issue view", "ls", "provider ls"]) assert.ok(before.has(key), `${key} starts before any command ends: ${[...before]}`);
+  for (const key of ["repo", "issue", "ls", "provider ls"]) assert.ok(before.has(key), `${key} starts before any command ends: ${[...before]}`);
   assert.ok(inspectAfterLs, "inspects wait for `ls`");
   assert.ok(max >= 2 && max <= 4, `inspects in flight at once: ${max}`);
+});
+
+test("C333 (R164): five parallel previews at once never have more than eight gh reads in flight across them, and each still answers", async () => {
+  const world = longChainWorld();
+  const events = timedWorld(world);
+  const s = setupControl(world);
+  const previews = await Promise.all(Array.from({ length: 5 }, () => s.control.parallelPreview({ repo: REPO, issue: ISSUE, task: "T3" })));
+  for (const p of previews) assert.equal(parallelPreviewOutput.parse(p).blocked, null, JSON.stringify(p));
+  const gh = new Set(["repo", "issue", "comments", "pulls", "issues"]);
+  let now = 0;
+  let max = 0;
+  for (const [kind, key] of events) {
+    if (!gh.has(key)) continue;
+    now += kind === "start" ? 1 : -1;
+    max = Math.max(max, now);
+  }
+  assert.equal(max, GH_CONCURRENCY, `gh reads in flight at once: ${max}`);
 });
 
 for (const [name, call] of [
@@ -1333,7 +1354,7 @@ test("C259 (R136): the owner is read once per hour across previews, a failed own
   const owners = () => s.ran("repo").length;
   await preview();
   await s.control.resumePreview({ repo: REPO, issue: ISSUE });
-  assert.equal(owners(), 1, "one `gh repo view` within the hour");
+  assert.equal(owners(), 1, "one repository read within the hour");
   s.world.clock = NOW + OWNER_TTL_MS - 1;
   await preview();
   assert.equal(owners(), 1);
@@ -1347,7 +1368,7 @@ test("C259 (R136): the owner is read once per hour across previews, a failed own
   const world = parallelWorld();
   const route = world.route;
   let fails = 1;
-  world.route = (command, args) => (command === "gh" && args[0] === "repo" && fails-- > 0 ? { exitCode: 1 } : route(command, args));
+  world.route = (command, args) => (command === "gh" && ghRead(args)?.verb === "repo" && fails-- > 0 ? { exitCode: 1 } : route(command, args));
   const f = setupControl(world);
   const out = parallelPreviewOutput.parse(await f.control.parallelPreview({ repo: REPO, issue: ISSUE, task: "T3" }));
   assert.equal(out.blocked, "github-unknown");
@@ -1382,9 +1403,9 @@ async function stalled<T>(
     mock.timers.reset();
   }
 }
-const ghPrList = (a: string[]) => a[0] === "pr" && a[1] === "list";
-const ghIssueList = (a: string[]) => a[0] === "issue" && a[1] === "list";
-const ghIssueView = (a: string[]) => a[0] === "issue" && a[1] === "view";
+const ghPrList = (a: string[]) => ghRead(a)?.verb === "pulls";
+const ghIssueList = (a: string[]) => ghRead(a)?.verb === "issues";
+const ghIssueView = (a: string[]) => ghRead(a)?.verb === "issue";
 const paseoLs = (a: string[]) => a[0] === "ls" && !a.includes("--label");
 
 test("C260 (R137): a parallel preview whose read never answers closes at 25 s as github-unknown or paseo-unknown, and a stalled issue list answers as a failed one", async () => {
@@ -1495,6 +1516,58 @@ async function behindAutoSurvey<T>(ms: number, fire: (s: ReturnType<typeof setup
     mock.timers.reset();
   }
 }
+
+/**
+ * R164·R137: unbudgeted auto surveys hold every gh slot with reads that do not answer; with `preview`, a parallel preview then
+ * queues its gh reads behind them. Returns the preview's answer and how many gh reads started once the slots freed.
+ */
+async function behindGhSlots(surveys: number, preview: boolean) {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const world = longChainWorld();
+    let release!: () => void;
+    const slotsHeld = new Promise<void>((r) => (release = r));
+    let auto = true;
+    world.hold = (command) => (auto && command === "gh" ? slotsHeld : null);
+    const s = setupControl(world);
+    const gh = () => s.started.filter((a) => a[0] === "api").length;
+    for (let i = 0; i < surveys; i++) void s.control.autoCandidates(REPO, ISSUE, []);
+    await until(() => gh() === GH_CONCURRENCY, "the auto surveys' gh reads in every slot");
+    await flushAll();
+    assert.equal(gh(), GH_CONCURRENCY, "the rest wait for a slot");
+    auto = false;
+    let out: unknown;
+    if (preview) {
+      void s.control.parallelPreview({ repo: REPO, issue: ISSUE, task: "T3" }).then((o) => (out = o));
+      await flushAll();
+      mock.timers.tick(PREVIEW_BUDGET_MS);
+      await until(() => out !== undefined, "the answer at the budget, though no gh slot came free");
+      assert.equal(gh(), GH_CONCURRENCY, "the preview's queued gh reads started nothing");
+    }
+    release();
+    await settleCalls(s);
+    return { out, started: gh() };
+  } finally {
+    mock.timers.reset();
+  }
+}
+
+/** Wait until no new command starts for a few rounds. */
+async function settleCalls(s: ReturnType<typeof setupControl>) {
+  let last = -1;
+  for (let i = 0; i < 50 && s.started.length !== last; i++) {
+    last = s.started.length;
+    await flushAll();
+  }
+}
+
+test("C333 (R164·R137): a parallel preview queued behind eight held gh reads closes at 25 s as github-unknown, and its queued gh reads never start", async () => {
+  const alone = await behindGhSlots(3, false);
+  const { out, started } = await behindGhSlots(3, true);
+  const p = parallelPreviewOutput.parse(out);
+  assert.deepEqual([p.open, p.blocked], [false, "github-unknown"]);
+  assert.equal(started, alone.started, "the preview adds no gh process, even once slots free");
+});
 
 test("C260 (R137): a parallel preview queued behind another request's 4 inspect slots still closes at 25 s as paseo-unknown, and its queued reads never start", async () => {
   const { out } = await behindAutoSurvey(PREVIEW_BUDGET_MS, (s) => s.control.parallelPreview({ repo: REPO, issue: ISSUE, task: "T3" }));

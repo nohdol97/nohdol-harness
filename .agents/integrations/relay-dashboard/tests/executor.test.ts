@@ -13,23 +13,26 @@ import { fakeRunner, fakeWindows, harnessRoot, onWindows, PLUGIN_DIR, until, wit
 const ID = "29a613f7-4c19-4290-8416-8f4a3c2801b4";
 const TOOLS = { paseoCli: "paseo", harnessRoot: "/h" };
 const ALL: ReadCommand[] = [
-  { kind: "gh-issue-list", repo: "o/r" },
-  { kind: "gh-issue-view", repo: "o/r", issue: 43 },
-  { kind: "gh-pr-list", repo: "o/r" },
-  { kind: "gh-repo-owner", repo: "o/r" },
+  { kind: "gh-issues", repo: "o/r" },
+  { kind: "gh-issue", repo: "o/r", issue: 43 },
+  { kind: "gh-issue-comments", repo: "o/r", issue: 43, page: null },
+  { kind: "gh-issue-comments", repo: "o/r", issue: 43, page: 3 },
+  { kind: "gh-pulls", repo: "o/r" },
+  { kind: "gh-repo", repo: "o/r" },
   { kind: "paseo-ls" },
   { kind: "paseo-inspect", agentId: ID },
   { kind: "paseo-provider-ls" },
   { kind: "context", agentId: ID },
 ];
 
-test("R20: read argv are the fixed forms", () => {
-  const issueFields = "number,title,state,author,body,comments,closedAt,updatedAt,url";
+test("R20·C326 (R161·D193): read argv are the fixed forms — gh reads are `gh api` REST GET paths, the two lists with their constant --jq projection", () => {
   assert.deepEqual(ALL.map((c) => readArgv(c, TOOLS)), [
-    { command: "gh", args: ["issue", "list", "-R", "o/r", "--label", "epic", "--state", "all", "--limit", "100", "--json", issueFields] },
-    { command: "gh", args: ["issue", "view", "43", "-R", "o/r", "--json", issueFields] },
-    { command: "gh", args: ["pr", "list", "-R", "o/r", "--state", "all", "--limit", "100", "--json", "number,title,state,author,body,url,updatedAt,closingIssuesReferences"] },
-    { command: "gh", args: ["repo", "view", "o/r", "--json", "owner"] },
+    { command: "gh", args: ["api", "repos/o/r/issues?labels=epic&state=all&per_page=100&sort=updated&direction=desc", "--jq", "[.[] | {number, title, state, closed_at, updated_at, html_url, body, comments, user: (if .user then {login: .user.login} else null end)} + (if .pull_request then {pull_request: true} else {} end)]"] },
+    { command: "gh", args: ["api", "repos/o/r/issues/43"] },
+    { command: "gh", args: ["api", "repos/o/r/issues/43/comments?per_page=100"] },
+    { command: "gh", args: ["api", "repos/o/r/issues/43/comments?per_page=100&page=3"] },
+    { command: "gh", args: ["api", "repos/o/r/pulls?state=all&per_page=100&sort=created&direction=desc", "--jq", "[.[] | {number, title, state, merged_at, html_url, updated_at, body, user: (if .user then {login: .user.login} else null end)}]"] },
+    { command: "gh", args: ["api", "repos/o/r"] },
     { command: "paseo", args: ["ls", "-a", "-g", "--json"] },
     { command: "paseo", args: ["inspect", ID, "--json"] },
     { command: "paseo", args: ["provider", "ls", "--json"] },
@@ -42,13 +45,21 @@ test("R20: ids, numbers, repositories and tool paths outside their pattern are r
   const { run, calls } = fakeRunner(() => "[]");
   const exec = createExecutor(run);
   const bad: [ReadCommand, typeof TOOLS][] = [
-    [{ kind: "gh-issue-list", repo: "-R/x" }, TOOLS],
-    [{ kind: "gh-issue-list", repo: "o/r;rm" }, TOOLS],
-    [{ kind: "gh-issue-list", repo: "o/r/x" }, TOOLS],
-    [{ kind: "gh-repo-owner", repo: "--json" }, TOOLS],
-    [{ kind: "gh-issue-view", repo: "o/r", issue: 0 }, TOOLS],
-    [{ kind: "gh-issue-view", repo: "o/r", issue: 1.5 }, TOOLS],
-    [{ kind: "gh-issue-view", repo: "o/r", issue: -3 }, TOOLS],
+    [{ kind: "gh-issues", repo: "-R/x" }, TOOLS],
+    [{ kind: "gh-issues", repo: "o/r;rm" }, TOOLS],
+    [{ kind: "gh-issues", repo: "o/r/x" }, TOOLS],
+    [{ kind: "gh-issues", repo: "o/r?state=open" }, TOOLS],
+    [{ kind: "gh-issues", repo: "o/.." }, TOOLS],
+    [{ kind: "gh-pulls", repo: "../r" }, TOOLS],
+    [{ kind: "gh-repo", repo: "ghe.example.com/./r" }, TOOLS],
+    [{ kind: "gh-repo", repo: "--json" }, TOOLS],
+    [{ kind: "gh-issue", repo: "o/r", issue: 0 }, TOOLS],
+    [{ kind: "gh-issue", repo: "o/r", issue: 1.5 }, TOOLS],
+    [{ kind: "gh-issue", repo: "o/r", issue: -3 }, TOOLS],
+    [{ kind: "gh-issue-comments", repo: "o/r", issue: 0, page: null }, TOOLS],
+    [{ kind: "gh-issue-comments", repo: "o/r", issue: 5, page: 0 }, TOOLS],
+    [{ kind: "gh-issue-comments", repo: "o/r", issue: 5, page: 1.5 }, TOOLS],
+    [{ kind: "gh-issue-comments", repo: "o/r", issue: 5, page: -1 }, TOOLS],
     [{ kind: "paseo-inspect", agentId: "../x" }, TOOLS],
     [{ kind: "paseo-inspect", agentId: ID.toUpperCase() }, TOOLS],
     [{ kind: "context", agentId: `${ID} --json` }, TOOLS],
@@ -100,7 +111,7 @@ test("C145 (R75): an inherited GH_HOST is removed from every gh child environmen
     for (const cmd of ALL) assert.equal((await exec(cmd, TOOLS)).ok, true);
     const gh = calls.filter((c) => c.command === "gh");
     const others = calls.filter((c) => c.command !== "gh");
-    assert.equal(gh.length, 4);
+    assert.equal(gh.length, 6);
     assert.equal(others.length, 4);
     for (const call of gh) assert.equal("GH_HOST" in (call.options.env as NodeJS.ProcessEnv), false, call.args.join(" "));
     for (const call of others) assert.equal((call.options.env as NodeJS.ProcessEnv).GH_HOST, "ghe.invalid", call.command);
@@ -258,7 +269,7 @@ test("C201 (R111): the win32 executor launches the full path; a missing name or 
       const win = fakeWindows(() => "[]");
       const exec = createExecutor(run.run, win.windows);
       assert.deepEqual(await exec({ kind: "paseo-ls" }, TOOLS), { ok: true, stdout: "[]" }, keys.path);
-      assert.deepEqual(await exec({ kind: "gh-repo-owner", repo: "o/r" }, TOOLS), { ok: true, stdout: "[]" }, keys.path);
+      assert.deepEqual(await exec({ kind: "gh-repo", repo: "o/r" }, TOOLS), { ok: true, stdout: "[]" }, keys.path);
       assert.deepEqual(win.calls.map((c) => c.command), [join(bin, "paseo.cmd"), join(bin, "gh.exe")], keys.path);
       assert.equal(run.calls.length, 0);
     }, ["gh.exe", "paseo.cmd"], keys);
@@ -267,7 +278,7 @@ test("C201 (R111): the win32 executor launches the full path; a missing name or 
     const run = fakeRunner(() => "[]");
     const win = fakeWindows(() => "[]");
     const exec = createExecutor(run.run, win.windows);
-    assert.deepEqual(await exec({ kind: "gh-repo-owner", repo: "o/r" }, TOOLS), NOT_RUN, "gh is not on PATH");
+    assert.deepEqual(await exec({ kind: "gh-repo", repo: "o/r" }, TOOLS), NOT_RUN, "gh is not on PATH");
     assert.deepEqual(await exec({ kind: "paseo-ls" }, { ...TOOLS, paseoCli: "C:\\nope\\paseo.cmd" }), NOT_RUN, "a missing absolute path");
     assert.deepEqual(await exec({ kind: "paseo-ls" }, { ...TOOLS, paseoCli: join(bin, "paseo.exe") }), NOT_RUN, "a missing paseo.exe");
     assert.equal(win.calls.length + run.calls.length, 0);
@@ -525,7 +536,7 @@ test("C205·C206 (R115·R116): a win32 read times out at 30 s — the child is t
     await onWindows(async () => {
       const win = fakeWindows(() => ({ fail: "timeout" }), { terminateThrows });
       const exec = createExecutor(fakeRunner(() => "").run, win.windows);
-      const out = await timedOut(exec, { kind: "gh-issue-list", repo: "o/r" }, TOOLS, () => win.calls.length === 1, 30_000);
+      const out = await timedOut(exec, { kind: "gh-issues", repo: "o/r" }, TOOLS, () => win.calls.length === 1, 30_000);
       assert.deepEqual(out, TIMED_OUT, `terminate throws: ${terminateThrows}`);
       assert.equal(win.terminated.length, 1);
       assert.equal(win.terminated[0], win.calls[0].child, "the tree kill gets that child");
@@ -562,7 +573,7 @@ test("C206 (R116): macOS passes the runner 15 s for reads and 30 s for run", () 
   withPlatform("darwin", async () => {
     const run = fakeRunner((_c, args) => (args[0] === "run" ? { agentId: ID, status: "running" } : "[]"));
     const exec = createExecutor(run.run);
-    await exec({ kind: "gh-issue-list", repo: "o/r" }, TOOLS);
+    await exec({ kind: "gh-issues", repo: "o/r" }, TOOLS);
     await exec({ ...RUN, prompt: "이어서 하자" }, TOOLS);
     assert.deepEqual(run.calls.map((c) => c.options.timeout), [15_000, 30_000]);
   }));
@@ -582,7 +593,7 @@ test("C205 (R115): win32 output over 2 MiB on stdout or stderr tree-kills the ch
     ];
     for (const [name, reply, expected, killed] of cases) {
       const win = fakeWindows(() => reply);
-      const out = await within(createExecutor(fakeRunner(() => "").run, win.windows)({ kind: "gh-issue-list", repo: "o/r" }, TOOLS), name);
+      const out = await within(createExecutor(fakeRunner(() => "").run, win.windows)({ kind: "gh-issues", repo: "o/r" }, TOOLS), name);
       assert.deepEqual(out, expected, name);
       assert.equal(win.calls.length, 1, name);
       assert.deepEqual(win.terminated, killed ? [win.calls[0].child] : [], name);
@@ -599,7 +610,7 @@ test("C205 (R115): a win32 spawn that throws synchronously is failed, or not-fou
         },
         terminate: async () => {},
       };
-      const out = await within(createExecutor(fakeRunner(() => "").run, windows)({ kind: "gh-issue-list", repo: "o/r" }, TOOLS), name);
+      const out = await within(createExecutor(fakeRunner(() => "").run, windows)({ kind: "gh-issues", repo: "o/r" }, TOOLS), name);
       assert.deepEqual(out, expected, name);
     }
   }));
@@ -625,7 +636,7 @@ test("C208 (R118): on win32 Paseo_Agent_Id leaves every child environment and gh
   onWindows(() => withEnv({ Paseo_Agent_Id: ID, gh_host: "ghe.invalid" }, async () => {
     const win = fakeWindows(() => "[]");
     const exec = createExecutor(fakeRunner(() => "").run, win.windows);
-    assert.equal((await exec({ kind: "gh-repo-owner", repo: "o/r" }, TOOLS)).ok, true);
+    assert.equal((await exec({ kind: "gh-repo", repo: "o/r" }, TOOLS)).ok, true);
     assert.equal((await exec({ kind: "paseo-ls" }, TOOLS)).ok, true);
     assert.equal(win.calls.length, 2);
     const keys = (i: number) => Object.keys(win.calls[i].options.env as NodeJS.ProcessEnv).map((k) => k.toLowerCase());

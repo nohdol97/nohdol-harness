@@ -1,0 +1,22 @@
+{
+  "_source": {
+    "command": "gh api repos/nohdol97/nohdol-harness/issues/43",
+    "measuredAt": "2026-11-29",
+    "note": "Converted 2026-12-16 from gh-issue-view.json (the gh 2.86 --json answer of `gh issue view 43 -R nohdol97/nohdol-harness --json number,title,state,author,body,comments,closedAt,updatedAt,url`, measured 2026-11-29) into the REST shape of this command: field names and value forms per the GitHub REST docs and the 2026-12-16 corporate GHE measurement (spec R161·R162). Not re-measured — the values are the 2026-11-29 ones. Its comments are in gh-api-issue-comments.json."
+  },
+  "data": {
+    "number": 43,
+    "title": "이어달리기 관제 대시보드 — 에픽 진행 상황 보기·제어 (Paseo 연계)",
+    "state": "open",
+    "user": {
+      "login": "nohdol97",
+      "type": "User"
+    },
+    "author_association": "OWNER",
+    "body": "## 배경\n긴 작업은 GitHub 이슈(epic) → 세션이 태스크를 하나씩 처리 → 컨텍스트 교대나 세션 종료 시 진행 로그를 남기고 Paseo에 후속 세션을 띄우는 체인으로 돌아간다. 지금은 진행 상황을 보려면 이슈 코멘트와 Paseo 탭을 번갈아 열어야 하고, 체인 제어는 채팅 입력뿐이다. 이를 한 화면에서 보고 제어하는 대시보드(이어달리기 관제)를 Paseo와 연계해 만든다. Claude Design 목업(홈·에픽 상세 4상태·승인 대기함·체인 시각화 3안·컴포넌트)이 나와 있다.\n\n## 스펙\n`docs/specs/2026-11-29-relay-dashboard.md` (태스크 분해·의존 관계는 스펙의 태스크 분해 절이 정본)\n\n## 흐름\nUI 제어가 GitHub·Paseo·에이전트를 거치는 순서(행위자 4 이상, 메시지 3 이상 — 임계값 ⓐ):\n\n```mermaid\nsequenceDiagram\n    participant U as 사용자(대시보드)\n    participant S as 플러그인 서버\n    participant G as GitHub(gh)\n    participant P as Paseo 데몬\n    participant A as 에이전트 세션\n    U->>S: 화면 열기\n    S->>G: epic 이슈·체크리스트·진행 로그·PR 조회\n    S->>P: ls --label handoff-from / inspect\n    S-->>U: 상태 + 마지막 확인 시각\n    U->>S: 재개(프롬프트 미리 보기 후 전송)\n    S->>P: run (handoff-from 라벨)\n    P->>A: 새 세션 시작\n    A->>G: 태스크 처리 · 진행 로그 코멘트\n    A-->>S: 승인 대기 기록(새 형식)\n    U->>S: 1건 승인(체크 + 대상 이름 입력)\n    S->>P: send <id> 승인 메시지\n    P->>A: 승인 전달 → 작업 재개\n```\n\n## 태스크\n- [x] T1 스펙 작성 — Paseo 0.18.1 플러그인 API·CLI 실측, 폐기된 Paperclip 패널(ADR 066 이전 이력) 재사용 범위, 요구사항·완료 기준 확정\n- [x] T2 승인·질문 대기 기록 형식 — 에이전트가 사용자 확인·질문을 기계가 읽는 형식으로 남기고 해소 시 지우는 규칙과 도우미, 시험\n- [ ] T3 「현재 태스크 뒤 멈춤」 신호 — orchestrate 이어 달리기와 `session-handoff.py spawn`이 읽어 후속 세션을 띄우지 않음, 시험\n- [x] T4 외부에서 세션 컨텍스트 사용량 조회 — 에이전트 id로 transcript를 찾아 토큰 수 산출(불가하면 「확인 안 됨」), 시험\n- [ ] T5 상태 어댑터 — gh 이슈 본문·코멘트·PR과 Paseo 목록을 하나의 상태 모델(확인 시각 포함)로 변환, fixture 시험\n- [ ] T6 대시보드 UI — 목업 반영(홈·에픽 상세·승인 대기함), 목업 수정 3건(메시지 전달 문구 `interrupt/steer`, #30 목 데이터 모순, 재개 시 제공자 선택 범위)\n- [ ] T7 제어 연결 — 재개·메시지·중지·멈춤 예약·탭 열기·1건 승인/거절, 모의 데몬 시험\n- [ ] T8a 실환경 검증\n- [ ] T9 `harness-install` 연동 — Paseo 미설치 시 공식 배포 경로로 최신 버전을 **묻지 않고** 설치(사용자 결정 2026-11-29), 플러그인 기능 켜기, 이어달리기 UI 설치·설정·등록 확인(이미 설치돼 있으면 버전 비교 후 재설치, 다른 플러그인 설정 보존, 지원 안 되는 OS는 「미확인」 보고)\n- [ ] T8b 독립 리뷰·운영 문서·변경 이력 (T9까지 포함해 검토)\n\n## 진행 로그\n(세션이 끝나거나 중단할 때 코멘트로 추가)\n\n\n\n\n\n",
+    "comments": 9,
+    "closed_at": null,
+    "updated_at": "2026-11-29T03:53:37Z",
+    "html_url": "https://github.com/nohdol97/nohdol-harness/issues/43"
+  }
+}

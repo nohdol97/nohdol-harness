@@ -219,6 +219,9 @@ export interface GhIssue {
   author: { login: string };
 }
 
+/** An issue as the epic list and the single-issue read answer it: its comment count instead of its comments (R163). */
+export type IssueHead = Omit<GhIssue, "comments"> & { commentCount: number };
+
 export interface GhPr {
   number: number;
   title: string;
@@ -227,7 +230,6 @@ export interface GhPr {
   updatedAt: string;
   body: string;
   author: { login: string };
-  closingIssuesReferences: { number: number; repository: { name: string; owner: { login: string } } }[];
 }
 
 export interface PrLink {
@@ -243,7 +245,7 @@ export interface PrLink {
 export const sameLogin = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const trustedLogin = (login: string, trusted: string[]) => trusted.some((t) => sameLogin(t, login));
 
-export function filterEpics(issues: GhIssue[], trusted: string[], now: number): GhIssue[] {
+export function filterEpics<I extends Pick<GhIssue, "author" | "state" | "closedAt">>(issues: I[], trusted: string[], now: number): I[] {
   return issues.filter(
     (i) =>
       trustedLogin(i.author.login, trusted) &&
@@ -254,12 +256,9 @@ export function filterEpics(issues: GhIssue[], trusted: string[], now: number): 
 const CLOSING = /\b(?:closes|fixes|resolves)\s+(?:([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+))?#(\d+)\b/gi;
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** The PR closes this issue of `repo`: a closing reference, or Closes|Fixes|Resolves `#n` / `repo#n` in its body (R7). */
+/** The PR closes this issue of `repo`: Closes|Fixes|Resolves `#n` / `repo#n` in its body (R7, D189 — no closing-reference path). */
 function closesIssue(repo: string, issue: number, pr: GhPr): boolean {
-  const viaRef = pr.closingIssuesReferences.some(
-    (r) => r.number === issue && sameLogin(`${r.repository.owner.login}/${r.repository.name}`, repo),
-  );
-  return viaRef || [...pr.body.matchAll(CLOSING)].some((m) => Number(m[2]) === issue && (!m[1] || sameLogin(m[1], repo)));
+  return [...pr.body.matchAll(CLOSING)].some((m) => Number(m[2]) === issue && (!m[1] || sameLogin(m[1], repo)));
 }
 
 /** PRs of trusted authors that close this issue or name one of its task IDs in the title (R7). */
@@ -298,7 +297,7 @@ export function myPrs(repo: string, prs: GhPr[], trusted: string[], epics: numbe
 }
 
 /** Numbers of the trusted authors' issues in an epic-labelled list (R74). */
-export function trustedEpics(issues: GhIssue[], trusted: string[]): number[] {
+export function trustedEpics(issues: Pick<GhIssue, "author" | "number">[], trusted: string[]): number[] {
   return issues.filter((i) => trustedLogin(i.author.login, trusted)).map((i) => i.number);
 }
 

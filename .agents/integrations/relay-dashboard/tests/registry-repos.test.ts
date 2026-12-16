@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { z } from "zod";
 import { originRepo, readRegistry, validateConfig } from "../server/config";
 import { epicLabel } from "../server/epic-label";
-import { createExecutor, readArgv } from "../server/executor";
+import { createExecutor, ISSUES_JQ, PULLS_JQ, readArgv, type ReadCommand } from "../server/executor";
 import { REPO } from "../shared/patterns";
 import { relaySettings } from "../shared/settings";
 import { HERE, PLUGIN_DIR, fakeRunner, harnessRoot, registryText, writeRegistry } from "./helpers";
@@ -125,7 +125,7 @@ test("C132 (R74 ①): with no repository at all the mock overview has repos [] a
     assert.ok(out.repos.state === "fresh", JSON.stringify(out.repos));
     assert.deepEqual(out.repos.value, []);
     assert.deepEqual(out.cards, []);
-    assert.equal(t.started.filter((a) => ["issue", "repo", "pr", "label"].includes(a[0])).length, 0, "no gh command");
+    assert.equal(t.started.filter((a) => ["api", "issue", "repo", "pr", "label"].includes(a[0])).length, 0, "no gh command");
   }
 });
 
@@ -273,33 +273,34 @@ test("C137 (R78): the shared label fixture holds ghe.example.com/o/r#5 and the T
   assert.equal(ghe.hex, Buffer.from("ghe.example.com/o/r#5").toString("hex"));
 });
 
-// ---- C138 (R75): gh receives the GHE name as one argument and no GH_HOST ----
+// ---- C138 (R75, R161): gh api gets the GHE host as --hostname and no GH_HOST ----
 
-test("C138 (R75): every gh argv carries the GHE repository as one argument, and the child environment gets no GH_HOST", async () => {
+test("C138·C326 (R75·R161): every gh argv names a GHE repository's host with --hostname before an owner/name path, and the child environment gets no GH_HOST", async () => {
   const tools = { paseoCli: "paseo", harnessRoot: "/h" };
-  const argvs = [
-    readArgv({ kind: "gh-issue-list", repo: GHE }, tools),
-    readArgv({ kind: "gh-issue-view", repo: GHE, issue: 5 }, tools),
-    readArgv({ kind: "gh-pr-list", repo: GHE }, tools),
-    readArgv({ kind: "gh-repo-owner", repo: GHE }, tools),
+  const reads: ReadCommand[] = [
+    { kind: "gh-issues", repo: GHE },
+    { kind: "gh-issue", repo: GHE, issue: 5 },
+    { kind: "gh-issue-comments", repo: GHE, issue: 5, page: null },
+    { kind: "gh-issue-comments", repo: GHE, issue: 5, page: 2 },
+    { kind: "gh-pulls", repo: GHE },
+    { kind: "gh-repo", repo: GHE },
   ];
-  const at = (args: string[]) => args.indexOf(GHE);
-  for (const { command, args } of argvs) {
-    assert.equal(command, "gh");
-    assert.equal(args.filter((a) => a.includes("ghe.example.com")).length, 1, args.join(" "));
-    const i = at(args);
-    assert.ok(i > 0 && (["-R", "--repo"].includes(args[i - 1]) || args.slice(0, 2).join(" ") === "repo view"), args.join(" "));
-  }
-  assert.deepEqual(argvs.map((a) => a.args.slice(0, 2).join(" ")), ["issue list", "issue view", "pr list", "repo view"]);
+  assert.deepEqual(reads.map((r) => readArgv(r, tools)), [
+    { command: "gh", args: ["api", "--hostname", "ghe.example.com", "repos/team/app/issues?labels=epic&state=all&per_page=100&sort=updated&direction=desc", "--jq", ISSUES_JQ] },
+    { command: "gh", args: ["api", "--hostname", "ghe.example.com", "repos/team/app/issues/5"] },
+    { command: "gh", args: ["api", "--hostname", "ghe.example.com", "repos/team/app/issues/5/comments?per_page=100"] },
+    { command: "gh", args: ["api", "--hostname", "ghe.example.com", "repos/team/app/issues/5/comments?per_page=100&page=2"] },
+    { command: "gh", args: ["api", "--hostname", "ghe.example.com", "repos/team/app/pulls?state=all&per_page=100&sort=created&direction=desc", "--jq", PULLS_JQ] },
+    { command: "gh", args: ["api", "--hostname", "ghe.example.com", "repos/team/app"] },
+  ]);
 
   const before = process.env.GH_HOST;
   delete process.env.GH_HOST;
   try {
     const { run, calls } = fakeRunner(() => "[]");
     const exec = createExecutor(run);
-    for (const kind of ["gh-issue-list", "gh-pr-list", "gh-repo-owner"] as const) await exec({ kind, repo: GHE }, tools);
-    await exec({ kind: "gh-issue-view", repo: GHE, issue: 5 }, tools);
-    assert.equal(calls.length, 4);
+    for (const r of reads) await exec(r, tools);
+    assert.equal(calls.length, reads.length);
     for (const call of calls) assert.equal("GH_HOST" in (call.options.env as NodeJS.ProcessEnv), false);
   } finally {
     if (before !== undefined) process.env.GH_HOST = before;
@@ -315,7 +316,7 @@ test("C138 (R75): the mock overview shows the card of a section row's GHE reposi
   assert.ok(out.repos.state === "fresh");
   assert.deepEqual(out.repos.value.map((r) => [r.repo, r.read.state]), [[GHE, "fresh"]]);
   assert.deepEqual(out.cards.map((c) => `${c.repo}#${c.number}`), [`${GHE}#5`]);
-  assert.ok(t.started.some((a) => a.join(" ") === `repo view ${GHE} --json owner`));
+  assert.ok(t.started.some((a) => a.join(" ") === "api --hostname ghe.example.com repos/team/app"), "the owner lookup is the repository read on the GHE host");
 });
 
 // ---- C140 (R81): the epic detail's reasons ----

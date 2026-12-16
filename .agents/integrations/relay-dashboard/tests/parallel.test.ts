@@ -271,7 +271,7 @@ function c80World() {
   return w;
 }
 
-test("C80 (R43·R46): a cold cycle runs exactly repo view 1 · issue list 1 · issue view 2 · pr list 1, and cards carry the detail's candidate count, null before it", async () => {
+test("C80 (R43·R46·R161): a cold cycle runs exactly repo 1 · issues 1 · comments 2 · issue 2 · pulls 1, and cards carry the detail's candidate count, null before it", async () => {
   const t = setupService(c80World());
   t.slow(true);
   const cold = await t.service.overview();
@@ -282,9 +282,9 @@ test("C80 (R43·R46): a cold cycle runs exactly repo view 1 · issue list 1 · i
   release();
   const [d1, d2] = await details;
   assert.deepEqual(
-    { repoView: t.count("repo view"), issueList: t.count("issue list"), issueView: t.count("issue view"), prList: t.count("pr list") },
-    { repoView: 1, issueList: 1, issueView: 2, prList: 1 },
-    "GitHub commands of the cold cycle",
+    { repo: t.count("repo"), issues: t.count("issues"), comments: t.count("comments"), issue: t.count("issue"), pulls: t.count("pulls") },
+    { repo: 1, issues: 1, comments: 2, issue: 2, pulls: 1 },
+    "GitHub reads of the cold cycle: the details reuse the overview's comment pages",
   );
 
   const verdictOf = (d: typeof d1) => {
@@ -316,7 +316,7 @@ test("C80 (R43·R46): a cold cycle runs exactly repo view 1 · issue list 1 · i
   assert.equal(epicRpc.output.safeParse(bareDetail).success, false, "the contract requires the detail's parallel and lanes");
 });
 
-test("C80 (R43): concurrent identical GitHub reads share one run — two details of one epic run issue view 1 · pr list 1", async () => {
+test("C80 (R43): concurrent identical GitHub reads share one run — two details of one epic run issue 1 · pulls 1", async () => {
   // The cold-cycle test above cannot force its two details to overlap (their Paseo reads differ in length), so the
   // in-flight sharing is pinned here with two details of the same epic, whose reads run in lockstep.
   const t = setupService(c80World());
@@ -327,7 +327,7 @@ test("C80 (R43): concurrent identical GitHub reads share one run — two details
   await flush();
   release();
   const [a, b] = await both;
-  assert.deepEqual({ issueView: t.count("issue view"), prList: t.count("pr list") }, { issueView: 1, prList: 1 });
+  assert.deepEqual({ issue: t.count("issue"), pulls: t.count("pulls") }, { issue: 1, pulls: 1 });
   assert.deepEqual(a.parallel, b.parallel);
 });
 
@@ -353,7 +353,7 @@ test("C80 (R45·R46): the service feeds the verdict the main chain's life and OP
     epicIssue(3, "## 태스크\n- [x] T0 골격\n- [ ] T1 남은 일\n", { state: "CLOSED", closedAt: iso(NOW - H) }),
   ];
   const pr = (number: number, title: string, state: string) => ({
-    number, title, state, url: `https://github.com/${REPO}/pull/${number}`, updatedAt: "2026-11-29T04:00:00Z", body: "", author: { login: OWNER_LOGIN, is_bot: false }, closingIssuesReferences: [],
+    number, title, state, url: `https://github.com/${REPO}/pull/${number}`, updatedAt: "2026-11-29T04:00:00Z", body: "", author: { login: OWNER_LOGIN, is_bot: false },
   });
   w.prs = [pr(10, "feat: T3 작업", "OPEN"), pr(11, "feat: T4 작업", "MERGED")];
   w.sessions = [{ id: sid(1), epic: `${REPO}#1`, alive: false, created: NOW - 3 * H }];

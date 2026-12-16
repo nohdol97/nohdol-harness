@@ -14,7 +14,7 @@ import { CONTROL_KINDS, createExecutor, READ_KINDS } from "../server/executor";
 import { createService } from "../server/service";
 import { prsRpc, type EpicOutput, type PrsOutput } from "../shared/contracts";
 import { repoUrl } from "../client/logic/view";
-import { ago, fakeRunner, harnessRoot, HERE, MIN, viaRegistry, type Reply } from "./helpers";
+import { ago, fakeRunner, ghRead, harnessRoot, HERE, MIN, restReply, viaRegistry, type Reply } from "./helpers";
 import { renderScreen, type RNode, type Rendered } from "./render/render";
 import { THEME } from "./render/theme";
 
@@ -27,12 +27,8 @@ const STRANGER = "someone-else";
 
 const pr = (repo: string, number: number, extra: Record<string, unknown> = {}) => ({
   number, title: `feat ${number}`, state: "OPEN", url: `https://github.com/${repo}/pull/${number}`, body: "", updatedAt: ago(NOW, number * MIN),
-  author: { login: "nohdol97", is_bot: false }, closingIssuesReferences: [] as unknown[], ...extra,
+  author: { login: "nohdol97", is_bot: false }, ...extra,
 });
-const closing = (repo: string, number: number) => {
-  const [owner, name] = repo.split("/");
-  return { id: "I_x", number, repository: { id: "R_x", name, owner: { id: "O_x", login: owner } }, url: `https://github.com/${repo}/issues/${number}` };
-};
 const epicIssue = (number: number, login = "nohdol97") => ({
   number, title: `에픽 ${number}`, state: "OPEN", closedAt: null, updatedAt: ago(NOW, MIN), url: `https://github.com/${REPO}/issues/${number}`,
   author: { login, is_bot: false }, body: "## 태스크\n- [ ] T1 하나\n", comments: [],
@@ -41,17 +37,13 @@ const epicIssue = (number: number, login = "nohdol97") => ({
 class World {
   prs: Record<string, unknown[]> = { [REPO]: [], [REPO2]: [] };
   issues: Record<string, unknown[]> = { [REPO]: [], [REPO2]: [] };
-  /** `<verb>:<repo>` ("pr list:o/second") answers exit 1. */
+  /** `<read>:<repo>` ("pulls:o/second" — R161 read names) answers exit 1. */
   failing = new Set<string>();
   route = (command: string, args: string[]): Reply | undefined => {
-    if (command !== "gh") return undefined;
-    const verb = `${args[0]} ${args[1]}`;
-    const repo = verb === "repo view" ? args[2] : args[3];
-    if (this.failing.has(`${verb}:${repo}`)) return { exitCode: 1 };
-    if (verb === "pr list") return this.prs[repo];
-    if (verb === "issue list") return this.issues[repo];
-    if (verb === "repo view") return { owner: { id: "x", login: "nohdol97" } };
-    return undefined;
+    const read = command === "gh" ? ghRead(args) : null;
+    if (!read) return undefined;
+    if (this.failing.has(`${read.verb}:${read.repo}`)) return { exitCode: 1 };
+    return restReply(read, { issues: this.issues[read.repo], prs: this.prs[read.repo], owner: "nohdol97" });
   };
 }
 
@@ -65,7 +57,7 @@ function setup(world = new World(), settings?: Record<string, unknown>) {
     readSettings: async () => settings ?? viaRegistry({ harnessRoot: root, paseoCli: "paseo", repositories: [REPO, REPO2], trustedLogins: { [REPO]: ["NohDol97"] } }),
     now: () => clock,
   });
-  const gh = (verb: string) => calls.filter((c) => c.command === "gh" && c.args.slice(0, 2).join(" ") === verb).length;
+  const gh = (verb: string) => calls.filter((c) => c.command === "gh" && ghRead(c.args)?.verb === verb).length;
   return { service, calls, gh, tick: (ms: number) => (clock += ms) };
 }
 
@@ -78,20 +70,20 @@ type Prs = Extract<RepoEntry["prs"], { state: "fresh" | "stale" }>["value"];
 
 // ---- server: MP-C1·C2·C3 ----
 
-test("MP-C1 (MP-R1·R3·R4·R6): trusted authors only, epic links by closing reference or body keyword, private titles redacted, one failing repository alone unknown", async () => {
+test("MP-C1·C330 (MP-R1·R3·R4·R6, D189): trusted authors only, epic links by body keyword only, private titles redacted, one failing repository alone unknown", async () => {
   const world = new World();
   world.issues[REPO] = [epicIssue(1), epicIssue(2, STRANGER), epicIssue(4)];
   world.prs[REPO] = [
-    pr(REPO, 10, { closingIssuesReferences: [closing(REPO, 1)] }),
+    pr(REPO, 10, { body: "Resolves o/r#1" }),
     pr(REPO, 11, { author: { login: "NOHDOL97" }, body: "요약\n\nCloses #4\nFixes o/r#3" }),
     pr(REPO, 12, { author: { login: STRANGER } }),
-    pr(REPO, 13, { closingIssuesReferences: [closing(REPO, 2)] }),
-    pr(REPO, 14, { closingIssuesReferences: [closing("other/repo", 1)] }),
+    pr(REPO, 13, { body: "Closes #2" }),
+    pr(REPO, 14, { body: "Fixes other/repo#1" }),
     pr(REPO, 15, { title: "feat: T1 작업 #1" }),
     pr(REPO, 16, { title: "fix <private>PRSECRET</private>", state: "MERGED" }),
     pr(REPO, 17, { author: null }),
   ];
-  world.failing.add(`pr list:${REPO2}`);
+  world.failing.add(`pulls:${REPO2}`);
   const { service } = setup(world);
   const out = prsRpc.output.parse(await service.prs());
   const repos = fresh<RepoEntry[]>(out.repos);
@@ -100,7 +92,7 @@ test("MP-C1 (MP-R1·R3·R4·R6): trusted authors only, epic links by closing ref
   assert.deepEqual(mine.items.map((i) => i.number), [10, 11, 13, 14, 15, 16], "only trusted authors, any case; a ghost author is not trusted");
   const epics = Object.fromEntries(mine.items.map((i) => [i.number, i.epics]));
   assert.deepEqual(epics, { 10: [1], 11: [4], 13: [], 14: [], 15: [], 16: [] },
-    "closing reference and body keyword link; a non-epic number, a stranger's epic, another repository and a title alone do not");
+    "body keywords link; a non-epic number, a stranger's epic, another repository and a title alone do not");
   assert.equal(mine.epicsKnown, true);
   const p16 = mine.items.find((i) => i.number === 16)!;
   assert.deepEqual([p16.title, p16.state, p16.url, p16.updatedAt], ["fix 「비공개 1줄 숨김」", "MERGED", `https://github.com/${REPO}/pull/16`, ago(NOW, 16 * MIN)]);
@@ -118,22 +110,23 @@ test("MP-C1 (MP-R1): an unusable repository list is 「설정 필요」 and runs
 test("MP-C2 (MP-R4): an unreadable issue list keeps the PRs but marks epic links unknown", async () => {
   const world = new World();
   world.issues[REPO] = [epicIssue(1)];
-  world.prs[REPO] = [pr(REPO, 10, { closingIssuesReferences: [closing(REPO, 1)] })];
-  world.failing.add(`issue list:${REPO}`);
+  world.prs[REPO] = [pr(REPO, 10, { body: "Closes #1" })];
+  world.failing.add(`issues:${REPO}`);
   const repos = fresh<RepoEntry[]>(prsRpc.output.parse(await setup(world).service.prs()).repos);
   const mine = fresh<Prs>(repos[0].prs);
   assert.deepEqual([mine.items.map((i) => [i.number, i.epics]), mine.epicsKnown], [[[10, []]], false]);
 });
 
-test("MP-C3 (MP-R1·R2·R14): per repository one pr list and one issue list (plus the owner lookup for an empty cell), reused within the GitHub reuse time; no new command kinds", async () => {
-  const { service, gh, calls } = setup();
+test("MP-C3 (MP-R1·R2·R14): per repository one pulls and one issues read (plus the owner lookup for an empty cell), reused within the GitHub reuse time; no new command kinds", async () => {
+  const world = new World();
+  world.issues[REPO] = [{ ...epicIssue(1), comments: [{ author: { login: "nohdol97" }, authorAssociation: "OWNER", createdAt: ago(NOW, MIN), body: "x" }] }];
+  const { service, gh, calls } = setup(world);
   await service.prs();
-  assert.deepEqual({ pr: gh("pr list"), issue: gh("issue list"), owner: gh("repo view"), all: calls.length }, { pr: 2, issue: 2, owner: 1, all: 5 });
-  for (const c of calls.filter((x) => x.args[0] === "pr")) assert.ok(c.args.at(-1)!.split(",").includes("updatedAt"), "the PR fields carry updatedAt");
+  assert.deepEqual({ pulls: gh("pulls"), issues: gh("issues"), repo: gh("repo"), comments: gh("comments"), all: calls.length }, { pulls: 2, issues: 2, repo: 1, comments: 0, all: 5 });
   await service.prs();
   assert.equal(calls.length, 5, "a second call inside the reuse time runs nothing");
   assert.deepEqual([...READ_KINDS], [
-    "gh-issue-list", "gh-issue-view", "gh-pr-list", "gh-repo-owner", "paseo-ls", "paseo-inspect", "paseo-provider-ls", "paseo-provider-models", "paseo-successors", "paseo-workspace-ls", "context",
+    "gh-issues", "gh-issue", "gh-issue-comments", "gh-pulls", "gh-repo", "paseo-ls", "paseo-inspect", "paseo-provider-ls", "paseo-provider-models", "paseo-successors", "paseo-workspace-ls", "context",
   ]);
   assert.deepEqual([...CONTROL_KINDS], ["paseo-run", "paseo-send", "paseo-stop", "paseo-detach", "paseo-workspace-rename"]);
 });
