@@ -14,7 +14,8 @@ const fingerprint = z.string().regex(/^[0-9a-f]{16}$/);
 const token = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/);
 /** Provider, mode and thinking values: never `-`-led, so they cannot become a flag in argv (C23). */
 export const flagValue = z.string().regex(/^[A-Za-z0-9_][A-Za-z0-9_-]{0,39}$/);
-const model = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,99}$/);
+/** Model ids: `/` for pi's `atlas-gateway/<model>` ids (R165); never `-`- or `/`-led, no spaces or shell characters (C23). */
+const model = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:\/\[\]-]{0,99}$/);
 const text = z.string().max(65_536);
 const target = z.strictObject({ agentId });
 const record = { agentId, recordId, fingerprint };

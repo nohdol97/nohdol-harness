@@ -112,7 +112,7 @@ const workspace = (value: string) => {
   return value;
 };
 const FLAG_VALUE = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,39}$/;
-const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,99}$/;
+const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:\/\[\]-]{0,99}$/; // same as the contract's model (R165)
 const EPIC = /^([^#]+)#([0-9]+)$/;
 const MAX_TEXT_BYTES = 8192;
 const flagValue = (value: string) => {

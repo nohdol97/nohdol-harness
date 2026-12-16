@@ -32,7 +32,7 @@ const [WS_SHAPE] = fixture<any[]>("paseo-workspace-ls.json");
 const CONTEXT = fixture<any>("session-handoff-context.json");
 export const MODELS = fixture<any[]>("paseo-provider-models.json");
 
-export interface Session { id: string; alive: boolean; from?: string; epic?: string; created: number; provider?: string; task?: string; workspaceId?: string }
+export interface Session { id: string; alive: boolean; from?: string; epic?: string; created: number; provider?: string; model?: string; task?: string; workspaceId?: string }
 
 export class ControlWorld {
   sessions: Session[] = [
@@ -120,7 +120,7 @@ export class ControlWorld {
       if (!s) return { exitCode: 1 };
       const base = s.alive ? ALIVE : ARCHIVED;
       return {
-        ...base, Id: s.id, Name: "세션", Provider: s.provider ?? base.Provider,
+        ...base, Id: s.id, Name: "세션", Provider: s.provider ?? base.Provider, Model: s.model ?? base.Model,
         CreatedAt: new Date(s.created).toISOString(), UpdatedAt: new Date(s.created + MIN).toISOString(),
       };
     }

@@ -383,6 +383,18 @@ test("C248 (R132·R133): a failed or timed-out run keeps its item and is not lau
   assert.ok(!existsSync(ledgerPath(b)) || ledgerOf(b).length === 0);
 });
 
+test("C334 (R165·R132): a pi main chain on a slashed model id opens its lanes on that id, with no retry on the default", async () => {
+  const w = world();
+  const last = w.sessions.find((s) => s.id === LAST)!;
+  last.provider = "pi";
+  last.model = "atlas-gateway/incoai/GLM-5.3-NVFP4";
+  w.models = { claude: [], pi: [{ model: "GLM-5.3-NVFP4", id: last.model }] };
+  const s = setupControl(w);
+  await tickOf(s);
+  assert.deepEqual(runProviders(s), [`pi/${last.model}`, `pi/${last.model}`]);
+  assert.deepEqual(runLabels(s), ["relay-task=T3", "relay-task=T5"]);
+});
+
 test("C248 (R132): no defaults means no run", async () => {
   const noDefaults = world();
   noDefaults.sessions = noDefaults.sessions.filter((x) => x.epic !== EPIC);
