@@ -49,6 +49,10 @@ export interface RenderInput {
   /** The `useSettings` state over a ready one with no keys, and what `save` answers (R128). */
   settings?: Record<string, unknown>;
   saveResult?: boolean;
+  /** The workspace snapshots the SDK state hooks read (2026-12-16-relay-sidebar-view SV-R8). */
+  workspaces?: { id: string; ref: unknown; hostId: string }[];
+  /** The sidebar view's mode written into the client module's memory before drawing (SV-R10), after the reset `keepLastView` skips. */
+  sidebarMode?: "relay" | "workspaces";
 }
 export interface RNode {
   type: string;
@@ -67,6 +71,8 @@ export interface Rendered {
   press(node: RNode): void;
   /** Calls a TextInput's onChangeText with `text`. */
   type(node: RNode, text: string): void;
+  /** The sidebar view's mode in the client module's memory now (SV-R10). */
+  sidebarMode(): string;
   calls: {
     openApprovals: number; openEpic: { repo: string; issue: number }[]; openAgent: string[]; openExternalUrl: string[];
     /** #46: the epic detail's `onParallel(task)` calls. */
@@ -126,7 +132,10 @@ export async function renderScreen(input: RenderInput): Promise<Rendered> {
   if (!input.keepLastView) {
     b.writeLastView(b.FIRST_VIEW);
     b.writeFilters(b.FIRST_FILTERS);
+    b.writeSidebarMode("relay");
   }
+  if (input.sidebarMode) b.writeSidebarMode(input.sidebarMode);
+  if (input.workspaces) b.hostState.workspaces = input.workspaces;
   if (input.filters) b.writeFilters(input.filters);
   calls.openExternalUrl = b.hostState.externalUrls;
   calls.rpc = b.hostState.rpc;
@@ -227,5 +236,6 @@ export async function renderScreen(input: RenderInput): Promise<Rendered> {
       if (!handler) throw new Error("render seam: no onChangeText on this node");
       handler(text);
     },
+    sidebarMode: () => b.readSidebarMode(),
   };
 }

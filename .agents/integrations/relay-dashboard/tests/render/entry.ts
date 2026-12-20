@@ -14,6 +14,8 @@ export { queryClient } from "../../client/query";
 export { Screen } from "../../client/screen";
 export { SidebarItem } from "../../client/sidebar";
 export { SidebarView } from "../../client/sidebar-view";
+export { WorkspaceList } from "../../client/workspace-header";
+export { readSidebarMode, writeSidebarMode } from "../../client/logic/workspace-header";
 export { Freshness, Gauge, PendingCallout, ProgressBar, StateBadge } from "../../client/ui";
 export { hostState } from "./host";
 export { CreatePanel } from "../../client/issue-create";

@@ -124,10 +124,16 @@ export const OVERVIEW_ICON = {
   autoParallel: entry("Repeat", "idle", "자동 병렬"),
 } satisfies Record<string, IconEntry>;
 
+/** 2026-12-16-relay-sidebar-view SV-R7 (2026-12-21): the sidebar view's switch, names already in the tables (`Route`, `Folder`). */
+export const SIDEBAR_ICON = {
+  relay: entry("Route", "idle", "관제"),
+  workspaces: entry("Folder", "idle", "워크스페이스"),
+} satisfies Record<string, IconEntry>;
+
 const ENTRIES = [
   ...Object.values(STATE_ICON), ...Object.values(NODE_ICON), ...Object.values(REASON_ICON), ...Object.values(TASK_ICON),
   PR_ICON("MERGED"), PR_ICON("OPEN"), PR_ICON("CLOSED"), ...Object.values(RECORD_ICON), ...Object.values(ACTION_ICON),
-  ...Object.values(PARALLEL_ICON), ...Object.values(CREATE_ICON), ...Object.values(OVERVIEW_ICON),
+  ...Object.values(PARALLEL_ICON), ...Object.values(CREATE_ICON), ...Object.values(OVERVIEW_ICON), ...Object.values(SIDEBAR_ICON),
 ];
 
 /** Every Lucide name the tables use: the list C51 checks against the names confirmed in the Paseo bundle. */

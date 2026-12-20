@@ -1,4 +1,6 @@
 import { createElement, type ReactNode } from "react";
+// The SDK's own projection (tests are not bundled by the daemon, so the R123 allowlist does not bind them), so the double answers queries as the host does.
+import { createCollectionQuery } from "../../node_modules/@getpaseo/plugin/dist/client/query.js";
 
 // Host double for the render seam (spec D49): the names the screens take from react-native and
 // @getpaseo/plugin/client(/ui), drawn as tagged HTML that tree.ts reads back. Bundled with the screens.
@@ -15,9 +17,9 @@ export const hostState = {
   settings: { status: "ready", values: {}, revision: "7", saving: false, saveError: null } as Props,
   saves: [] as { values: unknown; revision: string }[],
   saveResult: true,
-  /** The refs `useAgents`/`useWorkspaces` answer (SV-R4); a test fills them. */
+  /** The refs `useAgents` answers (SV-R4) and the workspace snapshots `useWorkspaces`/`useWorkspace` read (SV-R8); a test fills them. */
   agents: [] as unknown[],
-  workspaces: [] as unknown[],
+  workspaces: [] as { id: string; ref: unknown; hostId: string }[],
   reset() {
     this.seq = 0;
     this.handlers = new Map();
@@ -129,7 +131,12 @@ export const useSettings = () => ({
 });
 
 export const useAgents = () => hostState.agents;
-export const useWorkspaces = () => hostState.workspaces;
+export const useWorkspaces = (query?: object) => createCollectionQuery()(hostState.workspaces, query);
+export const useWorkspace = (ref: string | { id: string }, selector?: (w: any) => unknown) => {
+  const id = typeof ref === "string" ? ref : ref.id;
+  const found = hostState.workspaces.find((w) => w.id === id) ?? null;
+  return found && selector ? selector(found) : found;
+};
 
 export const openExternalUrl = async (url: string) => {
   hostState.externalUrls.push(url);

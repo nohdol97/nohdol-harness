@@ -18,9 +18,13 @@ export function screenNavigation(
     },
     openWorkspace: ({ workspaceId }) => {
       const ref = workspaces.find((r) => r.id === workspaceId);
-      if (!ref) return;
-      dismiss();
-      navigation.openWorkspace(ref);
+      if (ref) openWorkspaceRef(navigation, dismiss, ref);
     },
   };
+}
+
+/** SV-R9: a ref the app's state gave — close the overlay first, then open it. */
+export function openWorkspaceRef(navigation: Pick<PluginSidebarViewProps["navigation"], "openWorkspace">, dismiss: () => void, ref: WorkspaceRef): void {
+  dismiss();
+  navigation.openWorkspace(ref);
 }
