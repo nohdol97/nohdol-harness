@@ -20,6 +20,9 @@ export const hostState = {
   /** The refs `useAgents` answers (SV-R4) and the workspace snapshots `useWorkspaces`/`useWorkspace` read (SV-R8); a test fills them. */
   agents: [] as unknown[],
   workspaces: [] as { id: string; ref: unknown; hostId: string }[],
+  /** The refs `usePaseo().workspaces.ref(ref).archive()` was called with, and what it answers (SV-R12). */
+  archived: [] as unknown[],
+  archiveResult: { archivedAt: "2026-12-21T05:00:00.000Z", error: null } as unknown,
   reset() {
     this.seq = 0;
     this.handlers = new Map();
@@ -30,6 +33,8 @@ export const hostState = {
     this.saveResult = true;
     this.agents = [];
     this.workspaces = [];
+    this.archived = [];
+    this.archiveResult = { archivedAt: "2026-12-21T05:00:00.000Z", error: null };
   },
 };
 
@@ -42,6 +47,7 @@ const EXPAND: Record<string, string[]> = {
 const ALLOWED = new Set([
   "alignItems", "alignSelf", "backgroundColor", "borderColor", "borderRadius", "borderStyle", "borderWidth", "color", "flex", "flexDirection", "flexWrap",
   "fontSize", "fontWeight", "gap", "justifyContent", "lineHeight", "maxWidth", "minHeight", "minWidth", "opacity", "padding",
+  "paddingBottom", "paddingLeft", "paddingRight",
   "bottom", "height", "left", "position", "top", "width",
   ...Object.keys(EXPAND),
 ]);
@@ -141,3 +147,14 @@ export const useWorkspace = (ref: string | { id: string }, selector?: (w: any) =
 export const openExternalUrl = async (url: string) => {
   hostState.externalUrls.push(url);
 };
+
+export const usePaseo = () => ({
+  workspaces: {
+    ref: (ref: unknown) => ({
+      archive: async () => {
+        hostState.archived.push(ref);
+        return hostState.archiveResult;
+      },
+    }),
+  },
+});

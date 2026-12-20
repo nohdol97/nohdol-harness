@@ -73,6 +73,8 @@ export interface Rendered {
   type(node: RNode, text: string): void;
   /** The sidebar view's mode in the client module's memory now (SV-R10). */
   sidebarMode(): string;
+  /** The refs the host API's `archive()` was called with during this render's presses (SV-R12). */
+  archived: unknown[];
   calls: {
     openApprovals: number; openEpic: { repo: string; issue: number }[]; openAgent: string[]; openExternalUrl: string[];
     /** #46: the epic detail's `onParallel(task)` calls. */
@@ -237,5 +239,6 @@ export async function renderScreen(input: RenderInput): Promise<Rendered> {
       handler(text);
     },
     sidebarMode: () => b.readSidebarMode(),
+    archived: b.hostState.archived,
   };
 }

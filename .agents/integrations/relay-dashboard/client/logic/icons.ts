@@ -128,6 +128,8 @@ export const OVERVIEW_ICON = {
 export const SIDEBAR_ICON = {
   relay: entry("Route", "idle", "관제"),
   workspaces: entry("Folder", "idle", "워크스페이스"),
+  /** SV-R11: a workspace waiting for input (the default list's alert mark). */
+  needsInput: entry("TriangleAlert", "warn", "입력 필요"),
 } satisfies Record<string, IconEntry>;
 
 const ENTRIES = [
