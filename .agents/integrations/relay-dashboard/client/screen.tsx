@@ -26,7 +26,7 @@ export function Screen(props: PluginScreenProps) {
 }
 
 /** The body both the screen and the sidebar view draw (SV-R2). */
-export function RelayScreen({ theme, layout, navigation }: Pick<PluginScreenProps, "theme" | "layout" | "navigation">) {
+export function RelayScreen({ theme, layout, navigation, activeAgentId }: Pick<PluginScreenProps, "theme" | "layout" | "navigation"> & { activeAgentId?: string }) {
   const colors = theme.colors;
   // LV-R2: the inner tab and epic open from the last view and write it back on every change.
   const [{ tab, selected }, setView] = useState(readLastView);
@@ -71,7 +71,7 @@ export function RelayScreen({ theme, layout, navigation }: Pick<PluginScreenProp
           <ToneIcon entry={ACTION_ICON.refresh} colors={colors} />
         </Pressable>
       </View>
-      {tab === "overview" ? <Overview {...common} ui={overviewUi} onUi={setOverviewUi} onOpen={open} onOpenApprovals={() => setTab("approvals")} /> : null}
+      {tab === "overview" ? <Overview {...common} activeAgentId={activeAgentId} ui={overviewUi} onUi={setOverviewUi} onOpen={open} onOpenApprovals={() => setTab("approvals")} /> : null}
       {tab === "epic" && selected ? (
         <EpicDetail {...common} repo={selected.repo} issue={selected.issue} onOpenApprovals={() => setTab("approvals")} onParallel={(task) => setParallel({ ...selected, task })} remainingOnly={remainingOnly} onRemainingOnly={setRemainingOnly}>
           {parallel && parallel.repo === selected.repo && parallel.issue === selected.issue ? (

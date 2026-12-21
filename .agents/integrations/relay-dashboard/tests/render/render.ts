@@ -34,6 +34,7 @@ export interface RenderInput {
   erroring?: ("overview" | "epic" | "approvals" | "archive")[];
   /** #46: the epic screen's repo and issue when `data.epic` is absent (it then renders from an empty cache). */
   epicKey?: { repo: string; issue: number };
+  activeAgentId?: string;
   /** The 「overview」 screen's `ui` over `OVERVIEW_UI` (the screen's own first value); its presses go nowhere. */
   overviewUi?: Partial<OverviewUi>;
   /** The epic detail's 「남은 것만」 value (R92); the screen's own first value, `true`, when absent. */
@@ -202,7 +203,7 @@ export async function renderScreen(input: RenderInput): Promise<Rendered> {
   } else if (target === "sidebar") {
     element = createElement(b.SidebarItem, { theme: THEME, host, layout: { compact, platform: "web" }, currentScreen: null, openScreen() {}, openPopover() {} });
   } else if (target === "overview") {
-    element = createElement(b.Overview, { ...base, ...callbacks, ui: { ...b.OVERVIEW_UI, ...input.overviewUi }, onUi: () => {} });
+    element = createElement(b.Overview, { ...base, activeAgentId: input.activeAgentId, ...callbacks, ui: { ...b.OVERVIEW_UI, ...input.overviewUi }, onUi: () => {} });
   } else if (target === "epic") {
     if (!epicKey) throw new Error("render seam: the epic screen needs data.epic or epicKey");
     element = createElement(b.EpicDetail, { ...base, ...callbacks, repo: epicKey.repo, issue: epicKey.issue });

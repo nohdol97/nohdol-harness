@@ -28,8 +28,8 @@ const NEEDS_SETTINGS = "설정 필요";
 type Card = OverviewOutput["cards"][number];
 type Pending = ReturnType<typeof pendingFor>;
 
-export function Overview({ colors, compact, now, navigation, ui, onUi, onOpen, onOpenApprovals }: {
-  colors: Colors; compact: boolean; now: number; navigation: PluginScreenProps["navigation"]; ui: OverviewUi; onUi(ui: OverviewUi): void;
+export function Overview({ activeAgentId, colors, compact, now, navigation, ui, onUi, onOpen, onOpenApprovals }: {
+  activeAgentId?: string; colors: Colors; compact: boolean; now: number; navigation: PluginScreenProps["navigation"]; ui: OverviewUi; onUi(ui: OverviewUi): void;
   onOpen(repo: string, issue: number): void; onOpenApprovals(): void;
 }) {
   const query = useOverview();
@@ -44,7 +44,7 @@ export function Overview({ colors, compact, now, navigation, ui, onUi, onOpen, o
   const repos = repoChoices(query.data);
   const canCreate = repos.choices.length > 0;
   return (
-    <OverviewBoard
+    <OverviewBoard activeAgentId={activeAgentId}
       colors={colors} compact={compact} now={now} overview={query.data} approvals={approvals}
       archive={archiveView({ data: archive.data, isError: archive.isError })} ui={ui} onUi={onUi}
       {...archiveState(setArchived)}
@@ -80,8 +80,8 @@ export function Overview({ colors, compact, now, navigation, ui, onUi, onOpen, o
  * The overview drawn from one `ui`, without memory of its own: every press asks `onUi` for the next one. `archive.keys`
  * null (unread) hides nothing and closes the archive buttons (D119); `busy` closes them until the answer (R88).
  */
-export function OverviewBoard({ colors, compact, now, overview, approvals, archive, ui, onUi, busy, failure, onArchive, onOpen, onOpenApprovals, actions, below }: {
-  colors: Colors; compact: boolean; now: number; overview: OverviewOutput; approvals: ApprovalsOutput | undefined; archive: ArchiveView;
+export function OverviewBoard({ activeAgentId, colors, compact, now, overview, approvals, archive, ui, onUi, busy, failure, onArchive, onOpen, onOpenApprovals, actions, below }: {
+  colors: Colors; compact: boolean; now: number; activeAgentId?: string; overview: OverviewOutput; approvals: ApprovalsOutput | undefined; archive: ArchiveView;
   ui: OverviewUi; onUi(ui: OverviewUi): void; busy: boolean; failure: string | null; onArchive(input: ArchiveSetInput): void;
   onOpen(repo: string, issue: number): void; onOpenApprovals(): void; actions?: ReactNode; below?: ReactNode;
 }) {
@@ -179,7 +179,7 @@ export function OverviewBoard({ colors, compact, now, overview, approvals, archi
               <View style={{ flexDirection: compact ? "column" : "row", flexWrap: "wrap", gap: 16 }}>
                 {section.cards.map((card) => (
                   <EpicCard
-                    key={`${card.repo}#${card.number}`} card={card} pending={pendingOf(card)} colors={colors} compact={compact} now={now}
+                    key={`${card.repo}#${card.number}`} card={card} activeAgentId={activeAgentId} pending={pendingOf(card)} colors={colors} compact={compact} now={now}
                     archived={ui.archived && archive.keys !== null} archiveClosed={archive.keys === null || busy}
                     onArchive={() => onArchive({ repo: card.repo, issue: card.number, archived: !(ui.archived && archive.keys !== null) })}
                     onOpen={() => onOpen(card.repo, card.number)} onOpenApprovals={onOpenApprovals}
@@ -224,8 +224,8 @@ function UnknownLine({ text, colors }: { text: string; colors: Colors }) {
   );
 }
 
-function EpicCard({ card, pending, colors, compact, now, archived, archiveClosed, onArchive, onOpen, onOpenApprovals }: {
-  card: Card; pending: Pending; colors: Colors; compact: boolean; now: number; archived: boolean; archiveClosed: boolean; onArchive(): void;
+function EpicCard({ activeAgentId, card, pending, colors, compact, now, archived, archiveClosed, onArchive, onOpen, onOpenApprovals }: {
+  activeAgentId?: string; card: Card; pending: Pending; colors: Colors; compact: boolean; now: number; archived: boolean; archiveClosed: boolean; onArchive(): void;
   onOpen(): void; onOpenApprovals(): void;
 }) {
   const state = card.state.state === "unknown" ? "unknown" : card.state.value;
@@ -237,9 +237,11 @@ function EpicCard({ card, pending, colors, compact, now, archived, archiveClosed
   const github = dim(staleAt(card.freshness, now));
   const values: Sourced<unknown>[] = [{ ...card.freshness, value: null }, card.state, session, ...(last ? [last.context] : [])];
   const activity = ago(card.updatedAt, now);
+  const selected = last != null && last.agentId === activeAgentId;
   const frame = {
-    gap: 12, padding: 16, borderRadius: 10, backgroundColor: colors.surface1,
+    gap: 12, padding: 16, borderRadius: 10, backgroundColor: selected ? colors.surface2 : colors.surface1,
     borderWidth: chain === "응답 대기" ? 2 : 1, borderColor: chain === "응답 대기" ? colors.statusWarning : colors.border,
+    ...(selected ? { borderLeftWidth: 4, borderLeftColor: colors.accent } : {}),
     ...(compact ? {} : { flex: 1, minWidth: 360, maxWidth: 480 }),
   };
   const body = (
@@ -305,7 +307,7 @@ function EpicCard({ card, pending, colors, compact, now, archived, archiveClosed
   );
   // The body opens the detail unless the card has its own action (R32 — 승인 검토 / 답하기 / 재개…), which keeps it plain.
   return (
-    <View testID="card" style={frame}>
+    <View testID="card" accessibilityState={{ selected }} style={frame}>
       {pending || ended ? <View style={{ gap: 12 }}>{body}</View> : (
         <Pressable
           testID="card-open"

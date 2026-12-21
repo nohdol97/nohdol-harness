@@ -1996,3 +1996,19 @@ test("C286 (R144): an unfinished task with a MERGED PR naming this epic shows ã€
   assert.deepEqual((await warnsOf([link(65, "OPEN", [open.id!])])).open, [], "an OPEN PR");
   assert.deepEqual((await warnsOf([{ ...link(65, "MERGED", [open.id!]), epicTaskIds: [] }])).open, [], "no epic number in the title");
 });
+
+test("SV-C12: sidebar selection follows the open agent and preserves waiting warnings", async () => {
+  const { overview, approvals } = UI.data;
+  for (const number of [41, 12, null, undefined]) {
+    const session = overview.cards.find((card) => card.number === number)?.session;
+    const activeAgentId = session && session.state !== "unknown" ? session.value?.agentId : number === null ? "unrelated" : undefined;
+    const r = await render({ screen: "overview", compact: true, activeAgentId, overviewUi: ALL_STATUS, data: { overview, approvals } });
+    const selected = r.byTestID("card").filter((card) => card.style["background-color"] === C.surface2);
+    assert.equal(selected.length, number ? 1 : 0);
+    if (number) {
+      assert.ok(selected[0].text.includes(`#${number}`));
+      assert.equal(selected[0].style["border-left-color"], C.accent);
+      if (number === 12) assert.equal(selected[0].style["border-color"], C.statusWarning);
+    }
+  }
+});
