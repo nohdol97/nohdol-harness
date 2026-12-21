@@ -52,7 +52,7 @@ Run: `python3 .agents/hooks/epic-body.py create <owner/repo> --title "<제목>" 
 
 ```markdown
 ### 진행 로그 (YYYY-MM-DD)
-- 완료: <끝낸 것 — 커밋/PR 링크>
+- 완료: <끝낸 것 — 커밋/PR 링크. 검증을 했거나 남겼으면 대상 커밋·미커밋 변경 여부, 검증 범위·결과, 전체 시험 사용 횟수, 미확인 사항을 요약>
 - 다음: <바로 이어서 할 구체적 첫 행동>
 - 막힘: <블로커와 원인, 없으면 생략>
 ```
@@ -64,6 +64,8 @@ Present a copy-paste next-session prompt: `이어서 하자 — #<번호> <이�
 ## Flow 3 — Resume
 
 Run `gh issue list --state open --label epic` and `gh issue view <N> --comments`. Start from the last progress log's `다음` (checkpoint stops are asynchronous unless quoted as `사용자 지시(원문)`; **T0 hold still wins** if T0 is unmerged/unwaived). Check branch state (`git branch -a`).
+
+Carry forward the task’s full-suite count. Compare the log with the current revision, working changes and dependencies. Reuse prior investigation only for unchanged inputs. Treat missing or conflicting evidence as unverified and reopen the affected scope. Never infer remaining suite budget from a missing log or skip live checks, required tests or independent review.
 
 **Re-enter `orchestrate` Phase 0-1 and in-flight survey (0-2 item 7)** for any new implementation/behavior change (never take over a peer-held task — run other ready tasks or wait/watch per `orchestrate/references/inflight-survey.md`). Finishing `다음` continues per `orchestrate` Continuous run.
 

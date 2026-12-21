@@ -30,6 +30,8 @@ A 1-line auth/condition/guard edit is high-risk; a 6-file single-axis low-risk r
 
 **Agent-call budget**: record expected reviewer count. Keep correctness/tests plus any active security/infra axis; omit non-applicable axes. Rework uses the **same reviewer thread** for **delta re-verification** (new diff, latest tests, changed criteria only). Spawn another reviewer only for a **new independent risk axis**, unavailable prior thread, or author/verifier independence.
 
+**Overlap independent verification (both modes)**. For implementation review, once targeted tests pass, pin the revision and diff (including dirty inputs). Dispatch with that evidence and run remaining independent checks in parallel on the same frozen inputs. Assign one owner per check, preserve required reruns and suite limits (orchestrate `references/test-execution.md`), and serialize jobs sharing mutable fixtures, outputs or scarce resources. While waiting, draft the report from saved logs. Before claiming completion or merging, join both results (review PASS and all required checks green) and recheck the inputs. Changes invalidate affected evidence. Apply the required retests and delta review under the existing rebase and merge rules.
+
 ## Solo mode — lightweight review protocol
 
 One reviewer handles it with the same evidence gate; only fixed overhead is cut:

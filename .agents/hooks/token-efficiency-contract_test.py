@@ -47,6 +47,23 @@ class TokenEfficiencyContractTest(unittest.TestCase):
                        "3+-file generate-verify=1 implementer + 1 reviewer"):
             self.assertIn(phrase, text)
 
+    def test_overlap_requires_stable_input_and_join(self):
+        common = read(".agents/skills/team-review/SKILL.md").split("## Solo mode", 1)[0]
+        for phrase in ("targeted tests pass", "revision and diff", "in parallel",
+                       "serialize", "one owner", "required reruns", "both results",
+                       "invalidate", "delta review"):
+            self.assertIn(phrase, common)
+
+    def test_resume_reuses_only_matching_evidence(self):
+        path = ".agents/skills/work-tracker/SKILL.md"
+        progress = section(path, "## Flow 2", "## Flow 3")
+        resume = section(path, "## Flow 3", "## Flow 4")
+        for phrase in ("검증", "커밋", "범위", "결과", "전체 시험", "미확인", "<private>"):
+            self.assertIn(phrase, progress)
+        for phrase in ("full-suite count", "unchanged", "unverified", "live checks",
+                       "required tests", "in-flight survey", "T0 hold"):
+            self.assertIn(phrase, resume)
+
     def test_delta_packet_and_read_once_contract(self):
         text = section(
             ".agents/skills/orchestrate/SKILL.md",
