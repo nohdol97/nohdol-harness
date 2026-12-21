@@ -36,7 +36,7 @@ test("R20·C326 (R161·D193): read argv are the fixed forms — gh reads are `gh
     { command: "paseo", args: ["ls", "-a", "-g", "--json"] },
     { command: "paseo", args: ["inspect", ID, "--json"] },
     { command: "paseo", args: ["provider", "ls", "--json"] },
-    { command: "python3", args: ["/h/.agents/hooks/session-handoff.py", "context", "--agent", ID, "--json"] },
+    { command: "/h/.agents/native/bin/harness", args: ["session-handoff", "context", "--agent", ID, "--json"] },
   ]);
   assert.equal(readArgv({ kind: "paseo-ls" }, { ...TOOLS, paseoCli: "/opt/bin/paseo" }).command, "/opt/bin/paseo");
 });
@@ -102,7 +102,7 @@ test("C33: every execCommand call states shell:false; env drops PASEO_AGENT_ID; 
   assert.equal(MAX_OUTPUT_BYTES, 2 * 1024 * 1024);
 });
 
-test("C145 (R75): an inherited GH_HOST is removed from every gh child environment; paseo and python3 children keep it", async () => {
+test("C145 (R75): an inherited GH_HOST is removed from every gh child environment; paseo and harness children keep it", async () => {
   const before = process.env.GH_HOST;
   process.env.GH_HOST = "ghe.invalid";
   try {
@@ -195,8 +195,9 @@ test("C200 (R110): on win32 every read reaches the win32 launcher and none answe
   const run = fakeRunner(() => "[]");
   const win = fakeWindows(() => "[]");
   const exec = createExecutor(run.run, win.windows);
+  const root = harnessRoot();
   for (const cmd of ALL) {
-    const out = await exec(cmd, TOOLS);
+    const out = await exec(cmd, { ...TOOLS, harnessRoot: root });
     assert.notEqual(errorOf(out), "unsupported-os", cmd.kind);
     assert.deepEqual(out, { ok: true, stdout: "[]" }, cmd.kind);
   }
@@ -205,7 +206,7 @@ test("C200 (R110): on win32 every read reaches the win32 launcher and none answe
   for (const call of win.calls) {
     assert.equal(call.options.shell, false);
     assert.equal(call.options.stdio, "pipe");
-    assert.equal(dirname(call.command), bin, call.command);
+    assert.equal(dirname(call.command), call.command.endsWith("harness.exe") ? join(root, ".agents/native/bin") : bin, call.command);
   }
 }));
 
@@ -615,21 +616,19 @@ test("C205 (R115): a win32 spawn that throws synchronously is failed, or not-fou
     }
   }));
 
-test("C207 (R117): win32 context runs the first of py → python3 → python found on PATH with the same arguments, and none is not-found", async () => {
-  const args = ["/h/.agents/hooks/session-handoff.py", "context", "--agent", ID, "--json"];
-  for (const [names, chosen] of [[["py.exe", "python3.exe", "python.exe"], "py.exe"], [["python3.exe", "python.exe"], "python3.exe"], [["python.exe"], "python.exe"]] as const) {
-    await onWindows(async (bin) => {
-      const win = fakeWindows(() => "{}");
-      assert.deepEqual(await createExecutor(fakeRunner(() => "").run, win.windows)({ kind: "context", agentId: ID }, TOOLS), { ok: true, stdout: "{}" }, chosen);
-      assert.deepEqual(win.calls.map((c) => [c.command, c.args]), [[join(bin, chosen), args]], chosen);
-    }, [...names]);
-  }
+test("C207 (R117): win32 context uses only the installed harness even with a PATH decoy", async () => {
+  await onWindows(async () => {
+    const root = harnessRoot();
+    const win = fakeWindows(() => "{}");
+    assert.deepEqual(await createExecutor(fakeRunner(() => "").run, win.windows)({ kind: "context", agentId: ID }, { ...TOOLS, harnessRoot: root }), { ok: true, stdout: "{}" });
+    assert.deepEqual(win.calls.map((c) => [c.command, c.args]), [[join(root, ".agents/native/bin/harness.exe"), ["session-handoff", "context", "--agent", ID, "--json"]]]);
+  }, ["harness.exe"]);
   await onWindows(async () => {
     const run = fakeRunner(() => "{}");
     const win = fakeWindows(() => "{}");
     assert.deepEqual(await createExecutor(run.run, win.windows)({ kind: "context", agentId: ID }, TOOLS), NOT_RUN);
     assert.equal(run.calls.length + win.calls.length, 0);
-  }, ["gh.exe", "paseo.cmd"]);
+  }, ["harness.exe", "paseo.cmd"]);
 });
 
 test("C208 (R118): on win32 Paseo_Agent_Id leaves every child environment and gh_host leaves the gh one, whatever the key case", () =>

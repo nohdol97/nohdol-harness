@@ -42,3 +42,15 @@ cargo test --locked --manifest-path .agents/native/Cargo.toml --test epic_body -
 ```
 
 [에픽 본문 사용법](../skills/work-tracker/references/details.md)에 따라 `.agents/native/bin/harness epic-body`를 실행한다. Paseo 주 세션은 [대기 기록 형식](../integrations/relay-dashboard/README.md)에 따라 `.agents/native/bin/harness relay-pending`으로 질문과 확인 기록을 관리한다.
+
+## 세션 인계와 관제 설치
+
+설치한 실행 파일을 하네스 루트에서 확인한다. Windows에서는 `harness.exe`를 쓴다. 관제 서버도 같은 경로를 사용한다. 설치 파일을 갱신한 다음 [관제 설치 안내](../integrations/relay-dashboard/README.md)에 따라 의존성을 준비하고 `.agents/native/bin/harness setup`을 실행한다. 사내 프로필에도 같은 절차를 적용한다.
+
+```sh
+.agents/native/bin/harness session-handoff paused
+.agents/native/bin/harness session-handoff context
+cargo test --locked --manifest-path .agents/native/Cargo.toml --test handoff --test setup --bin harness
+```
+
+Paseo 밖에서 `paused`의 종료 코드는 69다. 중단 표지 처리, 후속 세션 생성과 보관은 [이어달리기 절차](../skills/orchestrate/SKILL.md)를 따른다.

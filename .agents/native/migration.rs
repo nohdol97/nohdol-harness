@@ -205,7 +205,6 @@ fn c8_epic() {
 }
 
 #[test]
-#[should_panic(expected = "C9 pending")]
 fn c9_relay() {
     let f = Fixture::new("C9");
     assert_eq!(

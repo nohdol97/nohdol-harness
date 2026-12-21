@@ -117,7 +117,7 @@ class TokenEfficiencyContractTest(unittest.TestCase):
         survey = read(base + "inflight-survey.md")
         self.assertLessEqual(len(survey.encode()), 10500)
         for term in ("Held tasks", "unverified", "stopped", "Wait and watch",
-                     "ListAgents", "Get-CimInstance", "session-handoff.py paused"):
+                     "ListAgents", "Get-CimInstance", ".agents/native/bin/harness session-handoff paused"):
             self.assertIn(term, survey)
         mapping = section(base + "conditional-details.md", "# CLI execution mapping", "# Review checkpoints")
         for term in ("fork_turns", "none", "same reviewer", "user constraints",
@@ -140,9 +140,9 @@ class TokenEfficiencyContractTest(unittest.TestCase):
         core = section(".agents/skills/orchestrate/SKILL.md",
                        "## Completed-task context rotation", "## Final response format")
         self.assertIn("references/context-rotation.md", core)
-        self.assertIn("session-handoff.py paused", core)
-        self.assertIn("session-handoff.py spawn", core)
-        self.assertLess(core.index("session-handoff.py close"),
+        self.assertIn(".agents/native/bin/harness session-handoff paused", core)
+        self.assertIn(".agents/native/bin/harness session-handoff spawn", core)
+        self.assertLess(core.index(".agents/native/bin/harness session-handoff close"),
                         core.index("After the pause check permits continuation"))
         return core + read(".agents/skills/orchestrate/references/context-rotation.md")
 
@@ -166,7 +166,7 @@ class TokenEfficiencyContractTest(unittest.TestCase):
         self.assertIn("unverified", survey)
         self.assertNotIn("Fingerprint only release signals", survey)
         watch = read(base + "references/wait-and-watch.md")
-        for phrase in ("Fingerprint only release signals", "session-handoff.py paused",
+        for phrase in ("Fingerprint only release signals", ".agents/native/bin/harness session-handoff paused",
                        "Stop watching and report", "inflight-survey.md"):
             self.assertIn(phrase, watch)
 
@@ -193,7 +193,7 @@ class TokenEfficiencyContractTest(unittest.TestCase):
         self.assertIn("opens a successor at any context size, until the user stops the chain", root)
         # The always-loaded line must name the mechanism: Pi sessions that read only it
         # spawned successors as raw paseo/pi processes (two cases, 2026-11-27).
-        for phrase in ("only via `python3 .agents/hooks/session-handoff.py spawn --prompt-file <file>`",
+        for phrase in ("only via `.agents/native/bin/harness session-handoff spawn --prompt-file <file>`",
                        "never a raw `paseo`/`pi` process"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, root)

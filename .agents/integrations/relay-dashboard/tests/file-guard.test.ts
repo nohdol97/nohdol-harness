@@ -61,7 +61,7 @@ async function promptly<T>(p: Promise<T>, what: string): Promise<T> {
 
 const toolOf = (command: string) => {
   const name = basename(command).replace(/\.(exe|cmd)$/i, "");
-  return name === "gh" ? "gh" : /^py(thon3?)?$/.test(name) ? "python3" : "paseo";
+  return name === "gh" ? "gh" : /^harness$/.test(name) ? "harness" : "paseo";
 };
 
 function control(root: string, files: FileOps, world = new ControlWorld()) {

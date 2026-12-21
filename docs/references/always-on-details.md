@@ -96,7 +96,7 @@
 - **Registration criterion**: only work that won't finish in one session (multiple PRs, multi-day, explicit user request); registering everything creates an issue graveyard (ADR 007).
 - **Session end/interruption**: a progress log (done/next/blocked) is the resumption starting point; summarize needed `_workspace/` conclusions into comments.
 - **Completion**: close code and state together via PR `Closes #N` (`branch-workflow` wrap-up, ADR 009).
-- **Context rotation procedure**: see `orchestrate` 「Completed-task context rotation」 for full `session-handoff.py paused` / `context` / `spawn` steps and exit codes.
+- **Context rotation procedure**: see `orchestrate` 「Completed-task context rotation」 for full `.agents/native/bin/harness session-handoff paused` / `context` / `spawn` steps and exit codes.
 
 ---
 

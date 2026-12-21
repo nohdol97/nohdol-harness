@@ -117,9 +117,10 @@ export const realPulls = (): GhPr[] => ghPulls.parse(fixture("gh-api-pulls.json"
 /** A temporary harness root that passes the R3 check, with optional pause markers and pending records. */
 export function harnessRoot(): string {
   const root = mkdtempSync(join(tmpdir(), "relay-root-하네스-"));
-  mkdirSync(join(root, ".agents/hooks"), { recursive: true });
+  mkdirSync(join(root, ".agents/native/bin"), { recursive: true });
   writeFileSync(join(root, "AGENTS.md"), "# root\n");
-  writeFileSync(join(root, ".agents/hooks/session-handoff.py"), "# stub\n");
+  writeFileSync(join(root, ".agents/native/bin/harness.exe"), "# stub\n");
+  writeFileSync(join(root, ".agents/native/bin/harness"), "# stub\n");
   return root;
 }
 
@@ -190,7 +191,7 @@ export async function withEnv<T>(changes: Record<string, string | undefined>, bo
  * The #48 win32 world: `process.platform` is win32 and the server's PATH is one new directory holding empty files of
  * these names (the `;`-separated PATH and PATHEXT keys as given — R111), so a bare `gh`, `paseo` or `py` resolves there.
  */
-export function onWindows<T>(body: (bin: string) => Promise<T>, names = ["gh.exe", "paseo.cmd", "py.exe"], keys = { path: "PATH", pathext: "PATHEXT" }): Promise<T> {
+export function onWindows<T>(body: (bin: string) => Promise<T>, names = ["gh.exe", "paseo.cmd"], keys = { path: "PATH", pathext: "PATHEXT" }): Promise<T> {
   const bin = mkdtempSync(join(tmpdir(), "relay-win-bin-"));
   for (const name of names) writeFileSync(join(bin, name), "");
   const env: Record<string, string | undefined> = { PATH: undefined, PATHEXT: undefined, Path: undefined, PathExt: undefined };

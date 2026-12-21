@@ -156,7 +156,7 @@ async function readRecordFile(path: string, files: FileOps): Promise<Buffer> {
 const unreadable = (checkedAt: number, detail: string): Read<never> => ({ ok: false, source: "harness", checkedAt, reason: "확인 안 됨", detail });
 const code = (e: unknown) => (e as { code?: unknown }).code;
 
-/** Pause marker `_workspace/relay/pause/<agentId>.json` (R10), judged like session-handoff.py `paused`. */
+/** Pause marker `_workspace/relay/pause/<agentId>.json` (R10), judged like handoff.rs `paused`. */
 export async function readPause(root: string, agentId: string, checkedAt: number, files: FileOps = fileOps): Promise<Read<Marker | null>> {
   const dir = join(root, "_workspace/relay/pause");
   let bytes: Buffer;
@@ -180,7 +180,7 @@ export async function readPause(root: string, agentId: string, checkedAt: number
   if (!rec || typeof rec !== "object" || rec.version !== 1 || rec.agentId !== agentId || (rec.reason !== "after-task" && rec.reason !== "stop")) {
     return unreadable(checkedAt, "멈춤 표지 형식 오류");
   }
-  // Key presence, as in Python: `"honoredAt": null` counts as honored.
+  // Key presence, as in Rust: `"honoredAt": null` counts as honored.
   return {
     ok: true,
     source: "harness",

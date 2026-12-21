@@ -6,7 +6,7 @@ import { ControlWorld, ENVELOPE, EPIC, ISSUE, LAST, NEW, NEXT, PREV, REPO, TITLE
 import { fakeRunner, harnessRoot } from "./helpers";
 
 // R125 (C230–C233): a dashboard launch opens in the epic's existing workspace — the same predicate as
-// session-handoff.py `epic_workspace` (HW-R2·HW-R4) — and only otherwise creates and renames one (R96).
+// handoff.rs `epic_workspace` (HW-R2·HW-R4) — and only otherwise creates and renames one (R96).
 
 const WKS_E = "wks_eeeeeeeeeeeeeeee";
 const WKS_OTHER = "wks_dddddddddddddddd";

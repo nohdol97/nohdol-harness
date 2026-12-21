@@ -56,7 +56,7 @@ export class ServiceWorld {
       const issues = this.byRepo ? this.byRepo[read.repo] ?? [] : this.issues;
       return restReply(read, { issues, prs: this.prs, owner: OWNER_LOGIN });
     }
-    if (command === "python3") return { ...CONTEXT, agentId: args[3] };
+    if (command.endsWith("harness")) return { ...CONTEXT, agentId: args[3] };
     if (args[0] === "ls") {
       return this.sessions.map((s) => ({
         ...LS_SHAPE, id: s.id, shortId: s.id.slice(0, 7), name: "세션", status: s.lsStatus ?? (s.alive ? "idle" : "closed"),

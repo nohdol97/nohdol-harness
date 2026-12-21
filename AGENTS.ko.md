@@ -1,6 +1,6 @@
 > ⚠️ 이 문서는 `AGENTS.md`를 읽기 쉽게 풀어쓴 한국어 다이제스트다. 직접 편집하지 않는다.
 > 원본이 바뀌면 같은 커밋에서 다시 만든다(ADR 030). 세부 판단은 영어 원본을 따른다.
-> source-hash: `2b3c9183e1fa`
+> source-hash: `b4ce08cbce9e`
 
 # 루트 AGENTS.md 한국어 다이제스트 — 멀티 프로젝트 하네스
 
@@ -101,7 +101,7 @@
 
 다중 세션 작업은 `work-tracker`(GitHub Issue 또는 `docs/backlog.md`)에 영속화한다. **관제 저장소(`REGISTRY.md` 「관제 저장소」·`project/`)에 세션이 만드는 모든 GitHub 이슈는 에픽이다**(`work-tracker` 흐름 1, `.agents/native/bin/harness epic-body create`; 맨 `gh issue create` 금지). 등록·마감 상세: `docs/references/always-on-details.md#14-work-tracking--context-rotation-details`.
 
-- **컨텍스트 회전**: 태스크 완료 경계에서 `python3 .agents/hooks/session-handoff.py paused`(exit 0 `none` 또는 69만 계속, 아니면 진행 로그 후 `paused --honor`) → `session-handoff.py context`; 약 100k 근접 시 인계 후 새 세션 권장. Paseo 주 세션은 후속 세션을 `python3 .agents/hooks/session-handoff.py spawn --prompt-file <file>`로만 열며(맨 `paseo`/`pi` 금지), 준비된 작업이 남아 있으면 컨텍스트 크기와 무관하게 사용자 중지 전까지 연다. 절차: `orchestrate` 「Completed-task context rotation」.
+- **컨텍스트 회전**: 태스크 완료 경계에서 `.agents/native/bin/harness session-handoff paused`(exit 0 `none` 또는 69만 계속, 아니면 진행 로그 후 `paused --honor`) → `.agents/native/bin/harness session-handoff context`; 약 100k 근접 시 인계 후 새 세션 권장. Paseo 주 세션은 후속 세션을 `.agents/native/bin/harness session-handoff spawn --prompt-file <file>`로만 열며(맨 `paseo`/`pi` 금지), 준비된 작업이 남아 있으면 컨텍스트 크기와 무관하게 사용자 중지 전까지 연다. 절차: `orchestrate` 「Completed-task context rotation」.
 
 ## 15. 언어 정책 (토큰 효율 — ADR 016·030)
 

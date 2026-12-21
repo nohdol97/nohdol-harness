@@ -212,12 +212,12 @@ export function createService({ exec, readSettings, now = Date.now, files = file
       const outcome = await exec({ kind: "context", agentId }, tools);
       // Exit 3 with a reason is the helper's normal 「no tokens」 answer (R12); any other failure is 확인 안 됨.
       const noTokens = !outcome.ok && outcome.error === "failed" && outcome.exitCode === 3;
-      const read = fromOutcome(noTokens ? { ok: true, stdout: outcome.stdout } : outcome, "context", checkedAt, contextOutput, "python3");
+      const read = fromOutcome(noTokens ? { ok: true, stdout: outcome.stdout } : outcome, "context", checkedAt, contextOutput, "harness");
       if (!read.ok) return read;
       const { agentId: id, tokens, reason } = read.value;
       return id === agentId && (noTokens ? tokens === null && reason !== null : tokens !== null && reason === null)
         ? { ...read, value: { tokens, reason } }
-        : { ok: false, source: "context", checkedAt, reason: "확인 안 됨", detail: "python3: 형식 다름" };
+        : { ok: false, source: "context", checkedAt, reason: "확인 안 됨", detail: "harness: 형식 다름" };
     }
 
     /** Chain state by the single rule, plus the last session's marker it read. */

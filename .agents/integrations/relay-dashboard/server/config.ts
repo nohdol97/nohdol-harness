@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { canonicalRepo, GITHUB, REPO } from "../shared/patterns";
-import { osPath, validPaseoCli } from "./executor";
+import { harnessPath, osPath, validPaseoCli } from "./executor";
 
 // Plugin settings (spec R3, R77) and the repository list (R59, R74–R76). Each key is checked on its own so one bad key
 // only blanks its area (C17).
@@ -42,7 +42,7 @@ const isFile = (path: string) => {
 };
 
 const isHarnessRoot = (path: string) =>
-  osPath().isAbsolute(path) && isFile(join(path, "AGENTS.md")) && isFile(join(path, ".agents/hooks/session-handoff.py"));
+  osPath().isAbsolute(path) && isFile(join(path, "AGENTS.md")) && isFile(harnessPath(path));
 
 const isDirectory = (path: string) => {
   try {
@@ -60,7 +60,7 @@ const ORIGIN_URL = /^(?:https:\/\/([^/\s]+)\/|git@([^:/\s]+):)([^/\s]+\/[^/\s]+?
 /**
  * An origin URL — `https://<host>/<owner>/<name>(.git)` or `git@<host>:<owner>/<name>(.git)` — as a repository
  * (R76): `owner/name` on github.com (any case), else `host/owner/name`; null when the result is not REPO. Any host:
- * the dashboard's host filter is separate (D109) and setup.py has none (R79). Python twin: setup.py origin_repo.
+ * the dashboard's host filter is separate (D109) and setup.rs has none (R79). Rust twin: setup.rs origin_repo.
  */
 export function originRepo(url: string): string | null {
   const m = ORIGIN_URL.exec(url);
@@ -199,13 +199,13 @@ export function readRegistry(root: string): Check<RegistryRow[]> {
 export function validateConfig(raw: unknown): Config {
   const settings = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
 
-  // No default: Paseo 0.18.1 evaluates the server as a cjs bundle with no module location (D45); setup.py prints the value (D48).
+  // No default: Paseo 0.18.1 evaluates the server as a cjs bundle with no module location (D45); setup.rs prints the value (D48).
   const rootSetting = settings.harnessRoot;
   const harnessRoot: Check<string> = rootSetting === undefined || rootSetting === ""
     ? { ok: false, detail: "harnessRoot 설정 필요" }
     : typeof rootSetting === "string" && isHarnessRoot(rootSetting)
       ? { ok: true, value: rootSetting }
-      : { ok: false, detail: "harnessRoot에 AGENTS.md와 .agents/hooks/session-handoff.py가 없음" };
+      : { ok: false, detail: "harnessRoot에 AGENTS.md와 .agents/native/bin/harness[.exe]가 없음" };
 
   const cli = settings.paseoCli === undefined || settings.paseoCli === "" ? "paseo" : settings.paseoCli;
   const paseoCli: Check<string> = typeof cli === "string" && validPaseoCli(cli)

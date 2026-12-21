@@ -6,7 +6,7 @@
 
 ## 배경
 
-컨텍스트 교대(`session-handoff.py spawn`)는 후속 세션을 열고 앞 세션은 마지막 보고를 남긴 뒤 턴을 끝낸다. Paseo는 그 앞 세션을 닫지 않는다. 앞 세션은 `idle`로 남고, 탭도 그대로 쌓인다(관제 스펙 U11 관측).
+컨텍스트 교대(`.agents/native/bin/harness session-handoff spawn`)는 후속 세션을 열고 앞 세션은 마지막 보고를 남긴 뒤 턴을 끝낸다. Paseo는 그 앞 세션을 닫지 않는다. 앞 세션은 `idle`로 남고, 탭도 그대로 쌓인다(관제 스펙 U11 관측).
 
 2026-12-06 이 기기 실측(`paseo ls -a -g --json`, `paseo inspect`) 결과는 다음과 같다.
 
@@ -43,9 +43,9 @@
   - ② `inspect <id> --json`의 `Status`가 `idle`이고 `Archived`가 거짓이다.
   `wait`가 시간 한도에서 0으로 끝나는 경우가 있더라도, 이 ②가 일하는 중인 세션을 지킨다.
 - HA-R5 (보관): 위가 모두 맞을 때만 `paseo archive <id>`를 `--force` 없이 실행한다. 결과(보관함·건너뜀과 사유·실패)는 로그에 한 줄로 남긴다. `retire`의 종료 코드는 보관했으면 0, 건너뛰었으면 0(`wait` 실패 포함 — `paseo wait`는 자기 시간 한도에서도 0으로 끝나므로 판정은 HA-R4 ②가 한다), `ls`·`inspect`·`archive` 실패면 71, 사용법 오류는 64, Paseo 세션 밖(`PASEO_CLI` 없음)이면 69다. `retire`는 `--agent` 값이 Paseo UUID 모양일 때만 Paseo를 부른다.
-- HA-R6 (문서): `session-handoff.py` 모듈 설명에 `retire`와 `spawn`의 보관 동작을 적는다. `orchestrate` 「Completed-task context rotation」에도 같은 사실을 한 줄로 적는다. 탭은 마지막 턴이 끝나면 닫히고, 마지막 보고는 보관된 세션에 남는다.
+- HA-R6 (문서): `.agents/native/bin/harness session-handoff` 모듈 설명에 `retire`와 `spawn`의 보관 동작을 적는다. `orchestrate` 「Completed-task context rotation」에도 같은 사실을 한 줄로 적는다. 탭은 마지막 턴이 끝나면 닫히고, 마지막 보고는 보관된 세션에 남는다.
 
-- HA-R7 (`close`): `session-handoff.py close`는 이 세션(`PASEO_AGENT_ID`)이 후속 없이 체인을 끝낼 때 마지막 도구 호출로 부른다. 다음을 차례로 본다. 하나라도 맞지 않으면 도우미를 띄우지 않는다.
+- HA-R7 (`close`): `.agents/native/bin/harness session-handoff close`는 이 세션(`PASEO_AGENT_ID`)이 후속 없이 체인을 끝낼 때 마지막 도구 호출로 부른다. 다음을 차례로 본다. 하나라도 맞지 않으면 도우미를 띄우지 않는다.
   - ① `PASEO_CLI`·`PASEO_AGENT_ID`가 있다(없으면 69). `PASEO_AGENT_ID`는 Paseo UUID다(아니면 64).
   - ② `paseo ls -a -g --json`의 이 세션 항목에 `relay-epic` 라벨이 있다(없으면 65 — 이어달리기 세션이 아님). 목록을 읽지 못하면 71이다.
   - ③ `_workspace/relay/pending/<이 세션>/`에 `.json` 기록이 없다(있으면 75 — 사용자 답을 기다리는 중). 디렉터리가 없으면 기록 없음, 읽을 수 없으면 기록 있음으로 본다.
@@ -60,12 +60,12 @@
 
 ## 완료 기준
 
-- [x] HA-C1 (HA-R1): `spawn` 성공 시 도우미가 떠서 가짜 Paseo에 `wait <ME> --timeout 3600` → `ls --label handoff-from=<ME>` → `inspect <ME>` → `archive <ME>` 호출이 차례로 남는다. `archive`에는 `--force`가 없다. 떼어 내기 실패·열기 실패(70)·이미 후속 있음(73)에서는 `wait`·`archive` 호출이 없다. 도우미를 띄우지 못하면(로그 디렉터리를 만들 수 없음) `spawn`은 그래도 0과 새 id를 내고 stderr에 한 줄을 남긴다(`session-handoff_test.py` `Retire`).
+- [x] HA-C1 (HA-R1): `spawn` 성공 시 도우미가 떠서 가짜 Paseo에 `wait <ME> --timeout 3600` → `ls --label handoff-from=<ME>` → `inspect <ME>` → `archive <ME>` 호출이 차례로 남는다. `archive`에는 `--force`가 없다. 떼어 내기 실패·열기 실패(70)·이미 후속 있음(73)에서는 `wait`·`archive` 호출이 없다. 도우미를 띄우지 못하면(로그 디렉터리를 만들 수 없음) `spawn`은 그래도 0과 새 id를 내고 stderr에 한 줄을 남긴다(`native/tests/handoff.rs` `Retire`).
 - [x] HA-C2 (HA-R4): `retire`는 다음 각 경우에 `archive`를 부르지 않고 0으로 끝난다 — 후속이 없음, `Status`가 `running`, 이미 `Archived`. `ls`나 `inspect`를 읽지 못하면 71로 끝나고 `archive`를 부르지 않는다.
 - [x] HA-C3 (HA-R3): `wait`가 0이 아니면 `archive`를 부르지 않는다.
 - [x] HA-C4 (HA-R5): UUID가 아닌 `--agent`는 64이고 Paseo를 부르지 않는다. `PASEO_CLI`가 없으면 69다. 보관했으면 로그 파일에 `archived` 줄이 남는다.
 - [x] HA-C5 (§13-4 — 수동): 독립 리뷰 PASS. 가드 변이가 시험을 빨갛게 만든다 — 떼어 내기 실패에서도 도우미 띄우기, `Status` 확인 제거, 후속 확인 제거, `wait` 실패 무시. 충족(2026-12-06): 독립 리뷰(Opus) PASS, 네 변이와 `Archived` 확인 제거 변이 모두 빨강. Low 6건 반영(문구·73 시험·띄우기 실패 시험·Windows 창·`wait` 실패 문구). 한계: 떼어 내기 실패 변이는 2초 대기에 기대므로 부하가 높으면 거짓 초록일 수 있다.
-- [x] HA-C7 (HA-R7): `close`는 라벨 있고 기록 없는 세션에서 0으로 끝나고 도우미가 `wait` → `inspect` → `archive`를 부른다(`ls --label handoff-from` 없이). 라벨 없음 65, 기록 있음 75(읽을 수 없는 기록 디렉터리 포함), `PASEO_CLI` 없음 69, UUID 아님 64, 목록 실패 71이고, 이 경우 `wait`·`archive` 호출이 없다(`session-handoff_test.py` `Close`).
+- [x] HA-C7 (HA-R7): `close`는 라벨 있고 기록 없는 세션에서 0으로 끝나고 도우미가 `wait` → `inspect` → `archive`를 부른다(`ls --label handoff-from` 없이). 라벨 없음 65, 기록 있음 75(읽을 수 없는 기록 디렉터리 포함), `PASEO_CLI` 없음 69, UUID 아님 64, 목록 실패 71이고, 이 경우 `wait`·`archive` 호출이 없다(`native/tests/handoff.rs` `Close`).
 - [x] HA-C8 (HA-R8): `retire --ended`는 기다리는 동안 생긴 `.json` 기록이 있으면 `archive`를 부르지 않고, 빈 디렉터리는 기록 없음으로 본다. `Status`가 `running`이면 건너뛴다.
 - [x] HA-C9 (§13-4 — 수동): 독립 리뷰 PASS. 가드 변이가 시험을 빨갛게 만든다 — `close`의 라벨 확인 제거, 기록 확인 제거(`close`·`retire --ended` 각각), `--ended`에서 `Status` 확인 제거. 충족(2026-12-06): 독립 리뷰(Opus) PASS, 네 변이 모두 빨강. Med 2건(사용자가 탭에 적은 모든 경우 제외, 목차·이력)과 Low 3건(주 세션 한정, 읽을 수 없는 기록 디렉터리, 문서 문구) 반영.
 - [ ] HA-C11 (HA-R9, 수동 — 실환경): 후속 없이 끝난 이어달리기 세션의 탭이 마지막 턴 뒤 워크스페이스에서 사라진다.

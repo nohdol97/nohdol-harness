@@ -39,7 +39,7 @@ Treat a task as held while its author has not been shown to have stopped and it 
 
 When only held or serialized work remains, initially or after parallel work, watch until release and take the released task instead of ending the turn.
 
-**Before arming, read `wait-and-watch.md`** for the stop conditions, release checks, watcher and wake procedure. On every check — the arm and every wake — run `session-handoff.py paused` and judge it by the rule in orchestrate 「Completed-task context rotation」. Only exit 0 with `none` or exit 69 permits watching.
+**Before arming, read `wait-and-watch.md`** for the stop conditions, release checks, watcher and wake procedure. On every check — the arm and every wake — run `.agents/native/bin/harness session-handoff paused` and judge it by the rule in orchestrate 「Completed-task context rotation」. Only exit 0 with `none` or exit 69 permits watching.
 
 ## Record the survey
 

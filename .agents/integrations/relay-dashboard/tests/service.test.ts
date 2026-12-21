@@ -34,7 +34,7 @@ class World {
   contextReply: ((agent: string) => Reply) | null = null;
 
   route = (command: string, args: string[]): Reply | undefined => {
-    const tool = command === "gh" ? "gh" : command === "python3" ? "python3" : "paseo";
+    const tool = command === "gh" ? "gh" : command.endsWith("harness") ? "harness" : "paseo";
     if (this.failing.has(tool)) return { fail: "enoent" };
     if (tool === "gh") {
       const read = ghRead(args);
@@ -54,7 +54,7 @@ class World {
         return { ...base, Id: s.id, Name: s.name ?? "세션", CreatedAt: new Date(s.created).toISOString(), UpdatedAt: new Date(s.created + MIN).toISOString() };
       }
     }
-    if (tool === "python3") {
+    if (tool === "harness") {
       const agent = args[3];
       if (this.contextReply) return this.contextReply(agent);
       return this.tokens ? { ...CONTEXT, agentId: agent, tokens: this.tokens } : { exitCode: 3, stdout: JSON.stringify({ agentId: agent, provider: "claude", tokens: null, reason: "no-usage" }) };
@@ -184,7 +184,7 @@ test("C17: each failing source makes only its own area unknown", async () => {
   }
   {
     const { root, world } = build();
-    world.failing.add("python3");
+    world.failing.add("harness");
     const { card } = await cardOf({ harnessRoot: root, repositories: [REPO] }, world);
     assert.equal(card!.state.state === "fresh" && card!.state.value, "진행 중");
     assert.equal(card!.session.state === "fresh" && reasonOf(card!.session.value!.context), "context:확인 안 됨");
@@ -197,7 +197,7 @@ test("C17: each failing source makes only its own area unknown", async () => {
     assert.deepEqual(context && context.state === "fresh" && context.value, { tokens: null, reason: "no-usage" }, "exit 3 with a reason is a normal answer");
   }
   {
-    // Only exit 0 with tokens, or exit 3 with a reason, is an answer; python3 failing any other way is 확인 안 됨.
+    // Only exit 0 with tokens, or exit 3 with a reason, is an answer; harness failing any other way is 확인 안 됨.
     const odd: [string, (agent: string) => Reply][] = [
       ["exit 1 with JSON", (agent) => ({ exitCode: 1, stdout: JSON.stringify({ agentId: agent, provider: "claude", tokens: null, reason: "no-usage" }) })],
       ["exit 0 without tokens", (agent) => ({ agentId: agent, provider: "claude", tokens: null, reason: "no-usage" })],

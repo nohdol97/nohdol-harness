@@ -24,7 +24,7 @@ relay-dashboard/
 │   ├── archive.ts         보관 목록 파일(archive.json) 읽기·쓰기 — 요청마다 다시 읽고, 형식 밖이면 덮어쓰지 않음
 │   ├── atomic.ts          임시 파일 + 이름 바꾸기 쓰기(캐시·보관 목록·자동 병렬 기록이 같이 씀)
 │   ├── handlers.ts        읽기 RPC 4개·제어 RPC 16개·보관 RPC 2개 등록
-│   └── epic-label.ts      relay-epic 라벨 값 인코딩(파이썬 쪽 쌍은 session-handoff.py)
+│   └── epic-label.ts      relay-epic 라벨 값 인코딩(Rust 구현은 handoff.rs)
 ├── shared/                양쪽이 같이 쓰는 계약
 │   ├── settings.ts        설정 스키마(id relay, scope host) — 키 3개
 │   ├── contracts.ts       읽기 RPC·보관 RPC 계약(z.strictObject)
@@ -34,9 +34,7 @@ relay-dashboard/
 ├── client/                화면 컴포넌트 — React Native 기본 요소만
 │   ├── screen.tsx 등      화면(내부 탭: 전체 현황·에픽 상세·승인 대기함·내 PR)·사이드바·모달·사이드바 보기의 「관제 | 워크스페이스」 전환(`sidebar-view.tsx`·`workspace-header.tsx`)
 │   └── logic/             React 없는 화면 판정 함수(시험이 node:test로 직접 불러옴)
-├── tests/                 node:test 시험(*.test.ts)과 실측 모양 fixture
-├── setup.py               harness-install이 부르는 설치 도우미
-└── setup_test.py          설치 도우미·문서 계약 시험(가짜 paseo CLI 사용)
+└── tests/                 node:test 시험(*.test.ts)과 실측 모양 fixture
 ```
 
 이 디렉터리 밖에 있는 짝:
@@ -44,15 +42,15 @@ relay-dashboard/
 | 경로 | 역할 |
 |---|---|
 | `.agents/native/bin/harness relay-pending` | 에이전트가 사용자 확인·질문으로 멈출 때 대기 기록을 쓰고(`add`·`update`), 대시보드 답을 대조하고(`check`), 지운다(`resolve`) |
-| `.agents/hooks/session-handoff.py` | `paused [--honor]`(멈춤 표지 읽기), `spawn`(표지가 있으면 77로 후속 거절, `--epic` 라벨 — `github.com/o/r#n`은 `o/r#n`으로 바꿔 인코딩, 물려받은 라벨과 같은 이슈면 그 표기를 씀 — 스펙 `2026-11-30-handoff-epic-workspace` HW-R9), `context --agent <id> --json`(다른 세션 컨텍스트 측정) |
+| `.agents/native/bin/harness session-handoff` | `paused [--honor]`(멈춤 표지 읽기), `spawn`(표지가 있으면 77로 후속 거절, `--epic` 라벨 — `github.com/o/r#n`은 `o/r#n`으로 바꿔 인코딩, 물려받은 라벨과 같은 이슈면 그 표기를 씀 — 스펙 `2026-11-30-handoff-epic-workspace` HW-R9), `context --agent <id> --json`(다른 세션 컨텍스트 측정) |
 | `.agents/skills/orchestrate/SKILL.md` | 태스크 경계마다 `paused`를 읽는 규칙과 대기 기록을 묻기 전에 쓰는 규칙 |
-| `.agents/skills/harness-install/SKILL.md` 3j | 설치 때 `setup.py`를 묻지 않고 실행하는 단계(「관제 저장소」 절도 여기서 쓴다) |
+| `.agents/skills/harness-install/SKILL.md` 3j | 설치 때 `.agents/native/bin/harness setup`를 묻지 않고 실행하는 단계(「관제 저장소」 절도 여기서 쓴다) |
 | `<harnessRoot>/REGISTRY.md` 「관제 저장소」 절 | 저장소 목록과 저장소별 신뢰 로그인(설치처마다 다르고 git에 올리지 않음 — 아래 「관제 저장소」) |
 | `_workspace/relay/` | 멈춤 표지(`pause/`)·대기 기록(`pending/`)·읽기 캐시(`cache/`)·보관 목록(`archive.json`)·자동 병렬 기록(`auto-parallel.json`) — 세션 간 보존 예외(루트 `AGENTS.md` §4) |
 
 ## 동작 방식
 
-1. **조회**: 앱이 시작되면 클라이언트 등록 함수가 화면과 상관없이 전체 현황·승인 대기함·보관 목록·열린 에픽 상세를 읽어 캐시에 넣고, 앱이 `active`인 동안 10초마다 다시 읽는다(수동 새로고침도 가능). 화면은 그 캐시를 바로 그린다. 서버는 응답 스냅숏을 들고 있다가 10초 안이면 그대로, 10분 안이면 옛 값을 주고 뒤에서 새로 만든다. 서버는 `gh api`(REST GET 읽기 전용)·`paseo ls|inspect`·`session-handoff.py context --agent`·`_workspace/relay/` 파일을 읽어, 값마다 읽은 시각을 붙여 돌려준다. GitHub 읽기는 다섯 가지 REST 읽기(에픽 목록·이슈 하나·코멘트·PR 목록·저장소)이고 한 번이 REST core 1점이다 — GraphQL은 쓰지 않는다. 사내 GHE에서 GraphQL 한도(시간당 2,000점)를 대시보드 혼자 다 써서 2026-12-16에 옮겼다. 목록 답에는 코멘트 수만 있어, 카드의 「다음」·진행 로그가 필요한 에픽마다 코멘트를 따로 읽는다 — 코멘트가 없으면 읽지 않고, 100개 이하면 한 번, 넘으면 가장 새 코멘트가 든 마지막 쪽만 읽는다(그래서 101개면 마지막 1개로만 판정한다). 응답 재사용 시간은 `max(15초, 한 주기 읽기 점수 × 3600초 ÷ 1000)`으로, 한 주기 점수는 저장소마다 에픽 목록 1 + 카드 코멘트 읽기 수 + (열린 에픽이 있으면) PR 목록 1 + 열린 에픽 수다 — 읽기 서비스는 시간당 1,000점(REST core 5,000점의 20%) 안에 머문다. 관제 읽기(자동 병렬 판정 등)는 재사용하지 않아 이 계산 밖이고, 본 체인이 살아 있는 에픽마다 시간당 약 240점이 더해진다(스펙 R43·R161~R163). 에픽 목록·PR 목록은 gh의 `--jq` 고정 투영으로 쓰는 필드만 받는다 — 투영 없는 PR 목록 100개는 github.com에서 1.8 MB까지 재어 출력 상한 2 MiB에 가까웠다(스펙 D193). 읽지 못한 값은 마지막 값을 보이지 않고 「확인 안 됨」, 10분 지난 값은 흐리게 표시한다. 전체 현황은 저장소들과 각 저장소의 카드를 동시에 만들고, 에픽 상세는 체인 읽기와 GitHub 읽기를 동시에 시작한다 — 응답은 차례로 읽었을 때와 같고, `paseo inspect`는 서비스 전체에서 4개까지만, `gh api`는 8개까지만 동시에 부른다(스펙 R64·R65·R164 — 관제도 따로 8개).
+1. **조회**: 앱이 시작되면 클라이언트 등록 함수가 화면과 상관없이 전체 현황·승인 대기함·보관 목록·열린 에픽 상세를 읽어 캐시에 넣고, 앱이 `active`인 동안 10초마다 다시 읽는다(수동 새로고침도 가능). 화면은 그 캐시를 바로 그린다. 서버는 응답 스냅숏을 들고 있다가 10초 안이면 그대로, 10분 안이면 옛 값을 주고 뒤에서 새로 만든다. 서버는 `gh api`(REST GET 읽기 전용)·`paseo ls|inspect`·`.agents/native/bin/harness session-handoff context --agent`·`_workspace/relay/` 파일을 읽어, 값마다 읽은 시각을 붙여 돌려준다. GitHub 읽기는 다섯 가지 REST 읽기(에픽 목록·이슈 하나·코멘트·PR 목록·저장소)이고 한 번이 REST core 1점이다 — GraphQL은 쓰지 않는다. 사내 GHE에서 GraphQL 한도(시간당 2,000점)를 대시보드 혼자 다 써서 2026-12-16에 옮겼다. 목록 답에는 코멘트 수만 있어, 카드의 「다음」·진행 로그가 필요한 에픽마다 코멘트를 따로 읽는다 — 코멘트가 없으면 읽지 않고, 100개 이하면 한 번, 넘으면 가장 새 코멘트가 든 마지막 쪽만 읽는다(그래서 101개면 마지막 1개로만 판정한다). 응답 재사용 시간은 `max(15초, 한 주기 읽기 점수 × 3600초 ÷ 1000)`으로, 한 주기 점수는 저장소마다 에픽 목록 1 + 카드 코멘트 읽기 수 + (열린 에픽이 있으면) PR 목록 1 + 열린 에픽 수다 — 읽기 서비스는 시간당 1,000점(REST core 5,000점의 20%) 안에 머문다. 관제 읽기(자동 병렬 판정 등)는 재사용하지 않아 이 계산 밖이고, 본 체인이 살아 있는 에픽마다 시간당 약 240점이 더해진다(스펙 R43·R161~R163). 에픽 목록·PR 목록은 gh의 `--jq` 고정 투영으로 쓰는 필드만 받는다 — 투영 없는 PR 목록 100개는 github.com에서 1.8 MB까지 재어 출력 상한 2 MiB에 가까웠다(스펙 D193). 읽지 못한 값은 마지막 값을 보이지 않고 「확인 안 됨」, 10분 지난 값은 흐리게 표시한다. 전체 현황은 저장소들과 각 저장소의 카드를 동시에 만들고, 에픽 상세는 체인 읽기와 GitHub 읽기를 동시에 시작한다 — 응답은 차례로 읽었을 때와 같고, `paseo inspect`는 서비스 전체에서 4개까지만, `gh api`는 8개까지만 동시에 부른다(스펙 R64·R65·R164 — 관제도 따로 8개).
 2. **신뢰 필터**: 에픽 이슈와 PR은 작성자 `author.login`이 그 저장소의 신뢰 로그인(`REGISTRY.md` 「관제 저장소」 절의 신뢰 로그인 칸 — 비면 저장소 소유자 1명, 아래 「관제 저장소」)에 든 것만, 진행 로그 코멘트는 `authorAssociation`이 `OWNER`·`MEMBER`·`COLLABORATOR`인 것만 믿는다. 공개 저장소라 누구나 코멘트를 달 수 있기 때문이다. 두 목록은 따로 동작한다 — 진행 로그의 신뢰는 저장소 관계(`authorAssociation`)로만 정하고 신뢰 로그인은 보지 않는다(`server/model.ts` `TRUSTED_ASSOCIATIONS`·`parseComments`). 그래서 재개 프롬프트의 「첫 행동」(최신 신뢰 진행 로그의 「다음」)은 신뢰 로그인을 좁혀도 저장소 협업자(`COLLABORATOR`)·조직 구성원(`MEMBER`)·소유자(`OWNER`) 누구나 정할 수 있다. 신뢰 로그인이 막는 것은 에픽 이슈 자체(작성자가 목록 밖이면 재개 미리 보기가 열리지 않는다)와 PR 연결이다. 재개 프롬프트는 사용자가 미리 보고 고칠 수 있고 외부 텍스트 봉투가 붙는다(스펙 R7·R14·D19). `<private>…</private>` 구간은 클라이언트로 보내지 않는다.
 3. **체인 상태**: `paseo ls -a -g --json`에서 같은 `relay-epic` 라벨 세션을 `handoff-from` 라벨로 이어 체인을 만든다. 세션 생사는 Paseo `status`가 아니라 끝남 증거(`closed`·보관, 또는 같은 체인 안의 후속 세션 — R143)로 정한다 — 일하는 중에도 `idle`로 보이고, 후속을 띄운 앞 세션도 `idle`로 남기 때문이다. 후속이 다른 에픽 라벨(또는 라벨 없음)로 이어졌으면 그 세션도 끝난 것이고, 본 체인 마지막 세션이 그렇다면 에픽은 「다른 에픽에서 이어짐」이며 재개를 열지 않는다 — 재개의 후속 검사가 어차피 거절하기 때문이다(R145). 본 체인이 끝났어도 살아 있는 병렬 레인 세션이 있으면 에픽은 「진행 중」이다(R126). 에픽 상세는 진행 중인 세션만 보인다 — 세션 체인의 본 체인·레인 안과 컨텍스트 사용량 판은 살아 있는 세션만 그리고, 끝난 세션은 모두 「이전 세션 N개」 단추 뒤에 접는다(누르면 원래 차례로 모두 보인다). 병렬 레인도 살아 있는 레인만 그리고 끝난 레인은 「끝난 레인 N개」 뒤에 접는다. 펼침은 화면 안 상태라 다른 에픽으로 가면 다시 접히고, 판의 신선도 표시는 접힌 세션의 값도 센다(R138~R140).
 4. **승인 1건**: 에이전트가 `.agents/native/bin/harness relay-pending add`로 대기 기록을 쓰고 채팅으로도 묻는다. 사용자가 승인 대기함의 카드에서 영향 범위와 되돌리는 방법을 보고 「승인」을 한 번 누르면, 서버가 기록을 다시 읽어 지문·중복 전송 장부를 검증한 뒤 고정 문구를 `paseo send --no-wait --behavior steer`로 보낸다. 체크·대상 이름 입력·영향 범위 측정 시각의 만료 판정은 없다 — 측정 시각은 신선도 표시로만 보이고, 「다시 확인 요청」은 필요할 때 쓰는 선택 동작이다. 에이전트는 `check`로 지문을 대조한 뒤 `resolve`하고 행동한다.
@@ -71,16 +69,16 @@ relay-dashboard/
 
 ### 설정 키
 
-설정 스키마는 `shared/settings.ts`(id `relay`, scope `host`), 검증은 `server/config.ts`다. 키는 `harnessRoot`·`paseoCli`·`autoParallel` 셋뿐이고, 저장소 목록과 신뢰 로그인은 설정이 아니라 `REGISTRY.md`에서 읽는다(아래 「관제 저장소」, 스펙 R77). 값은 Paseo 앱의 플러그인 설정 화면에서 넣는다 — `setup.py`는 설정을 쓰지 않고 넣을 값만 출력한다(공식 CLI 쓰기 경로가 없음, 스펙 D48). T8a 실측에서 저장 위치는 `~/.paseo/plugin-settings/nohdol-relay-dashboard/relay.json`이었다.
+설정 스키마는 `shared/settings.ts`(id `relay`, scope `host`), 검증은 `server/config.ts`다. 키는 `harnessRoot`·`paseoCli`·`autoParallel` 셋뿐이고, 저장소 목록과 신뢰 로그인은 설정이 아니라 `REGISTRY.md`에서 읽는다(아래 「관제 저장소」, 스펙 R77). 값은 Paseo 앱의 플러그인 설정 화면에서 넣는다 — `.agents/native/bin/harness setup`는 설정을 쓰지 않고 넣을 값만 출력한다(공식 CLI 쓰기 경로가 없음, 스펙 D48). T8a 실측에서 저장 위치는 `~/.paseo/plugin-settings/nohdol-relay-dashboard/relay.json`이었다.
 
 | 키 | 형식 | 기본값 | 검증(틀리면 그 영역만 「설정 필요」) |
 |---|---|---|---|
-| `harnessRoot` | 문자열 | 없음(비면 「harnessRoot 설정 필요」) | 절대 경로이고 그 아래 `AGENTS.md`와 `.agents/hooks/session-handoff.py`가 파일로 있어야 함 |
+| `harnessRoot` | 문자열 | 없음(비면 「harnessRoot 설정 필요」) | 절대 경로이고 그 아래 `AGENTS.md`와 `.agents/native/bin/harness[.exe]`가 파일로 있어야 함 |
 | `autoParallel` | 참·거짓(선택) | 켜짐(없으면 켜짐, `false`일 때만 꺼짐) | 형식 검증은 스키마가 하고, 읽는 쪽은 `false`만 끔으로 본다(스펙 R127). 전체 현황의 「자동 병렬」 스위치가 같은 값을 쓴다 |
 | `paseoCli` | 문자열 | `paseo` | `paseo`이거나 파일 이름이 `paseo`인 절대 경로(Windows는 `paseo.cmd`·`paseo.exe`도, 대소문자 무시) |
 
 - `harnessRoot`에는 **기본값이 없다** — 비어 있으면 언제나 「harnessRoot 설정 필요」이므로 반드시 넣는다(스펙 R3·D45). Paseo 0.18.1은 서버 코드를 `cjs` 번들로 `eval`해 `import.meta.url`이 없어 플러그인 위치에서 기본값을 구할 수 없었고, T8b에서 그 기본값을 지웠다.
-- 플러그인 서버의 `PATH`에는 `paseo`가 없었다(T8a 실측). `paseoCli`에는 `setup.py`가 출력한 절대 경로를 넣는다.
+- 플러그인 서버의 `PATH`에는 `paseo`가 없었다(T8a 실측). `paseoCli`에는 `.agents/native/bin/harness setup`가 출력한 절대 경로를 넣는다.
 - 2026-11-30 GHE 개정 전의 키 `repositories`·`trustedLogins`가 설정 파일에 남아 있어도 오류가 아니고 읽지도 않는다 — 공식 CLI로 설정을 지울 수 없고 `plugin remove`는 설정까지 지우기 때문이다(스펙 R77·D112). 옮길 값은 아래 「관제 저장소」 절에 적는다.
 
 ### 관제 저장소
@@ -144,7 +142,7 @@ relay-dashboard/
 
 ### 멈춤 표지 형식
 
-위치: `_workspace/relay/pause/<agentId>.json`. 대시보드 서버가 쓰고(`server/control.ts` — 임시 파일 없이 `O_NOFOLLOW`로 제자리 쓰기), 세션이 `session-handoff.py paused`로 읽는다.
+위치: `_workspace/relay/pause/<agentId>.json`. 대시보드 서버가 쓰고(`server/control.ts` — 임시 파일 없이 `O_NOFOLLOW`로 제자리 쓰기), 세션이 `.agents/native/bin/harness session-handoff paused`로 읽는다.
 
 ```json
 {"version": 1, "agentId": "<소문자 UUID>", "reason": "after-task", "requestedAt": "<ISO 8601>"}
@@ -154,11 +152,11 @@ relay-dashboard/
 - `paused --honor`가 유효한 표지에 `honoredAt`을 더한다(원자적 다시 쓰기, 처음 값 유지). `honoredAt`은 「진행 로그를 남기고 바통을 넘겼다」는 뜻이고, 재개는 이 값이 있어야 열린다. 키가 있기만 하면 기록된 것으로 본다.
 - 표지는 체인 종료 사유의 증거로 남긴다. 예약 취소는 `after-task`이고 `honoredAt`이 없을 때만 표지를 지운다.
 - 서버는 표지도 대기 기록과 같이 `O_NOFOLLOW|O_NONBLOCK`로 열고 16 KiB 이하 일반 파일만 읽는다. 심볼릭 링크·FIFO·16 KiB 초과 표지는 「확인 안 됨」이다(멈춤 여부를 판정할 수 없음).
-- 하네스 루트는 두 파이썬 도우미 모두 스크립트 자기 위치에서 구하며 cwd·환경 변수로 바꿀 수 없다. 에이전트 id는 UUID 형식을 통과해야만 경로에 들어간다.
+- 하네스 루트는 설치된 두 Rust 도우미 모두 실행 파일 자기 위치에서 구하며 cwd·환경 변수로 바꿀 수 없다. 에이전트 id는 UUID 형식을 통과해야만 경로에 들어간다.
 
 ### 종료 코드
 
-`session-handoff.py`:
+`.agents/native/bin/harness session-handoff`:
 
 | 명령 | 코드 | 뜻 |
 |---|---|---|
@@ -176,25 +174,25 @@ orchestrate는 `paused`가 0 + `none`이거나 69일 때만 계속하고, 그 �
 
 `.agents/native/bin/harness relay-pending`: 0 완료(`check`는 일치), 1 `check` 불일치·기록 없음, 64 사용법, 65 기록 거부(스키마·16 KiB 초과·secret-gate 패턴·`<private>`), 66 `update`/`resolve` 대상 없음, 69 `PASEO_AGENT_ID`가 없거나 Paseo id가 아님(아무 파일도 안 만듦), 70 secret-gate 패턴을 못 읽음, 74 쓰기 실패. 0이 아니면 새 파일이 남지 않는다.
 
-`setup.py`: 0 등록 확인 성공, 1 등록 확인 실패·단계 명령 실패·`plugin ls` 형식을 모름, 3 미확인(지원 안 되는 OS, 홈 디렉터리 없음, 또는 Paseo가 없고 공식 설치 방법 미확인), 64 사용법 오류.
+`.agents/native/bin/harness setup`: 0 등록 확인 성공, 1 등록 확인 실패·단계 명령 실패·`plugin ls` 형식을 모름, 3 미확인(지원 안 되는 OS, 홈 디렉터리 없음, 또는 Paseo가 없고 공식 설치 방법 미확인), 64 사용법 오류.
 
 ### 서버 실행 경계
 
-서버가 실행하는 프로세스는 고정 argv뿐이다 — `gh api [--hostname <host>] <경로>` REST GET 다섯 가지(`repos/<o>/<r>/issues?labels=epic&state=all&per_page=100&sort=updated&direction=desc`·`repos/<o>/<r>/issues/<n>`·`repos/<o>/<r>/issues/<n>/comments?per_page=100[&page=<k>]`·`repos/<o>/<r>/pulls?state=all&per_page=100&sort=created&direction=desc`·`repos/<o>/<r>` — 에픽 목록·PR 목록만 경로 뒤에 `--jq <고정 투영>`(실행기 상수 `ISSUES_JQ`·`PULLS_JQ`, 입력이 닿지 않음 — 스펙 D193)이 붙는다. 모두 읽기 전용이고 `--paginate`·`-X`·`-f`/`-F`가 없어 GitHub 쓰기 없음, 스펙 R161), `paseo ls|inspect|provider ls|run|send|stop|agent detach`, `paseo provider models <제공자> --json`(모델 드롭다운 — 스펙 R124), `paseo workspace ls --json`·`paseo workspace rename <wks_ id> <제목>`(새 워크스페이스 이름 — 스펙 R96), `paseo run … --workspace <wks_ id>`(에픽의 기존 워크스페이스에 열기 — 스펙 R125), `python3 <harnessRoot>/.agents/hooks/session-handoff.py context --agent <id> --json`. 저장소는 `owner/name`(github.com — `--hostname` 없음) 또는 GitHub Enterprise의 `host/owner/name`(`--hostname <host>`, 경로에는 `owner/name`)이고, 경로는 저장소·번호·쪽 검사(`.`·`..` 조각 거절 포함)를 지난 뒤에만 만든다 — 호스트를 고르려고 `GH_HOST` 환경 변수를 더하거나 명령을 감싸지 않고, 서버가 물려받은 `GH_HOST`는 gh 자식 환경에서 지운다. `GH_HOST`가 남으면 `owner/name`이 github.com이 아니라 그 호스트로 가기 때문이다(`paseo`·`python3` 자식 환경은 그대로, 스펙 R75. 같은 REST 경로의 필드·1점은 사내 GHE에서 실측했고, 플러그인 argv 그대로의 실행은 미확인 — U64). `shell: false`, 시간 제한 15초(`run`은 30초), 출력 상한 2 MiB이고, 자식 환경에서 `PASEO_AGENT_ID`를 지워 사람 발신으로 보낸다. `send` 메시지는 위치 인자가 아니라 OS 임시 디렉터리 아래 호출마다 새로 만든 디렉터리의 파일로 `--prompt-file`에 넘기고, 호출이 끝나면 디렉터리째 지운다(스펙 R112). Windows(`win32`)에서는 명령 이름을 자식 환경의 `PATH`·`PATHEXT`로 찾은 전체 경로로 띄우고(`context`는 `py` → `python3` → `python` 중 처음 찾은 것), 시간 제한은 30초(`run`은 60초)이며 넘으면 `taskkill /T /F`로 자식 트리째 끝낸다. `.cmd` 대상에 줄바꿈 든 인자나 6,000자 넘는 명령줄은 실행하지 않고 거절하고, 그런 `run` 프롬프트는 `_workspace/relay/handoff/` 파일로 넘기고 한 줄 안내만 인자로 준다(스펙 R110~R118).
+서버가 실행하는 프로세스는 고정 argv뿐이다 — `gh api [--hostname <host>] <경로>` REST GET 다섯 가지(`repos/<o>/<r>/issues?labels=epic&state=all&per_page=100&sort=updated&direction=desc`·`repos/<o>/<r>/issues/<n>`·`repos/<o>/<r>/issues/<n>/comments?per_page=100[&page=<k>]`·`repos/<o>/<r>/pulls?state=all&per_page=100&sort=created&direction=desc`·`repos/<o>/<r>` — 에픽 목록·PR 목록만 경로 뒤에 `--jq <고정 투영>`(실행기 상수 `ISSUES_JQ`·`PULLS_JQ`, 입력이 닿지 않음 — 스펙 D193)이 붙는다. 모두 읽기 전용이고 `--paginate`·`-X`·`-f`/`-F`가 없어 GitHub 쓰기 없음, 스펙 R161), `paseo ls|inspect|provider ls|run|send|stop|agent detach`, `paseo provider models <제공자> --json`(모델 드롭다운 — 스펙 R124), `paseo workspace ls --json`·`paseo workspace rename <wks_ id> <제목>`(새 워크스페이스 이름 — 스펙 R96), `paseo run … --workspace <wks_ id>`(에픽의 기존 워크스페이스에 열기 — 스펙 R125), `<harnessRoot>/.agents/native/bin/harness session-handoff context --agent <id> --json`. 저장소는 `owner/name`(github.com — `--hostname` 없음) 또는 GitHub Enterprise의 `host/owner/name`(`--hostname <host>`, 경로에는 `owner/name`)이고, 경로는 저장소·번호·쪽 검사(`.`·`..` 조각 거절 포함)를 지난 뒤에만 만든다 — 호스트를 고르려고 `GH_HOST` 환경 변수를 더하거나 명령을 감싸지 않고, 서버가 물려받은 `GH_HOST`는 gh 자식 환경에서 지운다. `GH_HOST`가 남으면 `owner/name`이 github.com이 아니라 그 호스트로 가기 때문이다(`paseo`·`harness` 자식 환경은 그대로, 스펙 R75. 같은 REST 경로의 필드·1점은 사내 GHE에서 실측했고, 플러그인 argv 그대로의 실행은 미확인 — U64). `shell: false`, 시간 제한 15초(`run`은 30초), 출력 상한 2 MiB이고, 자식 환경에서 `PASEO_AGENT_ID`를 지워 사람 발신으로 보낸다. `send` 메시지는 위치 인자가 아니라 OS 임시 디렉터리 아래 호출마다 새로 만든 디렉터리의 파일로 `--prompt-file`에 넘기고, 호출이 끝나면 디렉터리째 지운다(스펙 R112). Windows(`win32`)에서는 명령 이름을 자식 환경의 `PATH`·`PATHEXT`로 찾은 전체 경로로 띄우고(`context`는 하네스 루트의 .agents/native/bin/harness.exe로 고정), 시간 제한은 30초(`run`은 60초)이며 넘으면 `taskkill /T /F`로 자식 트리째 끝낸다. `.cmd` 대상에 줄바꿈 든 인자나 6,000자 넘는 명령줄은 실행하지 않고 거절하고, 그런 `run` 프롬프트는 `_workspace/relay/handoff/` 파일로 넘기고 한 줄 안내만 인자로 준다(스펙 R110~R118).
 
 ### 설치 절차
 
 ```bash
-python3 .agents/integrations/relay-dashboard/setup.py [--paseo <경로>] [--harness-root <경로>]
+.agents/native/bin/harness setup [--paseo <경로>] [--harness-root <경로>]
 ```
 
-Windows에서는 `py`(없으면 `python`)로 실행하고, `paseo`가 `PATH`에 없으면 명령 스크립트 `paseo.cmd`의 전체 경로를 넘긴다(명령 프롬프트 기준, 스펙 R121):
+Windows에서는 `harness.exe`로 실행하고, `paseo`가 `PATH`에 없으면 명령 스크립트 `paseo.cmd`의 전체 경로를 넘긴다(명령 프롬프트 기준, 스펙 R121):
 
 ```bat
-py .agents/integrations/relay-dashboard/setup.py --paseo "%USERPROFILE%\.local\bin\paseo.cmd"
+.agents/native/bin/harness.exe setup --paseo "%USERPROFILE%\.local\bin\paseo.cmd"
 ```
 
-새로 클론한 곳이면 먼저 이 디렉터리에서 `npm ci`를 실행한다(`setup.py`는 `npm`을 부르지 않는다 — 아래 「알려진 한계」). `harness-install` 3j 단계가 묻지 않고 이 명령을 실행한다(사용자 결정 2026-11-29, `사내` 프로필도 같음). `--paseo` 기본값은 `paseo`, `--harness-root` 기본값은 이 파일의 세 단계 위다. 순서:
+새로 클론한 곳이면 먼저 이 디렉터리에서 `npm ci`를 실행한다(`.agents/native/bin/harness setup`는 `npm`을 부르지 않는다 — 아래 「알려진 한계」). `harness-install` 3j 단계가 묻지 않고 이 명령을 실행한다(사용자 결정 2026-11-29, `사내` 프로필도 같음). `--paseo` 기본값은 `paseo`, `--harness-root` 기본값은 이 파일의 세 단계 위다. 순서:
 
 1. OS가 macOS·Linux·Windows가 아니면 아무것도 실행하지 않고 `미확인 — 지원 안 되는 OS`, 3으로 끝난다.
 2. `paseo --version`이 실패하면 공식 무인 설치 명령이 확인되지 않았으므로(`INSTALL_COMMAND = None`) 설치하지 않고 `미확인 — 설치 방법 미확인`, 3으로 끝난다.
@@ -215,18 +213,17 @@ npm run typecheck      # tsc --noEmit
 ```
 
 ```bash
-python3 .agents/integrations/relay-dashboard/setup_test.py -v   # 설치 도우미(가짜 paseo CLI)·문서 계약
+cargo test --locked --manifest-path .agents/native/Cargo.toml --test setup --test handoff
 cargo test --locked --manifest-path .agents/native/Cargo.toml --test relay_pending --test pending_gate # 대기 기록 도우미
-python3 .agents/hooks/session-handoff_test.py -v                 # paused·spawn 77·context --agent
 ```
 
-`setup_test.py`의 문서 계약 시험은 `integrity-check.py`를 실행하고 이 README·루트 문서를 읽는다.
+설치 문서 계약은 Rust setup 시험에서 확인하고 루트 무결성 검사는 별도로 실행한다.
 
 ### 알려진 한계·미검증
 
-- **새 클론은 `npm ci`가 먼저(미검증)**: 플러그인 서버는 실행 중에 `zod`(`server/control.ts`)와 `@getpaseo/plugin/server`(`server/executor.ts`)를 불러오는데, 둘 다 `package.json`의 개발 의존성이고 `node_modules/`는 git에 올리지 않는다(`.gitignore`). `setup.py`와 harness-install 3j는 `npm`을 실행하지 않으므로, 새로 클론한 곳에서는 `setup.py` 전에 이 디렉터리에서 `npm ci`를 한 번 실행한다. Paseo가 디렉터리 플러그인을 `node_modules` 없이 번들할 수 있는지는 실제 새 클론에서 확인하지 않았다 — T8a는 이미 `node_modules`가 있는 기기에서 돌았다. 의존성이 없어 적재가 실패하면 그 오류가 `plugin ls`의 `error`·`status`에 나타나 6단계가 `등록 확인 실패 — <사유>`와 1로 끝날 것으로 보지만, 이것도 실측하지 않았다.
+- **새 클론은 `npm ci`가 먼저(미검증)**: 플러그인 서버는 실행 중에 `zod`(`server/control.ts`)와 `@getpaseo/plugin/server`(`server/executor.ts`)를 불러오는데, 둘 다 `package.json`의 개발 의존성이고 `node_modules/`는 git에 올리지 않는다(`.gitignore`). `.agents/native/bin/harness setup`와 harness-install 3j는 `npm`을 실행하지 않으므로, 새로 클론한 곳에서는 `.agents/native/bin/harness setup` 전에 이 디렉터리에서 `npm ci`를 한 번 실행한다. Paseo가 디렉터리 플러그인을 `node_modules` 없이 번들할 수 있는지는 실제 새 클론에서 확인하지 않았다 — T8a는 이미 `node_modules`가 있는 기기에서 돌았다. 의존성이 없어 적재가 실패하면 그 오류가 `plugin ls`의 `error`·`status`에 나타나 6단계가 `등록 확인 실패 — <사유>`와 1로 끝날 것으로 보지만, 이것도 실측하지 않았다.
 - **첫 설치 경로 미검증(U13)**: Paseo가 없거나 `pluginsEnabled`가 꺼진 상태에서의 설치는 가짜 CLI 시험으로만 확인했다. 이 기기는 이미 설치된 상태였다.
-- **Paseo 자체 설치 안 함(U10)**: 묻지 않고 돌릴 공식 설치 명령을 확인하지 못해 `setup.py`는 Paseo가 없으면 「미확인」으로 끝난다.
+- **Paseo 자체 설치 안 함(U10)**: 묻지 않고 돌릴 공식 설치 명령을 확인하지 못해 `.agents/native/bin/harness setup`는 Paseo가 없으면 「미확인」으로 끝난다.
 - **앱 화면 그리기 미관측**: T8a는 데몬 클라이언트로 플러그인 RPC를 직접 불러 검증했다. 앱 웹 번들은 데몬 Origin 검사로 403이었고, 화면·사이드바·명령 센터 표시는 보지 못했다(클라이언트 번들이 컴파일돼 `status: running`인 것까지만 확인). #45 T7은 공식 웹 앱(`https://app.paseo.sh`)의 「직접 연결」로 로컬 데몬에 붙어(브라우저의 로컬 네트워크 접근 허용 필요) 플러그인 화면이 실제 데이터로 그려지는 것을 봤다. 다만 데몬이 #45 이전에 떠 있어 옛 화면이었다 — 새 화면을 보려면 데몬 재시작 또는 플러그인 재적재 뒤 같은 경로로 본다(스펙 U20).
 - **실물 휴대 기기 시험 안 함.**
 - **미관측 런타임 사실**: 서브에이전트를 기다리는 동안의 Paseo 상태(U11 후반), 플러그인 서버의 `PASEO_AGENT_ID` 상속(U3). Codex·Pi 세션의 외부 컨텍스트는 「확인 안 됨」으로 표시한다(U4·U5).

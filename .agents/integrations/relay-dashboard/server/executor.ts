@@ -130,6 +130,7 @@ const laneTask = (value: string) => {
 };
 /** The path rules of the platform the server runs on, read per call (R110, D153). */
 export const osPath = () => (process.platform === "win32" ? win32 : posix);
+export const harnessPath = (root: string) => join(root, ".agents/native/bin", process.platform === "win32" ? "harness.exe" : "harness");
 const absolute = (value: string) => {
   if (!osPath().isAbsolute(value)) throw new Refused("cwd");
   return value;
@@ -209,8 +210,8 @@ export function readArgv(cmd: ReadCommand, tools: Tools): { command: string; arg
     case "context":
       if (!osPath().isAbsolute(tools.harnessRoot)) throw new Refused("harnessRoot");
       return {
-        command: "python3",
-        args: [join(tools.harnessRoot, ".agents/hooks/session-handoff.py"), "context", "--agent", agent(cmd.agentId), "--json"],
+        command: harnessPath(tools.harnessRoot),
+        args: ["session-handoff", "context", "--agent", agent(cmd.agentId), "--json"],
       };
   }
 }
@@ -337,14 +338,10 @@ async function runPosix(run: Runner, command: string, args: string[], env: NodeJ
   }
 }
 
-/** The `context` interpreter on win32: the first of these on PATH (R117). */
-const WIN_PYTHONS = ["py", "python3", "python"];
-
 /** On win32 the launch after the argv: the full path (R111, R117), the `run` hand-off (R113) and the command-line gate (R114). */
 async function launchWindows(windows: WindowsProcess, cmd: Command, tools: Tools, argv: { command: string; args: string[] }, env: NodeJS.ProcessEnv): Promise<ExecOutcome> {
-  const names = cmd.kind === "context" ? WIN_PYTHONS : [argv.command];
-  const target = names.map((n) => resolveCommand(n, env)).find((p) => p !== null);
-  if (target === undefined) return failure("not-found");
+  const target = resolveCommand(argv.command, env);
+  if (target === null) return failure("not-found");
   let args = argv.args;
   const script = isWindowsCommandScript(target);
   if (cmd.kind === "paseo-run" && script && overLine(target, args, env)) {

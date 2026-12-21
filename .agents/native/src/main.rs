@@ -1,3 +1,5 @@
+mod setup;
+mod handoff;
 mod daemon;
 mod worklog;
 mod session;
@@ -33,6 +35,8 @@ fn main() -> ExitCode {
         Some("pending-gate") => pending_gate::main(),
         Some("epic-body") => epic_body::main(),
         Some("relay-pending") => relay_pending::main(),
+        Some("setup") => setup::main(),
+        Some("session-handoff") => handoff::main(),
         Some("tier-gate") => tier_gate::main(),
         Some("suite-slot") => suite_slot::main(),
         Some("diagram-check") => diagram::main(),

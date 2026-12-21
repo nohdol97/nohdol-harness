@@ -96,7 +96,7 @@ export class ControlWorld {
   }
 
   route = (command: string, args: string[]): Reply | undefined => {
-    const tool = command === "gh" ? "gh" : command === "python3" ? "python3" : "paseo";
+    const tool = command === "gh" ? "gh" : command.endsWith("harness") ? "harness" : "paseo";
     if (this.failing.has(tool)) return { fail: "enoent" };
     if (tool === "gh") {
       const read = ghRead(args);
@@ -105,7 +105,7 @@ export class ControlWorld {
       const issue = this.issue();
       return restReply(read, { issues: [read.issue === null ? issue : { ...issue, number: read.issue }], prs: this.prs, owner: "nohdol97" });
     }
-    if (tool === "python3") return { ...CONTEXT, agentId: args[3] };
+    if (tool === "harness") return { ...CONTEXT, agentId: args[3] };
     const joined = args.join(" ");
     if (args[0] === "workspace" && args[1] === "ls") return this.wsLsFail.has(++this.wsLsCalls) ? { exitCode: 1 } : this.workspaces.map((w) => ({ ...WS_SHAPE, ...w }));
     if (args[0] === "workspace" && args[1] === "rename") return this.failing.has("workspace-rename") ? { exitCode: 1 } : "";
