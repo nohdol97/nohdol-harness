@@ -105,6 +105,8 @@ Persist multi-session work via `work-tracker` (GitHub Issue or `docs/backlog.md`
 
 ## 16. Code Minimalism — Product Code (ADR 017)
 
+**Language choice (ADR 076)**: Harness tools, scripts and tests use Rust only. Add no Python code or Python fallback. Keep existing Python commands only until their Rust replacements are verified. In sub-projects considering Python for new work, prefer Rust over Python and use Rust whenever feasible. If Python is necessary, record the specific runtime constraint or explicit user instruction. Do not bulk-rewrite existing project code.
+
 Climb **necessity → existing reuse → stdlib → native → installed dep → one line → minimal impl.** Every changed line traces to the request; never cut validation, security, error handling, tests, §3, or §13. Details: `docs/references/always-on-details.md#16-code-minimalism-details`.
 
 ## Change History

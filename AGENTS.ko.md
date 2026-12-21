@@ -1,6 +1,6 @@
 > ⚠️ 이 문서는 `AGENTS.md`를 읽기 쉽게 풀어쓴 한국어 다이제스트다. 직접 편집하지 않는다.
 > 원본이 바뀌면 같은 커밋에서 다시 만든다(ADR 030). 세부 판단은 영어 원본을 따른다.
-> source-hash: `7d3852f23550`
+> source-hash: `e17525eaf58d`
 
 # 루트 AGENTS.md 한국어 다이제스트 — 멀티 프로젝트 하네스
 
@@ -108,6 +108,8 @@
 **모델이 읽는 문서는 영어, 채팅과 사용자 문서는 한국어.** 채팅은 요청이 없으면 한국어만 쓴다(영문 병기 금지). 외부 PR/이슈는 전체 URL(같은 호스트면 `owner/repo#N`)로 표기하고 맨 `#N` 금지. 읽기 쉬운 설명 가이드·영문/한글 범위 표·가드: `docs/references/always-on-details.md#15-language--readable-explanation-details`. 영문 원본 수정 시 `AGENTS.ko.md`·`README.ko.md`를 함께 재생성한다(`integrity-check.py`가 드리프트 검사).
 
 ## 16. 코드 최소주의 — 제품 코드 (ADR 017)
+
+**언어 선택(ADR 076)** 하네스 도구·스크립트·테스트에는 Rust만 사용한다. Python 코드나 Python 폴백을 추가하지 않는다. 기존 Python 명령은 Rust 대체 구현을 검증할 때까지만 유지한다. 하위 프로젝트에서 새로 Python 사용을 검토할 때는 Python보다 Rust를 우선하고, Rust로 구현할 수 있으면 Rust를 사용한다. Python이 필요하면 구체적인 런타임 제약이나 사용자의 명시적 지시를 기록한다. 기존 프로젝트 코드를 일괄 재작성하지 않는다.
 
 **필요성 → 기존 재사용 → 표준 라이브러리 → 네이티브 → 설치 의존성 → 한 줄 → 최소 구현** 순으로 검토한다. 모든 변경 줄은 요청에 연결돼야 하며, 검증·보안·에러 처리·테스트·§3·§13은 절대 줄이지 않는다. 상세: `docs/references/always-on-details.md#16-code-minimalism-details`.
 

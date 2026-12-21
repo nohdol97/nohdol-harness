@@ -83,7 +83,6 @@ fn invoke(mut cmd: Command, input: &str) -> Output {
 }
 
 #[test]
-#[should_panic(expected = "C1 pending")]
 fn c1_policy() {
     let en = fs::read_to_string("AGENTS.md").unwrap();
     let ko = fs::read_to_string("AGENTS.ko.md").unwrap();
