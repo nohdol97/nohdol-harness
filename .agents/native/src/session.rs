@@ -47,7 +47,8 @@ fn index() -> Option<PathBuf> {
         config
             .join("projects")
             .join(slug(root.to_str()?.trim_start_matches(r"\\?\")))
-            .join("memory/MEMORY.md"),
+            .join("memory")
+            .join("MEMORY.md"),
     )
 }
 pub fn memory() -> ExitCode {

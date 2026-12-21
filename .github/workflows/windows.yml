@@ -21,4 +21,4 @@ jobs:
           cargo install --locked --path .agents/native --root .agents/native
           PASEO_AGENT_ID=3f6c1a2e-9b4d-4e7a-8c15-2d0b7e9f4a61 .agents/native/bin/harness.exe session-handoff paused | grep -x none
           .agents/native/bin/harness.exe integrity-check
-          cargo test --locked --manifest-path .agents/native/Cargo.toml --test handoff --test registration --test git_hooks
+          cargo test --locked --manifest-path .agents/native/Cargo.toml --test handoff --test registration --test git_hooks --test session

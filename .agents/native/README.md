@@ -1,6 +1,28 @@
 # 하네스 실행 파일 설치와 검사
 
-macOS와 Windows에서 최신 안정 Rust와 Cargo, Git을 준비한다. Windows에서는 Git Bash와 Rust 도구 체인용 링커가 필요하다. 하네스 루트에서 아래 명령으로 설치하거나 갱신한다. 사내 설치도 같은 경로를 사용한다. 추적 설정이나 전역 PATH를 바꿀 필요가 없다.
+macOS와 Windows에서 최신 안정 Rust와 Cargo, Git을 준비한다. Windows에서는 Git Bash와 Rust 도구 체인용 링커가 필요하다.
+
+## Windows x64 준비
+
+GitHub Actions Windows 실행기와 사내 Windows 11에서 빌드에 성공한 MSVC 호스트를 권장한다. 링커와 Windows SDK가 없으면 관리자 PowerShell에서 Visual Studio Build Tools를 설치한다.
+
+```powershell
+winget install --source winget --id Microsoft.VisualStudio.2022.BuildTools -e --accept-package-agreements --accept-source-agreements --override "--quiet --wait --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+```
+
+새로 Rust를 설치할 때는 일반 PowerShell에서 `rustup-init.exe`를 내려받은 폴더로 이동해 실행한다.
+
+```powershell
+.\rustup-init.exe -y --default-host x86_64-pc-windows-msvc --default-toolchain stable
+```
+
+2026-12-21 사내 Windows 11에서는 재부팅 없이 새 Git Bash에서 빌드할 수 있었다. 같은 PC의 GNU 호스트(`x86_64-pc-windows-gnu`, minimal 프로필)에서는 `rust-mingw`를 추가해도 `dlltool` 실행 단계에서 `CreateProcess`가 실패했다.
+
+이 PC의 사내 프록시에서 인증서 해지 확인이 실패해 [curl의 `--ssl-no-revoke`](https://curl.se/docs/manpage.html#--ssl-no-revoke)와 [Cargo의 `CARGO_HTTP_CHECK_REVOKE=false`](https://doc.rust-lang.org/cargo/reference/config.html#httpcheck-revoke)가 필요했다. 두 설정은 해지 확인을 끈다. 먼저 프록시와 인증서 설정을 점검하고, 사내 정책이 허용하는 경우에만 해당 명령 한 번에 한정한다.
+
+## 설치와 검사
+
+하네스 루트에서 아래 명령으로 설치하거나 갱신한다. 사내 설치도 같은 경로를 사용한다. 추적 설정이나 전역 PATH를 바꿀 필요가 없다.
 
 ```sh
 cargo install --locked --path .agents/native --root .agents/native

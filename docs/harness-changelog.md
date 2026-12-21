@@ -234,6 +234,7 @@
 
 | 날짜 | 변경 내용 | 대상 | 사유 |
 |---|---|---|---|
+| 2026-12-21 | memory-index 경로를 요소별로 조립하고 Windows 검사에 session 시험을 추가했다. MSVC 설치 절차와 rtk 줄바꿈 오류 시 훅 확인·보고 기준을 명시했다. | native, Windows 워크플로, Rust 전환 명세, harness-install | 사내 Windows 11 설치에서 확인한 세 건 반영 |
 | 2026-12-21 | [에픽 50](https://github.com/nohdol97/nohdol-harness/issues/50) Rust 전환 완료와 양 OS 검증 결과를 기록했다. | ADR 076·전환 명세 | C12 |
 | 2026-12-21 | [에픽 50](https://github.com/nohdol97/nohdol-harness/issues/50) T12 인계 시험의 파일 시각 변경에 필요한 쓰기 권한을 요청하고 Windows에서 한글·공백 경로 설치와 인계·등록·Git 게이트를 수동 검증하는 절차를 추가했다. | GitHub Actions | C12 |
 | 2026-12-21 | [에픽 50](https://github.com/nohdol97/nohdol-harness/issues/50) T11 추적 Python 파일 4개를 제거하고 설치·등록 경로와 Git 추적 파일의 재발 검사 R22를 추가했다. 관제 테스트가 Rust 명령을 확인한다. | 훅·무결성·설치 안내·관제 시험 | ADR 076 |
