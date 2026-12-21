@@ -234,6 +234,7 @@
 
 | 날짜 | 변경 내용 | 대상 | 사유 |
 |---|---|---|---|
+| 2026-12-21 | 관제 탭과 새로고침을 상단에 고정하고 본문만 스크롤 | relay-dashboard·사이드바 명세 SV-R15 | 긴 목록에서도 탭 전환 가능 |
 | 2026-12-21 | 우측 세션과 최신 세션이 일치하는 관제 카드에 배경색과 강조선 표시 | relay-dashboard·사이드바 명세 SV-R14 | 열린 세션의 에픽을 구분 |
 | 2026-12-21 | Claude Code 전용 등급 모델과 Pi·Codex의 자체 모델 선택 기준을 구분하고, 설정 화면이 없는 설치처의 관제 설정 파일 형식과 반영 시점을 문서화했다. | orchestrate, team-review, harness-install, always-on-details §9, 관제 README·스펙 R3·D48 | 다른 CLI의 모델을 잘못 파견하거나 설정 파일이 무시되는 문제 예방 |
 | 2026-12-21 | memory-index 경로를 요소별로 조립하고 Windows 검사에 session 시험을 추가했다. MSVC 설치 절차와 rtk 줄바꿈 오류 시 훅 확인·보고 기준을 명시했다. | native, Windows 워크플로, Rust 전환 명세, harness-install | 사내 Windows 11 설치에서 확인한 세 건 반영 |

@@ -46,12 +46,13 @@ export function RelayScreen({ theme, layout, navigation, activeAgentId }: Pick<P
   const overview = useOverview().data;
   const now = Date.now();
   const common = { colors, compact: layout.compact, now, navigation };
+  const padding = layout.compact ? 12 : 24;
   // F-H3 (B1): one freshness mark per source, over every value the overview read.
   const values = overview ? overviewValues(overview) : [];
   const marks = (["github", "paseo"] as const).map((source) => values.filter((v) => v.source === source)).filter((v) => v.length > 0);
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: colors.surface0 }} contentContainerStyle={{ gap: 12, padding: layout.compact ? 12 : 24 }}>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+    <View style={{ flex: 1, backgroundColor: colors.surface0 }}>
+      <View style={{ padding, paddingBottom: 0, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
         <Text accessibilityRole="header" style={{ color: colors.foreground, fontSize: 20, fontWeight: "700" }}>{TITLE}</Text>
         <Tab entry={ACTION_ICON.overview} active={tab === "overview"} onPress={() => setTab("overview")} colors={colors} />
         <Tab entry={ACTION_ICON.epic} active={tab === "epic"} disabled={!selected} onPress={() => setTab("epic")} colors={colors} />
@@ -71,17 +72,19 @@ export function RelayScreen({ theme, layout, navigation, activeAgentId }: Pick<P
           <ToneIcon entry={ACTION_ICON.refresh} colors={colors} />
         </Pressable>
       </View>
-      {tab === "overview" ? <Overview {...common} activeAgentId={activeAgentId} ui={overviewUi} onUi={setOverviewUi} onOpen={open} onOpenApprovals={() => setTab("approvals")} /> : null}
-      {tab === "epic" && selected ? (
-        <EpicDetail {...common} repo={selected.repo} issue={selected.issue} onOpenApprovals={() => setTab("approvals")} onParallel={(task) => setParallel({ ...selected, task })} remainingOnly={remainingOnly} onRemainingOnly={setRemainingOnly}>
-          {parallel && parallel.repo === selected.repo && parallel.issue === selected.issue ? (
-            <ParallelSession key={parallel.task} {...common} {...parallel} onClose={() => setParallel(null)} />
-          ) : null}
-        </EpicDetail>
-      ) : null}
-      {tab === "approvals" ? <Approvals {...common} onOpenEpic={open} /> : null}
-      {tab === "prs" ? <MyPrs colors={colors} compact={layout.compact} now={now} filter={prFilter} onFilter={setPrFilter} /> : null}
-    </ScrollView>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 12, padding }}>
+        {tab === "overview" ? <Overview {...common} activeAgentId={activeAgentId} ui={overviewUi} onUi={setOverviewUi} onOpen={open} onOpenApprovals={() => setTab("approvals")} /> : null}
+        {tab === "epic" && selected ? (
+          <EpicDetail {...common} repo={selected.repo} issue={selected.issue} onOpenApprovals={() => setTab("approvals")} onParallel={(task) => setParallel({ ...selected, task })} remainingOnly={remainingOnly} onRemainingOnly={setRemainingOnly}>
+            {parallel && parallel.repo === selected.repo && parallel.issue === selected.issue ? (
+              <ParallelSession key={parallel.task} {...common} {...parallel} onClose={() => setParallel(null)} />
+            ) : null}
+          </EpicDetail>
+        ) : null}
+        {tab === "approvals" ? <Approvals {...common} onOpenEpic={open} /> : null}
+        {tab === "prs" ? <MyPrs colors={colors} compact={layout.compact} now={now} filter={prFilter} onFilter={setPrFilter} /> : null}
+      </ScrollView>
+    </View>
   );
 }
 

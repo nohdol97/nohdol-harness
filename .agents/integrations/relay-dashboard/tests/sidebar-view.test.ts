@@ -66,6 +66,16 @@ test("SV-C3 (SV-R2·R3): the sidebar view draws the compact body even when layou
   const refresh = (r: typeof view) => parentOf(r.root, all(r.root).find((n) => n.label === "지금 다시 읽기")!)!;
   assert.ok(refresh(view).children.every((k) => k.style.flex !== "1"), "sidebar view: no spacer in the header row");
   assert.ok(refresh(wide).children.some((k) => k.style.flex === "1"), "screen: spacer present");
+  // SV-C13: the same fixed header sits above the scrolling project list in both layouts.
+  for (const screen of [view, wide]) {
+    const body = screen.byType("ScrollView")[0];
+    const header = refresh(screen);
+    assert.ok(!all(body).includes(header), "refresh stays outside the scrolling body");
+    for (const label of ["전체 현황", "에픽 상세", "승인 대기함", "내 PR"]) {
+      assert.ok(all(header).some((n) => n.label?.startsWith(label)), label);
+    }
+    assert.ok(all(body).some((n) => n.testID?.startsWith("section:")), "project list scrolls");
+  }
   assert.equal(view.byType("Text").some((t) => t.text === "이어달리기 관제"), true, "same body as the screen: its title");
 });
 
