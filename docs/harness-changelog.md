@@ -234,6 +234,7 @@
 
 | 날짜 | 변경 내용 | 대상 | 사유 |
 |---|---|---|---|
+| 2026-12-21 | Claude Code 전용 등급 모델과 Pi·Codex의 자체 모델 선택 기준을 구분하고, 설정 화면이 없는 설치처의 관제 설정 파일 형식과 반영 시점을 문서화했다. | orchestrate, team-review, harness-install, always-on-details §9, 관제 README·스펙 R3·D48 | 다른 CLI의 모델을 잘못 파견하거나 설정 파일이 무시되는 문제 예방 |
 | 2026-12-21 | memory-index 경로를 요소별로 조립하고 Windows 검사에 session 시험을 추가했다. MSVC 설치 절차와 rtk 줄바꿈 오류 시 훅 확인·보고 기준을 명시했다. | native, Windows 워크플로, Rust 전환 명세, harness-install | 사내 Windows 11 설치에서 확인한 세 건 반영 |
 | 2026-12-21 | [에픽 50](https://github.com/nohdol97/nohdol-harness/issues/50) Rust 전환 완료와 양 OS 검증 결과를 기록했다. | ADR 076·전환 명세 | C12 |
 | 2026-12-21 | [에픽 50](https://github.com/nohdol97/nohdol-harness/issues/50) T12 인계 시험의 파일 시각 변경에 필요한 쓰기 권한을 요청하고 Windows에서 한글·공백 경로 설치와 인계·등록·Git 게이트를 수동 검증하는 절차를 추가했다. | GitHub Actions | C12 |

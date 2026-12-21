@@ -71,6 +71,20 @@ relay-dashboard/
 
 설정 스키마는 `shared/settings.ts`(id `relay`, scope `host`), 검증은 `server/config.ts`다. 키는 `harnessRoot`·`paseoCli`·`autoParallel` 셋뿐이고, 저장소 목록과 신뢰 로그인은 설정이 아니라 `REGISTRY.md`에서 읽는다(아래 「관제 저장소」, 스펙 R77). 값은 Paseo 앱의 플러그인 설정 화면에서 넣는다 — `.agents/native/bin/harness setup`는 설정을 쓰지 않고 넣을 값만 출력한다(공식 CLI 쓰기 경로가 없음, 스펙 D48). T8a 실측에서 저장 위치는 `~/.paseo/plugin-settings/nohdol-relay-dashboard/relay.json`이었다.
 
+**설정 화면이 없을 때**는 데몬이 사용하는 `~/.paseo/plugin-settings/<플러그인 id>/<설정 id>.json`에 직접 저장한다. 위 경로의 상위 폴더가 없으면 만들고, 기존 파일이 있으면 `autoParallel` 등 다른 값을 보존한다. `version`은 설정 정의의 버전(현재 `1`)이다. 아래 Windows 예시의 두 경로를 설치 도우미가 출력한 절대 경로로 바꾼다. JSON에서 역슬래시는 두 번 쓴다.
+
+```json
+{
+  "version": 1,
+  "values": {
+    "harnessRoot": "C:\\work\\nohdol-harness",
+    "paseoCli": "C:\\Users\\user\\AppData\\Roaming\\npm\\paseo.cmd"
+  }
+}
+```
+
+Paseo 데몬 0.22.2의 `PluginSettingsStore`는 키를 최상위에 바로 쓰면 래퍼 검증에서 `invalid`로 처리한다. 화면에서는 설정이 비어 있을 때와 같아 보인다. 읽기 RPC마다 파일을 다시 읽고 내용에서 `revision`을 계산하므로, 올바르게 저장하면 플러그인 재로드나 데몬 재시작 없이 다음 폴링에 반영된다.
+
 | 키 | 형식 | 기본값 | 검증(틀리면 그 영역만 「설정 필요」) |
 |---|---|---|---|
 | `harnessRoot` | 문자열 | 없음(비면 「harnessRoot 설정 필요」) | 절대 경로이고 그 아래 `AGENTS.md`와 `.agents/native/bin/harness[.exe]`가 파일로 있어야 함 |
@@ -200,6 +214,8 @@ Windows에서는 `harness.exe`로 실행하고, `paseo`가 `PATH`에 없으면 �
 4. `paseo plugin ls --json`에 이 플러그인이 없으면 `paseo plugin install <이 디렉터리>`. 설치 출처(`installation.identity`)가 이 디렉터리면 건너뛰고, 다른 출처면 아무것도 바꾸지 않는다.
 5. 화면 설정에 넣을 `harnessRoot`·`paseoCli` 값과, 「관제 저장소」 절에 넣을 후보를 출력한다 — 하네스 루트와 `<harnessRoot>/project/*/`(점 이름 제외, `.git`이 디렉터리)의 `origin`을 위 「관제 저장소」의 규칙으로 읽어(호스트는 거르지 않는다 — GitHub 호스트인지는 설치 인터뷰가 정한다) 하네스 루트부터, 이어서 디렉터리 이름 순으로 `관제 저장소 후보 — <저장소> (<출처>)`를 1줄씩(같은 저장소는 처음 1번만), 후보가 없으면 `관제 저장소 후보 없음`. `REGISTRY.md`는 쓰지 않는다 — 절은 `harness-install` 3j가 쓴다(스펙 R79·D113).
 6. `paseo plugin ls --json`을 다시 읽어 이 플러그인이 `enabled: true`, `status: "running"`, `error` 없음, 출처가 이 디렉터리일 때만 `등록 확인 — nohdol-relay-dashboard 켜짐, 오류 없음`과 0. 아니면 `등록 확인 실패 — <사유>`와 1이다. 이 확인이 Paseo 버전 호환성의 실제 관문이다(매니페스트에 상한이 없다).
+
+등록 확인 후 출력된 두 경로를 앱의 플러그인 설정에 입력한다. 입력 화면이 보이지 않으면 [설정 키](#설정-키)의 예시대로 `relay.json`을 직접 만든다.
 
 **하지 않는 일**: `plugin remove`·재설치·`plugin update`는 실행하지 않는다 — `remove`가 플러그인 설정(`plugin-settings/<id>`)까지 지우기 때문이다. 다른 출처에 설치돼 있으면 사용자가 직접 정리해야 한다. 플러그인 설정을 쓰지 않고, `config.json`의 다른 키와 다른 플러그인은 건드리지 않으며, 셸을 거치지 않는다(`subprocess.run(..., shell=False)`, 시간 제한 120초).
 
