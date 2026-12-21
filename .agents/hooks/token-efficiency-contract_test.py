@@ -161,7 +161,7 @@ class TokenEfficiencyContractTest(unittest.TestCase):
     def test_survey_routes_to_collection_and_watch(self):
         base = ".agents/skills/orchestrate/"
         survey = read(base + "references/inflight-survey.md")
-        self.assertIn(base + "scripts/inflight.py", survey)
+        self.assertIn(".agents/native/bin/harness inflight", survey)
         self.assertIn("wait-and-watch.md", survey)
         self.assertIn("unverified", survey)
         self.assertNotIn("Fingerprint only release signals", survey)

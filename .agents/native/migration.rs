@@ -129,7 +129,6 @@ fn c3_session() {
 }
 
 #[test]
-#[should_panic(expected = "C4 pending")]
 fn c4_survey() {
     let f = Fixture::new("C4");
     f.git(&["init", "-q"]);
