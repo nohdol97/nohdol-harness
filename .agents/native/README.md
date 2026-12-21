@@ -8,7 +8,7 @@ cargo test --locked --manifest-path .agents/native/Cargo.toml --test gate --test
 cargo test --locked --release --manifest-path .agents/native/Cargo.toml --test gate benchmark -- --ignored --nocapture
 ```
 
-첫 명령은 로컬에 `.agents/native/bin/harness`를 만든다. Windows에서는 파일명 끝에 `.exe`가 붙는다. 설치가 실패하면 등록을 바꾸지 말고 빌드 오류를 해결한 뒤 재실행한다. 실행 파일이 없으면 진단 알림과 모델 등급·질문 게이트를 건너뛴다. 이관 중인 다른 훅에는 기존 실행 환경이 필요하다.
+첫 명령은 로컬에 `.agents/native/bin/harness`를 만든다. Windows에서는 파일명 끝에 `.exe`가 붙는다. 설치가 실패하면 등록을 바꾸지 말고 빌드 오류를 해결한 뒤 재실행한다. 실행 파일이 없으면 진단 알림과 모델 등급·질문 게이트를 건너뛴다. Git 게이트도 실행 파일이 필요하므로 설치 직후 아래 무결성 검사를 실행한다.
 
 두 번째 명령으로 두 CLI의 등록과 임시 프로젝트 동작을 확인한 뒤 성능을 측정한다. 측정은 각 경우에 준비 실행 한 번을 제외하고 31회씩 진행한다. 환경 변수 `HARNESS_RUNS`로 양의 정수를 지정할 수 있다. 결과는 프로세스 실행 시간의 중앙값과 95백분위수이며 단위는 밀리초다.
 
@@ -66,3 +66,5 @@ cargo test --locked --manifest-path .agents/native/Cargo.toml --test contracts
 ```
 
 실패 항목이 있으면 종료 코드가 1이다. 심링크를 쓰지 않는 환경에서는 R1·R2를 건너뛴다. R20이 SKIP이면 해당 설치처의 모델 목록과 누락된 등급을 확인한다.
+
+R22는 Git 추적 파일과 CLI 등록, Git 훅, 설치 안내에서 이전 실행 환경에 대한 의존을 검사한다. Git 정보가 없는 배포 사본에서는 추적 목록만 생략한다.

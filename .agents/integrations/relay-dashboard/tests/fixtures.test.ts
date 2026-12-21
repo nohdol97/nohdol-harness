@@ -7,7 +7,7 @@ import { HERE } from "./helpers";
 
 const FIXTURES = join(HERE, "fixtures");
 
-test("C9: epicLabel matches the shared fixture the Python epic_label() passes, hex only", () => {
+test("C9: epicLabel matches the shared fixture the Rust helper passes, hex only", () => {
   const { cases } = JSON.parse(readFileSync(join(FIXTURES, "epic-label-encoding.json"), "utf8"));
   assert.ok(cases.length >= 3);
   for (const { epic, hex } of cases) {
@@ -22,7 +22,7 @@ test("C34: every measured paseo/gh/helper fixture names the command it came from
   assert.ok(measured.length >= 6, `measured fixtures: ${measured}`);
   for (const name of measured) {
     const { _source: source } = JSON.parse(readFileSync(join(FIXTURES, name), "utf8"));
-    const tool = name.startsWith("session-handoff") ? "python3 .agents/hooks/session-handoff.py " : `${name.split("-")[0]} `;
+    const tool = name.startsWith("session-handoff") ? ".agents/native/bin/harness session-handoff " : `${name.split("-")[0]} `;
     assert.ok(typeof source?.command === "string" && source.command.startsWith(tool), `${name}: command`);
     assert.match(source.measuredAt, /^\d{4}-\d{2}-\d{2}$/, `${name}: measuredAt`);
   }

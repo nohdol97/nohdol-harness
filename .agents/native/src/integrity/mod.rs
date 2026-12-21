@@ -59,10 +59,11 @@ fn fixture() -> Temp {
         "CLAUDE.md",
         ".gitignore",
         "docs/README.md",
-        ".claude/settings.json",
-        ".codex/config.toml",
         ".agents/skills/README.ko.md",
-    ] {
+    ]
+    .into_iter()
+    .chain(LAUNCH_FILES)
+    {
         copy(&src.join(file));
     }
     for dir in [
@@ -313,7 +314,14 @@ pub fn main() -> ExitCode {
     };
     let root = root.canonicalize().unwrap_or(root);
     let mut r = Report::default();
-    for check in [structure::check, adr, views, hooks::check, models] {
+    for check in [
+        structure::check,
+        adr,
+        views,
+        hooks::check,
+        models,
+        rust_only,
+    ] {
         if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| check(&root, &mut r))).is_err()
         {
             r.fail("R9", "check crashed")
@@ -336,4 +344,56 @@ pub fn main() -> ExitCode {
         root.display()
     );
     ExitCode::from(u8::from(!r.failures.is_empty()))
+}
+
+const LAUNCH_FILES: [&str; 13] = [
+    ".claude/settings.json",
+    ".codex/config.toml",
+    ".pi/APPEND_SYSTEM.md",
+    ".agents/skills/harness-install/SKILL.md",
+    ".agents/native/README.md",
+    "README.md",
+    ".agents/githooks/commit-msg",
+    ".agents/githooks/pre-push",
+    ".agents/githooks/pre-commit",
+    ".agents/githooks/post-merge",
+    ".agents/githooks/post-commit",
+    ".agents/githooks/post-checkout",
+    ".agents/githooks/prepare-commit-msg",
+];
+
+fn rust_only(root: &Path, r: &mut Report) {
+    let label = "R22 Rust only";
+    let start = r.failures.len();
+    // Only the index defines harness ownership. Local and project files can be Python.
+    if root.join(".git").exists() {
+        match std::process::Command::new("git")
+            .current_dir(root)
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .env_remove("GIT_INDEX_FILE")
+            .args(["ls-files", "-z", "--", ":(icase)*.py", ":(icase)*.pyw"])
+            .output()
+        {
+            Ok(out) if out.status.success() => {
+                for file in out.stdout.split(|b| *b == 0).filter(|p| !p.is_empty()) {
+                    r.fail(label, String::from_utf8_lossy(file));
+                }
+            }
+            _ => r.fail(label, "git ls-files failed"),
+        }
+    } else {
+        r.skip("R22 index", "no Git checkout");
+    }
+    let forbidden = Regex::new(r"(?i)\b(?:pythonw?[0-9.]*|pypy[0-9.]*|py|pip[0-9.]*)\b").unwrap();
+    for file in LAUNCH_FILES {
+        match fs::read_to_string(root.join(file)) {
+            Ok(text) if forbidden.is_match(&text) => r.fail(label, file),
+            Err(e) => r.fail(label, format!("{file}: {e}")),
+            _ => {}
+        }
+    }
+    if r.failures.len() == start {
+        r.pass(label);
+    }
 }

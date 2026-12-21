@@ -227,7 +227,6 @@ fn c10_integrity() {
 }
 
 #[test]
-#[should_panic(expected = "C11 pending")]
 fn c11_no_python() {
     let tracked = Command::new("git")
         .args(["ls-files", "-z", "--", "*.py"])

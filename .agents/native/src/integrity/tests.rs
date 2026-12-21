@@ -79,3 +79,40 @@ fn model_sections() {
         assert_eq!(check(&format!("{base}{line}")).failures.len(), 1);
     }
 }
+
+#[test]
+fn rust_only_boundary() {
+    let t = fixture();
+    let root = &t.root;
+    let git = |args: &[&str]| {
+        assert!(std::process::Command::new("git")
+            .current_dir(root)
+            .args(args)
+            .status()
+            .unwrap()
+            .success())
+    };
+    git(&["init", "-q"]);
+    fs::write(root.join("한 글.PY"), "").unwrap();
+    let mut r = Report::default();
+    rust_only(root, &mut r);
+    assert!(r.failures.is_empty(), "{:?}", r.failures);
+    git(&["add", "-f", "--", "한 글.PY"]);
+    fs::write(
+        root.join(".codex/config.toml"),
+        r#"command = 'C:\Tools\Python3.exe -V'"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join(".agents/skills/harness-install/SKILL.md"),
+        "uv run helper.py",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join(".agents/githooks")).unwrap();
+    fs::write(root.join(".agents/githooks/post-merge"), "py -3 -V").unwrap();
+    rust_only(root, &mut r);
+    let errors = r.failures.join(" ");
+    for name in ["한 글.PY", "config.toml", "SKILL.md", "post-merge"] {
+        assert!(errors.contains(name), "{errors}");
+    }
+}
