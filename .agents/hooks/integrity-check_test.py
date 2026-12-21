@@ -364,6 +364,16 @@ class TestIntegrityCheck(unittest.TestCase):
         self.assertIn("model", out.lower())
 
     # --- R5 MOC 정합 (양방향) ---
+    def test_moc_directory_cannot_stand_in_for_a_document(self):
+        os.mkdir(os.path.join(self.root, "docs/specs/folder.md"))
+        code, out = run_check(self.root)
+        self.assertEqual(code, 0, out)
+        with open(os.path.join(self.root, "docs/README.md"), "a", encoding="utf-8") as f:
+            f.write("- [folder](specs/folder.md)\n")
+        code, out = run_check(self.root)
+        self.assertEqual(code, 1, out)
+        self.assertIn("index row has no file: specs/folder.md", out)
+
     def test_moc_orphan_file_fails(self):
         # 파일은 있는데 인덱스에 없음
         write(os.path.join(self.root, "docs/adr/002-new.md"), "# 002\n")

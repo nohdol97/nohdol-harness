@@ -334,7 +334,9 @@ def check_moc(root):
         d = os.path.join(docs, sub)
         if not os.path.isdir(d):
             continue
-        files = {fn for fn in os.listdir(d) if fn.endswith(".md") and fn != "README.md"}
+        with os.scandir(d) as entries:
+            files = {e.name for e in entries
+                     if e.name.endswith(".md") and e.name != "README.md" and e.is_file()}
         linked = set(re.findall(r"%s/([^)\s]+\.md)" % sub, readme_text))
         for orphan in sorted(files - linked):
             out.append(("R5 MOC %s" % sub, FAIL, "file not in index: %s/%s" % (sub, orphan)))
