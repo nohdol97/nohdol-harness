@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=\"$CLAUDE_PROJECT_DIR/.agents/hooks/gate-reminder.py\"; [ -r \"$f\" ] || exit 0; for p in python3 python py; do \"$p\" -c \"\" >/dev/null 2>&1 && exec \"$p\" \"$f\" --record; done; exit 0"
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.agents/hooks/gate-reminder.py\"; [ -r \"$f\" ] || exit 0; for p in python3 python py; do command -v \"$p\" >/dev/null 2>&1 && \"$p\" -S \"$f\" --record 2>/dev/null && exit 0; done; exit 0"
           }
         ]
       }
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=\"$CLAUDE_PROJECT_DIR/.agents/hooks/gate-reminder.py\"; [ -r \"$f\" ] || exit 0; for p in python3 python py; do \"$p\" -c \"\" >/dev/null 2>&1 && exec \"$p\" \"$f\" --check; done; exit 0"
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.agents/hooks/gate-reminder.py\"; [ -r \"$f\" ] || exit 0; for p in python3 python py; do \"$p\" -S -c \"\" >/dev/null 2>&1 && exec \"$p\" -S \"$f\" --check; done; exit 0"
           }
         ]
       },

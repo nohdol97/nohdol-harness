@@ -58,6 +58,41 @@ class RecordTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    @unittest.skipUnless(os.name == "posix" and sys.version_info >= (3, 11), "POSIX shell and TOML")
+    def test_registered_launchers(self):
+        import tomllib
+        from pathlib import Path
+
+        root = Path(HOOK).parents[2]
+        work = Path(self.dir)
+        (work / ".agents").mkdir()
+        (work / ".agents/hooks").symlink_to(Path(HOOK).parent)
+        launcher = work / "python3"
+        launcher.write_text('#!/bin/sh\necho "$@" >> calls\nexec "$REAL_PYTHON" "$@"\n')
+        launcher.chmod(0o755)
+        env = dict(os.environ, PATH=self.dir, REAL_PYTHON=sys.executable, CLAUDE_PROJECT_DIR=self.dir)
+        for cli, config in [
+            ("claude", json.loads((root / ".claude/settings.json").read_bytes())),
+            ("codex", tomllib.loads((root / ".codex/config.toml").read_text(encoding="utf-8"))),
+        ]:
+            def invoke(event, payload, path=self.dir):
+                command, = [h["command"] for group in config["hooks"][event]
+                            for h in group["hooks"] if "gate-reminder.py" in h["command"]]
+                return subprocess.run(["/bin/sh", "-c", command], input=json.dumps(payload),
+                                      text=True, capture_output=True, timeout=30, cwd=work,
+                                      env=dict(env, PATH=path)).returncode
+
+            calls = work / "calls"
+            calls.write_text("")
+            self.assertEqual(invoke("PostToolUse", bash_event("kubectl get pods", cli)), 0)
+            self.assertEqual(len(calls.read_text().splitlines()), 1)
+            self.assertEqual(read_state(self.dir, cli), "diag")
+            edit = edit_event("project/app/main.py", cli)
+            self.assertEqual(invoke("PreToolUse", edit, "/nonexistent"), 0)
+            self.assertEqual(invoke("PreToolUse", edit), 2)
+            self.assertEqual(invoke("PreToolUse", edit), 0)
+
+
     def test_diag_command_arms_state(self):
         """R1: kubectl 등 진단 명령 → 상태 파일 'diag'."""
         r = run_hook("--record", bash_event("kubectl get pods -n live-editor"), self.dir)

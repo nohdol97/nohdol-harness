@@ -28,11 +28,14 @@
 - R3 (check-통과): 상태 파일이 없거나 `reminded`면 exit 0. Claude형 `file_path`·`notebook_path`와 Codex형 `apply_patch.command`의 Add/Update/Delete/Move 경로를 모두 읽는다. 모든 대상이 `_workspace` 또는 시스템 임시 경로(`/tmp/` 등)면 상태를 소모하지 않고 exit 0; 하나라도 제품 경로면 R2로 차단한다.
 - R4 (fail-open): stdin JSON 파싱 실패, session_id 부재, 상태 디렉토리 쓰기 실패 등 모든 예외에서 exit 0. stdio는 `_common.utf8_stdio()`로 재구성(유실 시 no-op 폴백).
 - R5 (정리): record 시 7일 초과 상태 파일을 기회적으로 삭제한다(mtime 기준, 실패 무시) — 세션 잔재가 누적되지 않게.
-- R6 (등록): `.claude/settings.json`에 PostToolUse(matcher `Bash`, `--record`)·PreToolUse(matcher `Edit|Write|MultiEdit|NotebookEdit`, `--check`)로 등록하고, 기존 훅과 같은 python 탐색 래퍼(`for p in python3 python py; ... exec`)를 쓴다 — python 부재 시 exit 0(fail-open). Codex는 `.codex/config.toml` 인라인 PostToolUse·PreToolUse에 `$PWD` 경로로 등록한다(ADR 031). 래퍼 앞에는 R7의 존재 가드를 둔다.
+- R6 (등록): `.claude/settings.json`에 PostToolUse(matcher `Bash`, `--record`)·PreToolUse(matcher `Edit|Write|MultiEdit|NotebookEdit`, `--check`)로 등록하고, `python3 → python → py` 순서로 탐색한다 — python 부재 시 exit 0(fail-open). Codex는 `.codex/config.toml` 인라인 PostToolUse·PreToolUse에 `$PWD` 경로로 등록한다(ADR 031). 래퍼 앞에는 R7의 존재 가드를 둔다.
 - R7 (등록 존재 가드): 두 등록 모두 `f="<기준 경로>/.agents/hooks/gate-reminder.py"; [ -r "$f" ] || exit 0;`로 시작하고 탐색 래퍼는 확인한 `"$f"`를 실행한다. 이유: 경로가 안 풀리면(빈 `CLAUDE_PROJECT_DIR`, Codex `$PWD`가 루트 아님, 파일 유실·권한) 인터프리터가 exit 2로 죽고, PreToolUse에서 그 값은 도구 호출 차단이다 — R4의 fail-open 훅이 **모든 Edit/Write를 막는** fail-closed로 뒤집힌다(2026-11-27 하네스 전수 점검 C-07 — 가드 없는 `--check`가 빈 `CLAUDE_PROJECT_DIR`에서 rc=2 실측). tier-gate 스펙 R11과 같은 형태이며, 등록 형태의 회귀는 integrity-check R18·R21(스펙 2026-07-19-integrity-check-script 4b)이 맡는다.
 - R8 (입력 디코딩): `--record`·`--check` 모두 stdin을 읽기 전에 `_common.utf8_stdio()`로 stdin을 UTF-8(errors=replace)로 재구성한다 — cp949 로케일에서 한글이 든 진단 명령의 판독이 실패하면 R4 fail-open으로 전환점을 놓친다(2026-11-27 하네스 전수 점검 C-05). 훅 자체 코드는 그대로이고 `_common` 단일 원본이 stdin을 포함하게 됐다(스펙 2026-07-15-hooks-common-bootstrap R1).
 
+- R9 (기동 비용): 두 CLI 모두 표준 라이브러리만 쓰는 이 훅에 Python의 `-S`를 적용한다. 정상적인 기록은 별도 기동 검사 없이 한 번만 실행한다. 기록 실패 시 다음 후보를 시도한다. 편집 전에는 기동 검사 후 exec로 차단 코드 2를 그대로 전달한다.
+
 ## 완료 기준
+- [x] 두 등록 설정에서 정상 기록 시 Python 실행 1회, 진단 뒤 첫 편집 차단과 재시도 통과, Python 부재 시 통과를 확인한다. 같은 입력으로 변경 전후 중앙값을 비교한다 (R9).
 
 - [x] 진단 명령 record → 상태 파일 `diag` 생성; 비진단 명령은 미생성 (R1)
 - [x] `diag` 상태에서 제품 코드 경로 check → exit 2 + stderr에 게이트 지시 + 상태 `reminded` (R2)
@@ -54,3 +57,4 @@
 | 2026-07-25 | Codex 등록을 인라인 config로 전환하고 Pre·PostToolUse 입력·exit 2 차단 실측 완료 | 비목표·R6·완료 기준 | ADR 031, Codex CLI 0.145.0 macOS 런타임 검증 |
 | 2026-07-25 | Codex `apply_patch.command` 대상 경로 파싱과 단독/혼합 회귀 3종 추가 | R3·완료 기준·훅 | 독립 reviewer F1 — `_workspace` patch가 one-shot 상태를 소모해 후속 제품 수정을 무차단하던 회귀 차단 |
 | 2026-11-27 | 등록 존재 가드 R7·stdin 디코딩 R8 신설, 완료 기준 2건 추가 | R6·R7·R8·완료 기준, `.claude/settings.json`, `.codex/config.toml`, `gate-reminder_test.py` | 하네스 전수 점검 — C-07: 가드 없는 `--check` 등록이 빈 `CLAUDE_PROJECT_DIR`에서 rc=2로 모든 Edit/Write를 막음(실측). C-05: cp949 stdin 디코딩이 한글 진단 명령 판독을 깸 |
+| 2026-12-21 | 기록 시 중복 기동 제거와 site 초기화 생략 | R6·R9 및 양쪽 등록 | 반복 호출 지연 감소 |
