@@ -605,7 +605,7 @@ class TestIntegrityCheck(unittest.TestCase):
         # R18 고유 문구로 고정한다 — 게이트 이름만 보면 같은 출력 안의 R20·R21
         # 줄이 어서션을 대신 충족시켜, `CODEX_HOOK_COMMANDS`에서 해당 항목을
         # 지우는 변이가 초록으로 통과한다(독립 검증 2026-08-07 C-03).
-        self.assertIn("PreToolUse command missing contract: tier-gate.py", out)
+        self.assertIn("PreToolUse command missing contract: tier-gate", out)
 
     def test_claude_settings_missing_tier_gate_fails(self):
         """R21: `.claude/settings.json`에서 발행 게이트 등록이 사라지면 FAIL한다.
@@ -623,7 +623,7 @@ class TestIntegrityCheck(unittest.TestCase):
         write(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
         code, out = run_check(self.root)
         self.assertEqual(code, 1, out)
-        self.assertIn("FAIL R21 Claude hooks tier-gate.py", out)
+        self.assertIn("FAIL R21 Claude hooks tier-gate", out)
 
     def test_claude_settings_missing_pending_gate_fails(self):
         """R21: the AskUserQuestion gate has no Codex mirror, so R21 is the only check that
@@ -645,13 +645,13 @@ class TestIntegrityCheck(unittest.TestCase):
                 code, out = run_check(self.root)
                 write(settings_path, original)
                 self.assertEqual(code, 1, out)
-                self.assertIn("FAIL R21 Claude hooks pending-gate.py", out)
+                self.assertIn("FAIL R21 Claude hooks pending-gate", out)
                 self.assertIn(detail, out)
 
     def test_claude_settings_intact_passes_r21(self):
         code, out = run_check(self.root)
-        self.assertIn("PASS R21 Claude hooks tier-gate.py", out)
-        self.assertIn("PASS R21 Claude hooks pending-gate.py", out)
+        self.assertIn("PASS R21 Claude hooks tier-gate", out)
+        self.assertIn("PASS R21 Claude hooks pending-gate", out)
         # `gate-reminder`는 PreToolUse·PostToolUse 양쪽에 필수라 PASS 줄이 둘이다.
         # `assertIn`으로 두면 한쪽을 지워도 다른 쪽이 어서션을 충족시켜 변이가
         # 살아남는다 — 개수로 고정한다(독립 검증 2026-08-07 C-02).
@@ -677,7 +677,7 @@ class TestIntegrityCheck(unittest.TestCase):
         self._edit_claude_settings(mutate)
         code, out = run_check(self.root)
         self.assertEqual(code, 1, out)
-        self.assertIn("FAIL R21 Claude hooks tier-gate.py", out)
+        self.assertIn("FAIL R21 Claude hooks tier-gate", out)
         self.assertIn("PreToolUse matcher missing: Agent", out)
 
     def test_claude_settings_dropped_check_mode_fails(self):
@@ -701,7 +701,7 @@ class TestIntegrityCheck(unittest.TestCase):
         self._edit_claude_settings(mutate)
         code, out = run_check(self.root)
         self.assertEqual(code, 1, out)
-        self.assertIn("FAIL R21 Claude hooks tier-gate.py", out)
+        self.assertIn("FAIL R21 Claude hooks tier-gate", out)
         self.assertIn("FAIL R21 Claude hooks gate-reminder", out)
 
     def test_every_claude_command_needs_the_existence_guard(self):

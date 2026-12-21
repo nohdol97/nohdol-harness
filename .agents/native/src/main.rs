@@ -2,6 +2,8 @@ mod daemon;
 mod worklog;
 mod session;
 mod gate_reminder;
+mod pending_gate;
+mod tier_gate;
 mod suite_slot;
 mod diagram;
 use std::{env, process::ExitCode};
@@ -13,6 +15,8 @@ fn main() -> ExitCode {
         Some("memory-index") => session::memory(),
         Some("statusline") => session::statusline(),
         Some("gate-reminder") => gate_reminder::main(),
+        Some("pending-gate") => pending_gate::main(),
+        Some("tier-gate") => tier_gate::main(),
         Some("suite-slot") => suite_slot::main(),
         Some("diagram-check") => diagram::main(),
         _ => {

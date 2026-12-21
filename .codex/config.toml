@@ -30,7 +30,7 @@ matcher = "Agent|Task|spawn_agent"
 
 [[hooks.PreToolUse.hooks]]
 type = "command"
-command = "f=\"$PWD/.agents/hooks/tier-gate.py\"; [ -r \"$f\" ] || exit 0; for p in python3 python py; do \"$p\" -c \"\" >/dev/null 2>&1 && exec \"$p\" \"$f\"; done; exit 0"
+command = "f=\"$PWD/.agents/native/bin/harness\"; [ -x \"$f\" ] || f=\"$f.exe\"; [ -x \"$f\" ] || exit 0; exec \"$f\" tier-gate"
 
 [[hooks.SessionStart]]
 matcher = "startup|resume|clear"

@@ -186,7 +186,6 @@ fn c6_git() {
 }
 
 #[test]
-#[should_panic(expected = "C7 pending")]
 fn c7_dispatch() {
     let f = Fixture::new("C7");
     let mut cmd = f.command(&["pending-gate"]);

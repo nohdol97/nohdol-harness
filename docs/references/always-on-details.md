@@ -50,7 +50,7 @@
 
 - Apply the reasoning-effort column only where the CLI exposes a per-call effort parameter; otherwise the subagent inherits session effort. Set effort per call, never in agent definition files (`.codex/agents/*.toml` must not pin `model_reasoning_effort`), using relative grades (ADR 005).
 - Explore may lower effort because the next step checks its facts; implementation and review errors persist into costlier rework.
-- **`tier-gate`** (`.agents/hooks/tier-gate.py`, PreToolUse):
+- **`tier-gate`** (`.agents/native/bin/harness tier-gate`, PreToolUse):
   1. Blocks a tier-declaring agent dispatched with a model listed in `REGISTRY.md` 「경량 모델」; `[light-ok]` carries the user exception, never on `design`.
   2. Reads `REGISTRY.md` 「등급 모델」 per tier or role (first value primary, later fallbacks; a role line wins over its tier line except in review mode, ADR 069). Claude `Agent`/`Task` dispatch with `model` omitted or not the primary is blocked; a fallback needs `[fallback-ok]`; off `design`, `[light-ok]` also lifts ②. Implement-tier dispatches matching `orchestrate` 「Precision edits」 carry `[precision-edit]` and use the `precision-edit` line when present (ADR 073).
   3. Pre-dispatch probe blocks the primary at its limit and the fallback while the primary answers; a mid-task limit continues on the fallback (ADR 070, `orchestrate`).
