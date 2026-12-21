@@ -1,6 +1,6 @@
 ---
 name: team-review
-description: "Review diffs, PRs, specs, or harness changes against spec criteria using one reviewer for small scope or perspective fan-out plus integration for large/high-risk scope. Use for review, security audit, 리뷰·검토·검증. Not for built-in/plugin review tools; harness team-review owns the verdict. Re-run: team-review, review, code review, 리뷰, 코드 리뷰, 검토, 검증."
+description: "Review diffs, PRs, specs, or harness changes against spec criteria using Solo by default and Team for overlapping independent risks or scope exceeded. Use for review, security audit, 리뷰·검토·검증. Not for built-in/plugin review tools; harness team-review owns the verdict. Re-run: team-review, review, code review, 리뷰, 코드 리뷰, 검토, 검증."
 ---
 
 # team-review — Risk-Tiered Review (ADR 075)
@@ -18,8 +18,8 @@ Count changed files and judge **consequence + `precision-edit` criteria** (`orch
 
 | Mode | Criteria | Composition |
 |---|---|---|
-| **Solo (lean)** | Low risk, ≤2–3 files (ordinary UI/CRUD/refactor; **no §3 or `precision-edit` surface**) | 1 reviewer via `lean-low-risk` below (on cost-constrained/`사내` hosts, may substitute tests + CI + human PR review with substitute evidence recorded — **never** on autonomous PR merge gate ADR 064) |
-| **Solo (standard)** | 3–5 files low risk, **or any single-axis high-risk / `precision-edit` change** (auth, permissions, security, infra, DB migration, data loss, guards/conditions — even 1 line, ADR 075) | 1 reviewer (`infra-specialist` in review mode when k8s/IaC is the risk axis) |
+| **Solo (lean)** | Low risk, 1–3 files (ordinary UI/CRUD/refactor; **no §3 or `precision-edit` surface**) | 1 reviewer via `lean-low-risk` below (on cost-constrained/`사내` hosts, may substitute tests + CI + human PR review with reason and evidence recorded — **never** for normative harness changes or autonomous PR merge gate ADR 064) |
+| **Solo (standard)** | 4+ files low risk, **or any single-axis high-risk / `precision-edit` change** (auth, permissions, security, infra, DB migration, data loss, guards/conditions — even 1 line, ADR 075) | 1 reviewer (`infra-specialist` in review mode when k8s/IaC is the risk axis) |
 | **Team** | **2+ independent risk axes overlapping** (e.g., auth + infra, security + migration, cross-project) — or a Solo reviewer reports `scope exceeded` (ADR 075) | Active-axis fan-out below + integrator |
 
 A 1-line auth/condition/guard edit is high-risk; a 6-file single-axis low-risk refactor starts in Solo and promotes only if `scope exceeded`. If ambiguous, start Solo.
@@ -34,13 +34,13 @@ A 1-line auth/condition/guard edit is high-risk; a 6-file single-axis low-risk r
 
 One reviewer handles it with the same evidence gate; only fixed overhead is cut:
 
-1. **Inline inputs**: pass full diff (or a file path if >10KB), spec criteria excerpt + path, and latest test output. **Diff scope check (`git diff --stat`) is never skipped.** **Test re-run**: required by default (§13-2); under **`lean-low-risk`** (≤2–3 files, low risk, no §3/`precision-edit` surface, not an ADR 064 PR merge gate), skip redundant test re-run when raw caller/CI output on the exact unchanged head is supplied (ADR 075).
+1. **Inline inputs**: pass full diff (or a file path if >10KB), spec criteria excerpt + path, and latest test output. **Diff scope check (`git diff --stat`) is never skipped.** **Test re-run**: required by default (§13-2); under **`lean-low-risk`** (1–3 files, low risk, no §3/`precision-edit` surface, not an ADR 064 PR merge gate), skip redundant test re-run when raw caller/CI output on the exact unchanged head is supplied (ADR 075).
 2. **Perspective selection**: review only active axes (docs → correctness/convention; logic → correctness/tests/simplicity; add security on security surfaces). Skip others with one-line `N/A`. Conditional checks (below / `references/team-and-checks.md`) still fire when triggered.
-3. **Report lightweighting**: for ≤2–3 file low-risk diffs, skip `_workspace/` report file and return text (PASS/BLOCK + findings/grounds, English §15). **File `phase1_reviewer_report.md` if a must-fix is found.**
+3. **Report lightweighting**: for low-risk diffs of 1–3 files eligible for lean Solo, skip `_workspace/` report file and return text (PASS/BLOCK + findings/grounds, English §15). **File `phase1_reviewer_report.md` if a must-fix is found.**
 4. **Background dispatch**: default `run_in_background` even when the verdict gates the next step.
 5. **Verification-scope cap**: restrict to diff, pointer targets, and changed-symbol consumers; no free repo exploration; default cap ~10 tool calls. Exhaust `git diff --stat` and test check first; declare anything unverified in evidence field ④.
 
-For 3–5 files (low risk) or single-axis high-risk / `precision-edit`, keep inlining/selection/background with independent test re-run and `phase1_reviewer_report.md`. Details & measurements: `references/team-and-checks.md`.
+For 4+ files (low risk) or single-axis high-risk / `precision-edit`, keep inlining/selection/background with independent test re-run and `phase1_reviewer_report.md`. Details & measurements: `references/team-and-checks.md`.
 
 ## Team mode — perspective fan-out (delegated to orchestrate)
 
@@ -60,4 +60,4 @@ Use `orchestrate` mode B (subagents), dispatching **all active perspective revie
 
 **Infra domain specialization (k8s/AWS/manifests/IaC)**: place `infra-specialist` in review mode (read-only, **Edit forbidden**, design tier). **The issuing prompt states `review mode` verbatim** so `tier-gate` blocks lightweight models (`review-tier: design`, overriding `tier: implement`). Checklist & independence exception: `references/team-and-checks.md`.
 
-Every reviewer prompt includes: target project harness path (`.agents/projects/<name>/AGENTS.md`), spec path, output path (`_workspace/<task>/phase1_reviewer-<perspective>_report.md`, English §15; integrator final verdict is Korean), and explicit `model` per `REGISTRY.md` 「등급 모델」 (role line first, else design line; never omit — `tier-gate` blocks it).
+Every Team reviewer prompt includes: target project harness path (`.agents/projects/<name>/AGENTS.md`), spec path, output path (`_workspace/<task>/phase1_reviewer-<perspective>_report.md`, English §15; integrator final verdict is Korean), and explicit `model` per `REGISTRY.md` 「등급 모델」 (role line first, else design line; never omit — `tier-gate` blocks it).

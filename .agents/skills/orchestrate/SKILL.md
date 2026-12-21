@@ -14,7 +14,7 @@ A team is a **session object** — created in memory at start, released at the e
 
 ## Dispatch prerequisites
 
-Before selecting members or issuing any agent call, read `references/execution.md` for the roster, model and fallback rules, execution templates and parallel-write isolation. For team work apply its leader, logging, integration and shutdown rules from team creation onward. Root §7 role routing and §9 tiers always apply.
+Before selecting members or issuing any agent call, read `references/execution.md` for the roster, model and fallback rules, subagent template and parallel-write isolation. Before team or hybrid work, also read `references/team-execution.md` for modes A/C, leadership, logging, integration and shutdown. Root §7 role routing and §9 tiers always apply.
 
 **Precision edits (ADR 073) — the one definition of the criterion; other files point here.** Mark an implement-tier dispatch `[precision-edit]` when its correctness hinges on the exact scope of a clause, condition, or predicate rather than on volume. **In**: harness assets always (rules, skills, agent definitions, references, ADRs, hook/gate code — root or `.agents/projects/**`); specs and other normative documents; permission, auth, security, gate, and guard logic; data-loss-relevant code (migrations, deletion, locking/concurrency); semantics-preserving rewrites or compression of normative text. **Out**: ordinary feature code, UI, test scaffolding, prose docs. The lists are standing cases, not a closed set — an unlisted edit meeting the criterion is marked, and a dispatch carrying any In part is marked. `tier-gate` judges a marked dispatch by REGISTRY.md 「등급 모델」's `precision-edit` line when one exists; the marker reaches no review-mode, other-tier, or Codex dispatch. Reason: a wrong word there ships a wrong rule or permit, and standard-model rework rounds cost more than the tokens saved (three Sonnet harness compressions all BLOCKed on first review, 2026-12-11).
 
@@ -85,7 +85,7 @@ Fixed message format (JSON): `{type, severity, file, line, claim, request}` — 
 
 **Independent review** applies to every feature or behavior change against spec criteria (root §13-3) on every profile. Follow `team-review` Phase 0 and its epic scope. Start Solo with one independent reviewer even for 6+ files, single-axis high-risk work or a one-line `precision-edit`. Promote to Team plus integrator only for 2+ overlapping independent risk axes or a Solo report of `scope exceeded`.
 
-**Only for `lean-low-risk`** (≤2–3 low-risk files, no §3 or `precision-edit`), cost-constrained or `사내` hosts may substitute tests + CI + human PR review with reason and evidence recorded. Independent agent review remains mandatory for normative harness changes and autonomous PR merge (ADR 064). When required review cannot run, record the gap and substitute evidence in the PR, history or completion report. The review remains owed.
+**Only for `lean-low-risk`** (1–3 low-risk files, no §3 or `precision-edit`), cost-constrained or `사내` hosts may substitute tests + CI + human PR review with reason and evidence recorded. Independent agent review remains mandatory for normative harness changes and autonomous PR merge (ADR 064). When required review cannot run, record the gap and substitute evidence in the PR, history or completion report. The review remains owed.
 
 **Solo dispatch**: follow `team-review` Solo mode for inputs, background dispatch, report and test requirements. Always check `git diff --stat`.
 

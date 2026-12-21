@@ -73,10 +73,25 @@ class TokenEfficiencyContractTest(unittest.TestCase):
         core = read(".agents/skills/orchestrate/SKILL.md")
         self.assertIn("references/execution.md", core)
         details = read(".agents/skills/orchestrate/references/execution.md")
-        for heading in ("## The 3 execution-mode templates", "## Shutdown sequence",
-                        "## team-log.jsonl event contract", "**Parallel-write isolation"):
-            self.assertIn(heading, details)
-            self.assertNotIn(heading, core)
+        self.assertIn("**Parallel-write isolation", details)
+        self.assertIn("references/team-execution.md", core)
+        team = read(".agents/skills/orchestrate/references/team-execution.md")
+        for heading in ("### A. Agent team mode", "### C. Hybrid mode", "## Shutdown sequence",
+                        "## team-log.jsonl event contract"):
+            self.assertIn(heading, team)
+            self.assertNotIn(heading, core + details)
+
+    def test_survey_routes_to_collection_and_watch(self):
+        base = ".agents/skills/orchestrate/"
+        survey = read(base + "references/inflight-survey.md")
+        self.assertIn(base + "scripts/inflight.py", survey)
+        self.assertIn("wait-and-watch.md", survey)
+        self.assertIn("unverified", survey)
+        self.assertNotIn("Fingerprint only release signals", survey)
+        watch = read(base + "references/wait-and-watch.md")
+        for phrase in ("Fingerprint only release signals", "session-handoff.py paused",
+                       "Stop watching and report", "inflight-survey.md"):
+            self.assertIn(phrase, watch)
 
     def test_session_rotation_is_only_at_completed_boundary(self):
         text = self.rotation_rules()
@@ -161,6 +176,24 @@ class TokenEfficiencyContractTest(unittest.TestCase):
                        "result, key evidence, and unverified scope",
                        "safety decisions", "failure analysis"):
             self.assertIn(phrase, text)
+
+    def test_solo_review_boundaries(self):
+        path = ".agents/skills/team-review/SKILL.md"
+        skill = read(path)
+        agent = read(".agents/agents/reviewer.md")
+        self.assertNotIn("large/high-risk", description(path))
+        self.assertIn("4+ files low risk", skill)
+        self.assertNotIn("3–5 files", skill)
+        self.assertIn("6-file single-axis low-risk refactor starts in Solo", skill)
+        self.assertIn("1-line auth/condition/guard edit is high-risk", skill)
+        self.assertIn("2+ independent risk axes overlapping", skill)
+        for text in (skill, agent):
+            self.assertIn("1–3 files", text)
+            self.assertIn("must-fix", text)
+            self.assertIn("ADR 064", text)
+            self.assertNotIn("≤2–3", text)
+        self.assertIn("1–3 files", agent.split("**Output**", 1)[1])
+        self.assertNotIn("6파일 이상이거나", read(".agents/skills/README.ko.md"))
 
     def test_team_review_reuses_same_reviewer_for_delta(self):
         text = read(".agents/skills/team-review/SKILL.md")

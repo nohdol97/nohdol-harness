@@ -45,7 +45,7 @@ Include in the prompt when the target touches k8s/AWS/manifests/IaC:
 
 - Inlining diffs ≤10KB eliminates re-collection round-trips; passing a path for >10KB avoids double-loading (measured 2026-07-22: 53KB diff worked via pointer).
 - Free-exploration review of a small docs diff cost ~58k tokens per run (2026-07-22); ~10 tool-call cap + scope limits cut ~30–50%.
-- Report files assume write-once/read-N-times; a produce-verify pair has N=1 consumer (orchestrator), so skipping `_workspace/` file on ≤2–3 file low-risk diffs saves pure overhead unless a must-fix is found.
+- Report files assume write-once/read-N-times; a produce-verify pair has N=1 consumer (orchestrator), so skipping `_workspace/` file on lean Solo low-risk diffs of 1–3 files saves pure overhead unless a must-fix is found.
 
 ## with / without
 
