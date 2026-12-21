@@ -26,6 +26,19 @@ def section(rel, start, end):
 
 
 class TokenEfficiencyContractTest(unittest.TestCase):
+    def test_review_scale_is_independent_of_execution_scale(self):
+        path = ".agents/skills/orchestrate/SKILL.md"
+        gate = section(path, "### 0-1.", "### 0-2.")
+        self.assertIn("6+ changed files", gate)
+        self.assertIn("execution only", gate)
+        review = section(path, "## Verification-mandatory rule", "\n## ")
+        for phrase in ("single-axis high-risk", "precision-edit", "Solo",
+                       "2+ overlapping independent risk axes", "scope exceeded",
+                       "lean-low-risk", "tests + CI + human PR review",
+                       "normative harness changes", "autonomous PR merge"):
+            self.assertIn(phrase, review)
+        self.assertNotIn("At large scale (6+ changed files) or high risk", review)
+
     def test_orchestrate_declares_budget_reuse_and_mandatory_verification(self):
         text = read(".agents/skills/orchestrate/SKILL.md")
         for phrase in ("Agent-call budget", "Reuse the existing agent thread",
@@ -46,8 +59,27 @@ class TokenEfficiencyContractTest(unittest.TestCase):
                        "unverified scope"):
             self.assertIn(phrase, text)
 
+    def rotation_rules(self):
+        core = section(".agents/skills/orchestrate/SKILL.md",
+                       "## Completed-task context rotation", "## Final response format")
+        self.assertIn("references/context-rotation.md", core)
+        self.assertIn("session-handoff.py paused", core)
+        self.assertIn("session-handoff.py spawn", core)
+        self.assertLess(core.index("session-handoff.py close"),
+                        core.index("After the pause check permits continuation"))
+        return core + read(".agents/skills/orchestrate/references/context-rotation.md")
+
+    def test_dispatch_details_are_loaded_before_dispatch(self):
+        core = read(".agents/skills/orchestrate/SKILL.md")
+        self.assertIn("references/execution.md", core)
+        details = read(".agents/skills/orchestrate/references/execution.md")
+        for heading in ("## The 3 execution-mode templates", "## Shutdown sequence",
+                        "## team-log.jsonl event contract", "**Parallel-write isolation"):
+            self.assertIn(heading, details)
+            self.assertNotIn(heading, core)
+
     def test_session_rotation_is_only_at_completed_boundary(self):
-        text = read(".agents/skills/orchestrate/SKILL.md")
+        text = self.rotation_rules()
         self.assertIn("**100k tokens or higher**", text)
         self.assertIn("completed task boundary", text)
         self.assertIn("Never rotate mid-task", text)
@@ -55,8 +87,7 @@ class TokenEfficiencyContractTest(unittest.TestCase):
             self.assertIn(phrase, text)
 
     def test_session_end_continuation_until_user_stop(self):  # C10 (R4)
-        text = section(".agents/skills/orchestrate/SKILL.md",
-                       "## Completed-task context rotation", "## Final response format")
+        text = self.rotation_rules()
         for phrase in ("**Continuation at session end (any context size)**",
                        "whether or not the threshold was reached",
                        "**A stop from the user ends it**",
@@ -76,8 +107,7 @@ class TokenEfficiencyContractTest(unittest.TestCase):
                 self.assertIn(phrase, root)
 
     def test_continues_below_threshold_on_every_project(self):  # ADR 064
-        text = section(".agents/skills/orchestrate/SKILL.md",
-                       "## Completed-task context rotation", "## Final response format")
+        text = self.rotation_rules()
         for phrase in ("**Continuous run (every project, every installation profile)**",
                        "take the next ready task in this same session",
                        "names one task ends when that task does",
