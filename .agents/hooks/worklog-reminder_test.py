@@ -61,26 +61,26 @@ class GitProbe(unittest.TestCase):
     def test_c4_clean_zero(self):  # C4
         with tempfile.TemporaryDirectory() as d:
             _init_repo(d)
-            self.assertEqual(hook.dirty_count(d), 0)
-            self.assertTrue(hook.current_branch(d))  # main/master 등 비어있지 않음
+            self.assertEqual(hook.worktree_state(d)[1], 0)
+            self.assertTrue(hook.worktree_state(d)[0])  # main/master 등 비어있지 않음
 
     def test_c4_modified_one(self):  # C4
         with tempfile.TemporaryDirectory() as d:
             _init_repo(d)
             with open(os.path.join(d, "a.txt"), "w", encoding="utf-8") as f:
                 f.write("two\n")
-            self.assertEqual(hook.dirty_count(d), 1)
+            self.assertEqual(hook.worktree_state(d)[1], 1)
 
     def test_c4_untracked_excluded(self):  # C4·R2 — 미추적은 세지 않는다
         with tempfile.TemporaryDirectory() as d:
             _init_repo(d)
             with open(os.path.join(d, "new.txt"), "w", encoding="utf-8") as f:
                 f.write("x\n")
-            self.assertEqual(hook.dirty_count(d), 0)
+            self.assertEqual(hook.worktree_state(d)[1], 0)
 
     def test_c4_non_repo_none(self):  # C4 — 비저장소는 None(침묵)
         with tempfile.TemporaryDirectory() as d:
-            self.assertIsNone(hook.dirty_count(d))
+            self.assertIsNone(hook.worktree_state(d)[1])
 
 
 def run_main_in(tmpdir):
@@ -92,6 +92,24 @@ def run_main_in(tmpdir):
 
 
 class MainFlow(unittest.TestCase):
+    def test_single_call_rename_and_detached(self):
+        with tempfile.TemporaryDirectory() as d:
+            git = _init_repo(d)
+            git("checkout", "-q", "-b", "feature/example")
+            git("config", "status.renames", "false")
+            git("mv", "a.txt", "한 글.txt")
+            with mock.patch.object(hook, "_git", wraps=hook._git) as call:
+                rc, out = run_main_in(d)
+                self.assertEqual(call.call_count, 1)
+            self.assertEqual(rc, 0)
+            self.assertIn("feature/example", out)
+            self.assertIn("변경 1개", out)
+            self.assertEqual(git("checkout", "-q", "--detach").returncode, 0)
+            rc, out = run_main_in(d)
+            self.assertEqual(rc, 0)
+            self.assertNotIn("브랜치", out)
+            self.assertIn("변경 1개", out)
+
     def test_c4_main_silent_when_clean(self):  # C4
         with tempfile.TemporaryDirectory() as d:
             _init_repo(d)

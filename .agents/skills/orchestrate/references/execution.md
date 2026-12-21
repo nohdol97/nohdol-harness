@@ -28,6 +28,8 @@ Use for **parallel collection** needing no team communication; the orchestrator 
 
 **7-element issuing-prompt skeleton** (omit inapplicable items): TASK / OUTCOME (criteria, artifacts) / SKILLS / TOOLS / MUST DO / MUST NOT (§3 positive constraints first) / CONTEXT (output path, AGENTS.md, upstream artifacts, location and fetch instructions above). Pass deltas and pointers for available inputs. Preserve mandatory role contracts, review evidence and project rules.
 
+**Batch independent reads** in one tool call when possible. Share scoped evidence by pointer with the revision, dirty state, scope and observed result. Recheck changed or uncertain inputs. Preserve fresh checks and independent reruns. Before review, test applicable prior failure cases (e.g. exact thresholds or nondefault Git settings) with local fixtures.
+
 **Concurrent-issuing rule**. Dispatch independent agents together in one response (same turn). Interactive Claude: default `run_in_background: true` even for one dependency. Report running work, end the turn and resume on notification. Reserve foreground for short (≲1 min) inline lookups. Headless Claude completes dependent dispatches synchronously. A prompt requiring an upstream result is a pipeline; declare `depends_on`.
 
 **Ready tasks**: after each completion, release only tasks whose `depends_on` prerequisites succeeded. Within budget, dispatch newly ready independent tasks without waiting for unrelated members. Honor the user's explicit sequence. Serialize overlapping edits or shared outputs unless isolated and integration is assigned.

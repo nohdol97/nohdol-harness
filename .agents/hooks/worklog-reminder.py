@@ -37,30 +37,22 @@ def _git(args, cwd):
     )
 
 
-def dirty_count(base):
-    """추적 파일의 미커밋 변경 수(staged+unstaged). git 불가·비저장소는 None(침묵).
-
-    미추적 파일은 제외한다(R2) — 새 산출물·빌드물·_workspace 잔여물의 노이즈가
-    리마인더를 남발시키면 게이트가 무시된다. 신호는 '추적 중인 작업이 커밋되지
-    않은 상태'다."""
+def worktree_state(base):
+    """Read branch and tracked changes from one snapshot without refreshing the index."""
     try:
-        r = _git(["status", "--porcelain=v1", "--untracked-files=no"], base)
-    except Exception:
-        return None
-    if r.returncode != 0:
-        return None
-    return len([ln for ln in r.stdout.splitlines() if ln.strip()])
-
-
-def current_branch(base):
-    """현재 브랜치명(detached·오류·비저장소는 None) — 메시지 맥락용."""
-    try:
-        r = _git(["branch", "--show-current"], base)
-    except Exception:
-        return None
-    if r.returncode != 0:
-        return None
-    return r.stdout.strip() or None
+        result = _git(["--no-optional-locks", "-c", "status.renames=true", "status", "--porcelain=v2", "--branch",
+                       "--no-ahead-behind", "--untracked-files=no"], base)
+    except (OSError, subprocess.SubprocessError):
+        return None, None
+    if result.returncode:
+        return None, None
+    branch, count = None, 0
+    for line in result.stdout.split("\n"):
+        if line.startswith("# branch.head "):
+            branch = line[len("# branch.head "):]
+        elif line.startswith(("1 ", "2 ", "u ")):
+            count += 1
+    return (None if branch == "(detached)" else branch), count
 
 
 def build_message(branch, n):
@@ -82,7 +74,7 @@ def main():
     try:
         utf8_stdio()
         base = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
-        msg = build_message(current_branch(base), dirty_count(base))
+        msg = build_message(*worktree_state(base))
         if msg:
             print(msg)
     except Exception:

@@ -22,7 +22,7 @@ claude-mem(github.com/thedotmack/claude-mem, Apache-2.0)은 이 "세션 경계 �
 
 ## 요구사항
 
-- R1: SessionStart 훅. 기준 디렉토리는 `CLAUDE_PROJECT_DIR`(부재 시 cwd). 그 디렉토리에서 **추적 파일의 미커밋 변경 수**(`git status --porcelain=v1 --untracked-files=no`의 비어있지 않은 줄 수)를 센다.
+- R1: SessionStart 훅. 기준 디렉토리는 `CLAUDE_PROJECT_DIR`(부재 시 cwd). 그 디렉토리에서 **추적 파일의 미커밋 변경 수**(`git -c status.renames=true status --porcelain=v2 --branch --no-ahead-behind --untracked-files=no`의 추적 항목 수)를 센다.
 - R2: 미추적 파일은 제외한다 — 새 산출물·빌드물·`_workspace/` 잔여물이 리마인더를 남발시키면 게이트가 무시된다(fail-open 학습). 신호는 "추적 중인 작업이 커밋되지 않은 상태"다.
 - R3: 미커밋 변경이 1개 이상이면 흐름 2/3 환기 메시지를 출력한다 — 브랜치명(있으면), 변경 수, 흐름 2·흐름 3 지시, "멀티세션 작업만 해당" 단서를 포함한다. 0개면 무출력.
 - R4: fail-open — git 미설치·비저장소·명령 실패·예외는 전부 무출력 exit 0(세션 시작을 막지 않는다). git 조회 실패는 침묵(변경 수 None → 무출력). 시작 시 stdout을 **UTF-8(errors=replace)로 재구성**한다(cp949 콘솔에서 em dash가 print 예외를 던져 fail-open이 삼키는 장애 방지 — 리마인더 스펙 R4와 동일 원인). 재구성 로직의 단일 원본은 `_common.py`(스펙 2026-07-15-hooks-common-bootstrap), 유실 시 no-op 폴백.
@@ -41,10 +41,12 @@ claude-mem(github.com/thedotmack/claude-mem, Apache-2.0)은 이 "세션 경계 �
 - [x] C1 (R3): 변경 3개 + 브랜치 있음 → 메시지에 "work-tracker"·"흐름 2"·"흐름 3"·브랜치명·변경 수·"멀티세션" 포함.
 - [x] C2 (R3): 변경 0개 → `build_message`가 None(무출력).
 - [x] C3 (R4): git 조회 실패(변경 수 None) → `build_message`가 None(무출력).
-- [x] C4 (R1·R2·R3): 실제 임시 git 저장소 — 깨끗하면 `dirty_count`=0·main 무출력, 추적 파일 수정 시 `dirty_count`=1·main이 메시지 출력. 미추적 파일만 있으면 0. 비저장소 디렉토리 → None.
+- [x] C4 (R1·R2·R3): 실제 임시 git 저장소 — 깨끗하면 변경 수=0·main 무출력, 추적 파일 수정 시 변경 수=1·main이 메시지 출력. 미추적 파일만 있으면 0. 비저장소 디렉토리 → None.
 - [x] C5 (R4): cp949 stdout(한글 Windows 콘솔) + 더티 저장소 → 메시지가 UTF-8로 실제 출력됨(무출력 아님), exit 0.
 - [x] C6 (R4): main 내부 예외 → 무출력, exit 0(fail-open).
 - [x] C7 (R6): `python3 .agents/hooks/worklog-reminder_test.py` 전 케이스 통과.
+
+- [x] C8 (R1·R5) Git 한 번으로 브랜치와 변경 수를 함께 읽는다. 이름 변경은 한 건으로 세고 분리된 HEAD에서는 브랜치명을 생략한다.
 
 ## 변경 이력
 
@@ -54,3 +56,4 @@ claude-mem(github.com/thedotmack/claude-mem, Apache-2.0)은 이 "세션 경계 �
 | 2026-07-16 | Codex 세션 트리거 채택 — 비목표에서 in-scope로, `.codex/hooks.json` 등록(스크립트 무변경) | 비목표 | 사용자 요청(맥북 Codex 병행). Codex v0.114+ 동일 포맷 지원. docs/adr/019 |
 | 2026-07-25 | Codex 등록을 인라인 config로 전환하고 trust·developer context 실측 반영 | 비목표 | ADR 031, CLI 0.145.0 macOS 검증 |
 | 2026-11-27 | 등록 존재 가드 R7 신설, 설계 개요의 등록 커맨드 인용을 가드형으로 갱신 | R7, 설계 개요, `.claude/settings.json`, `.codex/config.toml` | 하네스 전수 점검 C-07 — 가드 없는 등록이 경로 미해결 시 인터프리터 비0 종료(PreToolUse 훅에서는 전면 차단으로 실측된 같은 결함 클래스). 등록 4종을 tier-gate 형태로 통일 |
+| 2026-12-21 | 브랜치와 추적 변경 수를 한 번에 조회 | R1·C8 | 세션 시작 시 중복 Git 호출 제거 |

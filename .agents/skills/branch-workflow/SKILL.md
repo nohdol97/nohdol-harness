@@ -39,6 +39,7 @@ Continue only if both succeed and `branch --show-current` reports the intended f
    - Gate: if the final `test` fails, stop before editing and preserve the misplaced worktree.
 2. **Dirty `project/<name>/` does not block start** (nothing moves there); report leftover changes in one line.
 3. **Bootstrap untracked deps (`.venv`, `node_modules`)** before running tests using the project `AGENTS.md` command (never symlink/copy `.venv` across trees — `references/details.md`). Include the bootstrap step and absolute worktree path in subagent dispatch prompts.
+   - Assign one bootstrap owner per checkout. Reuse a successful setup only in the same worktree after verifying the environment, toolchain, manifests, lockfiles and project-specific inputs remain valid. Reinstall if uncertain or required by project rules. Keep package-manager and build caches under project defaults. Never share mutable install trees or skip required tests on a cache hit.
 4. Implement at `<worktree>` using Conventional Commits + project scope, keeping spec → failing test order (root §13).
 
 ## Finish procedure (on task completion)

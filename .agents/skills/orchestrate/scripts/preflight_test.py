@@ -3,6 +3,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from threading import Barrier
+from unittest.mock import patch
 
 import preflight
 
@@ -54,3 +56,18 @@ class Preflight(unittest.TestCase):
         self.assertEqual(result["candidates"]["solo.go"], ["solo_test.go"])
         self.assertEqual(preflight.inspect(self.repo, paths=["test_old.py"])["candidates"],
                          {"test_old.py": ["test_old.py"]})
+
+    def test_overlap_after_base_and_propagate_failure(self):
+        ready = Barrier(3, timeout=3)
+        run = subprocess.run
+
+        def invoke(args, **kwargs):
+            if "rev-parse" not in args:
+                ready.wait()
+                if "ls-files" in args:
+                    raise subprocess.TimeoutExpired("git", 30)
+            return run(args, **kwargs)
+
+        with patch("preflight.subprocess.run", side_effect=invoke):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                preflight.inspect(self.repo)

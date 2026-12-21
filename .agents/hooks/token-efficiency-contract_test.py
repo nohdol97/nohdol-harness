@@ -90,6 +90,15 @@ class TokenEfficiencyContractTest(unittest.TestCase):
                      "live checks", "unverified"):
             self.assertIn(term, text)
 
+    def test_reuse_scope_and_bootstrap(self):
+        dispatch = read(".agents/skills/orchestrate/references/execution.md")
+        for term in ("Batch independent reads", "dirty state", "fresh checks"):
+            self.assertIn(term, dispatch)
+        branch = read(".agents/skills/branch-workflow/SKILL.md")
+        for term in ("one bootstrap owner", "lockfiles", "same worktree",
+                     "never symlink/copy", "required tests"):
+            self.assertIn(term, branch)
+
     def test_delta_packet_and_read_once_contract(self):
         text = section(
             ".agents/skills/orchestrate/SKILL.md",

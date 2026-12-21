@@ -13,14 +13,19 @@ ROOT = Path(__file__).resolve().parents[4] / "_workspace"
 ERRORS = (OSError, ValueError, TypeError, OverflowError, RecursionError)
 
 
+def session_path(sessions, thread):
+    if not re.fullmatch(r"[0-9a-fA-F-]{36}", thread):
+        raise ValueError
+    path, = sessions.rglob("rollout-*" + thread + ".jsonl")
+    if path.is_symlink():
+        raise ValueError
+    return path
+
+
 def received(sessions, thread):
     """Read event metadata from the current Codex thread only."""
-    if not re.fullmatch(r"[0-9a-fA-F-]{36}", thread):
-        return None
     try:
-        path, = sessions.rglob("rollout-*" + thread + ".jsonl")
-        if path.is_symlink():
-            return None
+        path = session_path(sessions, thread)
         active = None
         with path.open("rb") as stream:
             for line in stream:
@@ -149,6 +154,13 @@ def compare(root, baseline, recent):
 
 
 def main(args):
+    if args == ["runtime"]:
+        from runtime_metrics import report
+        home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+        path = session_path(home / "sessions", os.environ.get("CODEX_THREAD_ID", ""))
+        with path.open("rb") as stream:
+            print(json.dumps(report(stream)))
+        return
     if len(args) == 3 and args[0] == "compare":
         print(json.dumps(compare(ROOT, *args[1:])))
         return
@@ -169,6 +181,6 @@ def main(args):
 if __name__ == "__main__":
     try:
         main(sys.argv[1:])
-    except ERRORS:
+    except ERRORS + (KeyError, AttributeError):
         print("timing unavailable", file=sys.stderr)
         sys.exit(1)

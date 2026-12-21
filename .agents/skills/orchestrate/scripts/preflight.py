@@ -1,5 +1,6 @@
 """Read-only diff checks for review preparation; filenames are untrusted data."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import subprocess
@@ -39,9 +40,11 @@ def inspect(repo, base="HEAD", paths=()):
 
     revision = git("rev-parse", "--verify", base + "^{commit}").stdout.decode("ascii").strip()
     diff = ("diff", "--no-ext-diff", "--no-textconv", "--no-renames")
-    changed = names(*diff, "--name-only", revision)
-    untracked = names("ls-files", "--others", "--exclude-standard")
-    result = git(*diff, "--check", revision, "--", *paths, check=False)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        tracked = pool.submit(names, *diff, "--name-only", revision)
+        others = pool.submit(names, "ls-files", "--others", "--exclude-standard")
+        result = git(*diff, "--check", revision, "--", *paths, check=False)
+        changed, untracked = tracked.result(), others.result()
     if result.returncode not in (0, 2):
         raise ValueError
     matches = {name: nearby(repo, name) for name in changed + untracked}
