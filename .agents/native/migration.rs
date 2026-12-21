@@ -116,7 +116,6 @@ fn c2_cli() {
 }
 
 #[test]
-#[should_panic(expected = "C3 pending")]
 fn c3_session() {
     let f = Fixture::new("C3");
     let out = invoke(

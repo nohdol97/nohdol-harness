@@ -22,8 +22,8 @@ class Retirement(unittest.TestCase):
                         for h in group['hooks']]
             joined = '\n'.join(commands)
             self.assertNotIn('harness-review', joined)
-            self.assertIn('agentsview-daemon.py', joined)
-            self.assertIn('worklog-reminder.py', joined)
+            self.assertIn('agentsview-daemon', joined)
+            self.assertIn('worklog-reminder', joined)
 
 
 if __name__ == '__main__':

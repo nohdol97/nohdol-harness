@@ -4,10 +4,12 @@ macOS와 Windows에서 최신 안정 Rust와 Cargo, Git을 준비한다. Windows
 
 ```sh
 cargo install --locked --path .agents/native --root .agents/native
-cargo test --locked --manifest-path .agents/native/Cargo.toml --test gate --test registration
+cargo test --locked --manifest-path .agents/native/Cargo.toml --test gate --test registration --test session --test daemon --test worklog --bin harness
 cargo test --locked --release --manifest-path .agents/native/Cargo.toml --test gate benchmark -- --ignored --nocapture
 ```
 
 첫 명령은 로컬에 `.agents/native/bin/harness`를 만든다. Windows에서는 파일명 끝에 `.exe`가 붙는다. 설치가 실패하면 등록을 바꾸지 말고 빌드 오류를 해결한 뒤 재실행한다. 실행 파일이 없으면 진단 알림을 건너뛴다. 이관 중인 다른 훅에는 기존 실행 환경이 필요하다.
 
 두 번째 명령으로 두 CLI의 등록과 임시 프로젝트 동작을 확인한 뒤 성능을 측정한다. 측정은 각 경우에 준비 실행 한 번을 제외하고 31회씩 진행한다. 환경 변수 `HARNESS_RUNS`로 양의 정수를 지정할 수 있다. 결과는 프로세스 실행 시간의 중앙값과 95백분위수이며 단위는 밀리초다.
+
+세션 시작 시 Claude와 Codex는 `agentsview-daemon`과 `worklog-reminder`를 실행한다. Pi에서는 `memory-index`로 교훈을 읽는다. Claude 전역 상태줄은 작업 디렉터리가 바뀌어도 같은 설치본을 쓰도록 [설치 절차 3d](../skills/harness-install/SKILL.md)에 따라 절대 경로로 지정한다.

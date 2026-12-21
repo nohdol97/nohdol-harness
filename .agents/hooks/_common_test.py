@@ -42,8 +42,6 @@ def load_module(name, filename, block_common=False):
 HOOK_FILES = [
     # tdd-gate는 git 훅 계층(.agents/githooks/ — ADR 015)이라 교차 디렉토리 import다.
     ("tdd_gate_hook", os.path.join(os.pardir, "githooks", "tdd-gate.py")),
-    ("agentsview_daemon_hook", "agentsview-daemon.py"),
-    ("worklog_reminder_hook", "worklog-reminder.py"),
     # 발행 게이트도 _common 소비자다. tier-gate는 ADR 037 때 이 목록에
     # 들어오지 않아 C3·C4(공통 사용·유실 폴백)가 검사되지 않고 있었다(독립 검증 F6).
     ("tier_gate_hook", "tier-gate.py"),

@@ -417,8 +417,8 @@ CODEX_HOOK_MATCHERS = {
 CLAUDE_SESSION_MATCHERS = frozenset({"startup", "resume", "clear"})
 CLAUDE_HOOK_REGISTRATIONS = {
     "SessionStart": [
-        (CLAUDE_SESSION_MATCHERS, ("agentsview-daemon.py",)),
-        (CLAUDE_SESSION_MATCHERS, ("worklog-reminder.py",)),
+        (CLAUDE_SESSION_MATCHERS, ("agentsview-daemon",)),
+        (CLAUDE_SESSION_MATCHERS, ("worklog-reminder",)),
     ],
     "PreToolUse": [
         (frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"}),
@@ -438,7 +438,7 @@ CLAUDE_HOOK_REGISTRATIONS = {
 # fail-closed로 뒤집힌다(tier-gate 스펙 R11이 실측한 위험, gate-reminder에는 빠져
 # 있었다 — 독립 검증 2026-11-27 C-07). 확인한 `$f`를 실행해야 가드가 유효하다.
 _SHIM_GUARD_RE = re.compile(
-    r'^(?:\s*f="[^"]+"\s*;\s*\[\s+-r\s+"\$f"\s+\]\s*\|\|\s*exit\s+0\s*;|f="\$(?:PWD|CLAUDE_PROJECT_DIR)/\.agents/native/bin/harness"; \[ -x "\$f" \] \|\| f="\$f\.exe"; \[ -x "\$f" \] \|\| exit 0; (?=exec "\$f" gate-reminder --(?:check|record)$))(?P<rest>.*)$', re.S)
+    r'^(?:\s*f="[^"]+"\s*;\s*\[\s+-r\s+"\$f"\s+\]\s*\|\|\s*exit\s+0\s*;|f="\$(?:PWD|CLAUDE_PROJECT_DIR)/\.agents/native/bin/harness"; \[ -x "\$f" \] \|\| f="\$f\.exe"; \[ -x "\$f" \] \|\| exit 0; (?=exec "\$f" (?:agentsview-daemon|worklog-reminder|gate-reminder --(?:check|record))$))(?P<rest>.*)$', re.S)
 SHIM_GUARD_HINT = ('existence guard `f="<hook>"; [ -r "$f" ] || exit 0;` then exec "$f" — '
                    'an unresolvable path exits 2, which PreToolUse treats as a block')
 
@@ -449,8 +449,8 @@ def _shim_guarded(command):
 
 CODEX_HOOK_COMMANDS = {
     "SessionStart": [
-        ("agentsview-daemon.py",),
-        ("worklog-reminder.py",),
+        ("agentsview-daemon",),
+        ("worklog-reminder",),
     ],
     "PreToolUse": [
         ("gate-reminder", "--check"),

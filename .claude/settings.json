@@ -46,11 +46,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=\"$CLAUDE_PROJECT_DIR/.agents/hooks/agentsview-daemon.py\"; [ -r \"$f\" ] || exit 0; for p in python3 python py; do \"$p\" -c \"\" >/dev/null 2>&1 && exec \"$p\" \"$f\"; done; exit 0"
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.agents/native/bin/harness\"; [ -x \"$f\" ] || f=\"$f.exe\"; [ -x \"$f\" ] || exit 0; exec \"$f\" agentsview-daemon"
           },
           {
             "type": "command",
-            "command": "f=\"$CLAUDE_PROJECT_DIR/.agents/hooks/worklog-reminder.py\"; [ -r \"$f\" ] || exit 0; for p in python3 python py; do \"$p\" -c \"\" >/dev/null 2>&1 && exec \"$p\" \"$f\"; done; exit 0"
+            "command": "f=\"$CLAUDE_PROJECT_DIR/.agents/native/bin/harness\"; [ -x \"$f\" ] || f=\"$f.exe\"; [ -x \"$f\" ] || exit 0; exec \"$f\" worklog-reminder"
           }
         ]
       }

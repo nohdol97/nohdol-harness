@@ -95,9 +95,9 @@ def make_good_fixture(root):
           "[[hooks.SessionStart]]\n"
           'matcher = "startup|resume|clear"\n'
           "[[hooks.SessionStart.hooks]]\n"
-          "type = \"command\"\ncommand = '%s'\n" % shim("$PWD", "agentsview-daemon.py") +
+          "type = \"command\"\ncommand = '%s'\n" % shim("$PWD", "agentsview-daemon") +
           "[[hooks.SessionStart.hooks]]\n"
-          "type = \"command\"\ncommand = '%s'\n\n" % shim("$PWD", "worklog-reminder.py") +
+          "type = \"command\"\ncommand = '%s'\n\n" % shim("$PWD", "worklog-reminder") +
           "[[hooks.PreToolUse]]\n"
           'matcher = "apply_patch"\n'
           "[[hooks.PreToolUse.hooks]]\n"
@@ -123,8 +123,8 @@ def make_good_fixture(root):
     write(os.path.join(claude, "settings.json"), json.dumps({
         "hooks": {
             "SessionStart": [{"matcher": "startup|resume|clear", "hooks": [
-                {"type": "command", "command": shim(CPD, "agentsview-daemon.py")},
-                {"type": "command", "command": shim(CPD, "worklog-reminder.py")},
+                {"type": "command", "command": shim(CPD, "agentsview-daemon")},
+                {"type": "command", "command": shim(CPD, "worklog-reminder")},
             ]}],
             "PreToolUse": [
                 {"matcher": "Edit|Write|MultiEdit|NotebookEdit", "hooks": [

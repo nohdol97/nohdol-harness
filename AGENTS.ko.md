@@ -1,6 +1,6 @@
 > ⚠️ 이 문서는 `AGENTS.md`를 읽기 쉽게 풀어쓴 한국어 다이제스트다. 직접 편집하지 않는다.
 > 원본이 바뀌면 같은 커밋에서 다시 만든다(ADR 030). 세부 판단은 영어 원본을 따른다.
-> source-hash: `e17525eaf58d`
+> source-hash: `320c37f33ded`
 
 # 루트 AGENTS.md 한국어 다이제스트 — 멀티 프로젝트 하네스
 
@@ -52,7 +52,7 @@
 
 ## 8. 교훈 (재발 방지)
 
-하네스 자산은 `metaskill`(§13-0)과 검증(`python3 .agents/hooks/integrity-check.py`)을 거쳐 변경한다. `.agents/projects/**` 삭제와 설치 도구 제거는 사용자 확인이 필요하고, `사내`는 대기열에 적는다(§5). 재발 방지 교훈은 첫 발생 시 `~/.claude/projects/<slug>/memory/`(`slug` = 루트 경로 비영숫자→`-`, `memory-index.py`)에 기록한다. 도구 공통 교훈은 `metaskill`로 승격하며, 별도 교훈 DB는 만들지 않는다(ADR 018).
+하네스 자산은 `metaskill`(§13-0)과 검증(`python3 .agents/hooks/integrity-check.py`)을 거쳐 변경한다. `.agents/projects/**` 삭제와 설치 도구 제거는 사용자 확인이 필요하고, `사내`는 대기열에 적는다(§5). 재발 방지 교훈은 첫 발생 시 `~/.claude/projects/<slug>/memory/`(`slug` = 루트 경로 비영숫자→`-`, `harness memory-index`)에 기록한다. 도구 공통 교훈은 `metaskill`로 승격하며, 별도 교훈 DB는 만들지 않는다(ADR 018).
 
 ## 9. 티어→모델 매핑 (유일한 매핑 원본)
 
