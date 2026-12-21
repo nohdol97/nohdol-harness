@@ -226,6 +226,7 @@
 
 | 날짜 | 변경 내용 | 대상 | 사유 |
 |---|---|---|---|
+| 2026-12-21 | 작업 단계별 시각을 로컬에 기록하고 종료 시 구간별 초를 계산한다. 리뷰 회차와 재작업을 구분하고 미완료·손상 기록은 집계에서 제외한다. | `orchestrate/scripts/timing.py`·회귀 시험·작업 전 조사 지침·[명세](specs/2026-07-25-token-efficiency-contract.md) | 단계별 소요 시간과 표본 수 확인 |
 | 2026-12-21 | 문서 색인 검사에서 이름이 `.md`로 끝나는 디렉터리를 파일로 세지 않는다. 디렉터리를 문서로 연결한 링크는 누락으로 보고한다. | `integrity-check.py`·`integrity-check_test.py`·[명세](specs/2026-07-19-integrity-check-script.md) | 잘못된 실패에 따른 재검증 방지 |
 | 2026-12-21 | 워크트리별 상태와 커밋 조회를 최대 3개 스레드에서 병행한다. 워크트리 6개에서 각 10회 측정한 사전 조사 중앙값이 1.00초에서 0.80초로 줄었다. | `inflight_git.py`·`inflight_git_test.py`·[명세](specs/2026-12-21-survey-cost.md) | 조사 순서와 실패 표시를 유지하면서 대기 단축 |
 | 2026-12-21 | 변경 범위를 고정한 뒤 리뷰와 독립 검증을 병행한다. 작업 재개 시 기존 조사 근거와 전체 시험 횟수를 대조한다. | `team-review`·`work-tracker`·`token-efficiency-contract_test.py`·[명세](specs/2026-07-25-token-efficiency-contract.md) | 검증 누락 없이 대기와 재탐색 감소 |

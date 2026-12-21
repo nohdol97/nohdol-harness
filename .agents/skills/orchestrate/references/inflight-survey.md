@@ -44,3 +44,13 @@ Applies when the plan above leaves this session idle while the requested task (o
 ## Record the survey
 
 Record the survey result (items found, classification, chosen plan) in the user-visible plan or `_workspace/<task>/`, and repeat the newest-file and `status` checks after any long pause before writing — in-flight state changes while you plan. A source the survey could not run (no `gh`, no `ListAgents`), or one blind to a peer class, is reported as unverified for that source or class, not as "none".
+
+## Local task timings (implementation only, after the survey)
+
+For a ready implementation, the owning orchestrator creates a fresh `_workspace/<task>/` (single path component, letters/digits/underscore first, then also dots and hyphens). Use one writer and a distinct task per independent lane. From root, include `python3 .agents/skills/orchestrate/scripts/timing.py <task> <event>` in existing tool calls at these boundaries (Windows: working Python 3 launcher). Never replace a command's exit code with the timing result. No extra agent or blocking gate.
+
+- `start` once after ownership is clear, `implement` immediately before the first implementation or test edit, `green` on passing the related tests.
+- `review` when dispatching one review round (one event for the whole fan-out), then `changes` on a request for fixes or `pass` on independent approval. Repeat for delta rounds. Do not infer a verdict.
+- `commit` after each successful commit, `done` at task completion after required checks. Skip absent events. On interruption leave the run open. On timing failure continue the work and report the missing measurement.
+
+`done` prints elapsed seconds. `timing.py summary` gives pooled medians and sample sizes (reviews per round, others per completed run) plus exclusions. Only a confirmed current Codex turn supplies receipt time. Other runs use observed time from start. Intervals overlap; never sum them or use timing as evidence of success. Keep the local timing file separate from team logs.
