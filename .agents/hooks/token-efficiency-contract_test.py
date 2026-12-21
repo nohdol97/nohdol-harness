@@ -64,6 +64,32 @@ class TokenEfficiencyContractTest(unittest.TestCase):
                        "required tests", "in-flight survey", "T0 hold"):
             self.assertIn(phrase, resume)
 
+    def test_trivial_edit_exit(self):
+        text = read(".agents/skills/orchestrate/references/inflight-survey.md")
+        fast = text.split("## Direct exit", 1)[-1].split("## Local task", 1)[0]
+        for term in ("behavior-preserving", "≤2", "infra", "precision-edit",
+                     "independent review", "skip dispatch", "branch-workflow"):
+            self.assertIn(term, fast)
+
+    def test_ready_work_after_each_completion(self):
+        text = read(".agents/skills/orchestrate/references/execution.md")
+        for term in ("each completion", "depends_on", "budget", "explicit sequence",
+                     "isolation: worktree", "shared outputs"):
+            self.assertIn(term, text)
+
+    def test_dispatch_context_budget(self):
+        text = read(".agents/skills/orchestrate/references/execution.md")
+        self.assertLessEqual(len(text.encode()), 5518)
+        for term in ("[fallback-ok]", "mid-task", "absolute worktree", "fetch origin",
+                     "same turn", "no lightweight", "conditional-details.md"):
+            self.assertIn(term, text)
+
+    def test_known_epic_one_read(self):
+        text = section(".agents/skills/work-tracker/SKILL.md", "## Flow 3", "## Flow 4")
+        for term in ("--json state,labels,body,comments", "OPEN", "epic", "gh issue list",
+                     "live checks", "unverified"):
+            self.assertIn(term, text)
+
     def test_delta_packet_and_read_once_contract(self):
         text = section(
             ".agents/skills/orchestrate/SKILL.md",

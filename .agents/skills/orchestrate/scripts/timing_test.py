@@ -50,6 +50,42 @@ class Timing(unittest.TestCase):
         self.assertNotIn("sensitive", str(summary))
         self.assertNotIn("total", summary)
 
+    def test_compare_paired_cohorts_and_round_weight(self):
+        for prefix, millis in (("base-", 5030), ("after-", 6036)):
+            for n in range(5):
+                name = prefix + str(n)
+                (self.root / name).mkdir()
+                timing.record(self.root, name, "start", 0)
+                timing.record(self.root, name, "review", 0)
+                timing.record(self.root, name, "pass", 500)
+                timing.record(self.root, name, "review", 500)
+                timing.record(self.root, name, "pass", 1300)
+                timing.record(self.root, name, "done", millis)
+        result = timing.compare(self.root, "base-", "after-")
+        self.assertEqual(result["regressions"], ["observed"])
+        self.assertEqual(result["baseline"]["reviews"], {"n": 5, "median": .65})
+        self.assertEqual(result["recent"]["observed"]["median"], 6.036)
+
+    def test_compare_requires_both_thresholds(self):
+        for prefix, millis in (("short", 4000), ("long", 4999), ("old", 5030), ("new", 6035)):
+            for n in range(5):
+                name = prefix + str(n)
+                (self.root / name).mkdir()
+                timing.record(self.root, name, "start", 0)
+                timing.record(self.root, name, "done", millis)
+        for a, b in (("short", "long"), ("old", "new")):
+            self.assertEqual(timing.compare(self.root, a, b)["regressions"], [])
+
+    def test_compare_rejects_overlap_and_missing_samples(self):
+        for a, b in (("", "after"), ("base", "base-more"), ("x1", "x")):
+            with self.assertRaises(ValueError):
+                timing.compare(self.root, a, b)
+        timing.record(self.root, "task", "start", 0)
+        timing.record(self.root, "task", "done", 1000)
+        result = timing.compare(self.root, "task", "after")
+        self.assertEqual(result["insufficient"], ["observed"])
+        self.assertFalse(result["regressions"])
+
     def test_directory_alias_never_counts_twice(self):
         timing.record(self.root, "task", "start", 100)
         timing.record(self.root, "task", "done", 200)

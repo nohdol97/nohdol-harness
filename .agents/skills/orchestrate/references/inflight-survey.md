@@ -45,6 +45,10 @@ Applies when the plan above leaves this session idle while the requested task (o
 
 Record the survey result (items found, classification, chosen plan) in the user-visible plan or `_workspace/<task>/`, and repeat the newest-file and `status` checks after any long pause before writing — in-flight state changes while you plan. A source the survey could not run (no `gh`, no `ListAgents`), or one blind to a peer class, is reported as unverified for that source or class, not as "none".
 
+## Direct exit after the survey
+
+Only for Phase 0 direct, trivial behavior-preserving edits (≤2 files, no infra, §3, precision-edit or required independent review): reuse this survey for this entry and skip dispatch materials, task graph and timing. Keep scope checks, relevant verification, history and `branch-workflow` where applicable. Re-enter Phase 0 on scope change or continuation.
+
 ## Local task timings (implementation only, after the survey)
 
 For a ready implementation, the owning orchestrator creates a fresh `_workspace/<task>/` (single path component, letters/digits/underscore first, then also dots and hyphens). Use one writer and a distinct task per independent lane. From root, include `python3 .agents/skills/orchestrate/scripts/timing.py <task> <event>` in existing tool calls at these boundaries (Windows: working Python 3 launcher). Never replace a command's exit code with the timing result. No extra agent or blocking gate.
@@ -54,3 +58,5 @@ For a ready implementation, the owning orchestrator creates a fresh `_workspace/
 - `commit` after each successful commit, `done` at task completion after required checks. Skip absent events. On interruption leave the run open. On timing failure continue the work and report the missing measurement.
 
 `done` prints elapsed seconds. `timing.py summary` gives pooled medians and sample sizes (reviews per round, others per completed run) plus exclusions. Only a confirmed current Codex turn supplies receipt time. Other runs use observed time from start. Intervals overlap; never sum them or use timing as evidence of success. Keep the local timing file separate from team logs.
+
+For repeated comparable work, name tasks with distinct baseline and recent prefixes. At the end of each batch run `timing.py compare <baseline-prefix> <recent-prefix>` on the same project, workload, platform and model. Prefixes must not overlap. Each run contributes one median review duration. Investigate `regressions` (at least five completed runs per group for that metric, median up ≥20% and ≥1 second). Report exclusions and insufficient samples. These are advisory signals, never gates or causal claims.

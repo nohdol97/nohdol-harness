@@ -107,10 +107,12 @@ def record(root, task, event, now, request=None):
     return result
 
 
-def summary(root):
+def summary(root, prefix=None):
     samples = defaultdict(list)
     excluded = 0
     for path in root.glob("*/timing.jsonl"):
+        if prefix is not None and not path.parent.name.startswith(prefix):
+            continue
         try:
             if path.is_symlink() or path.parent.resolve() != root.resolve() / path.parent.name:
                 raise ValueError
@@ -121,12 +123,35 @@ def summary(root):
             excluded += 1
             continue
         for k, v in result.items():
-            samples[k].extend(v if k == "reviews" else [v])
+            if k == "reviews" and prefix is not None:
+                if v:
+                    samples[k].append(median(v))
+            else:
+                samples[k].extend(v if k == "reviews" else [v])
     return dict(excluded=excluded, **{k: dict(n=len(v), median=median(v))
                                       for k, v in samples.items() if v})
 
 
+def compare(root, baseline, recent):
+    if baseline.startswith(recent) or recent.startswith(baseline):
+        raise ValueError
+    before, after = summary(root, baseline), summary(root, recent)
+    flags, insufficient = [], []
+    for key in sorted((before.keys() | after.keys() | {"observed"}) - {"excluded"}):
+        if min(group.get(key, {}).get("n", 0) for group in (before, after)) < 5:
+            insufficient.append(key)
+            continue
+        # Two median steps yield quarter milliseconds. Compare exact integer ratios.
+        old, new = (round(group[key]["median"] * 4000) for group in (before, after))
+        if new - old >= 4000 and 5 * new >= 6 * old:
+            flags.append(key)
+    return dict(baseline=before, recent=after, regressions=flags, insufficient=insufficient)
+
+
 def main(args):
+    if len(args) == 3 and args[0] == "compare":
+        print(json.dumps(compare(ROOT, *args[1:])))
+        return
     if args == ["summary"]:
         print(json.dumps(summary(ROOT)))
         return
