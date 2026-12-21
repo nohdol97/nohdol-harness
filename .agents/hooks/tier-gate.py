@@ -137,7 +137,7 @@ UNAVAILABLE_STATUSES = frozenset({429, 529})
 PROBE_TIMEOUT = 20  # 초 — 실측 2초. 넘으면 판정 불가(통과)
 # 캐시: 병렬 발행이 같은 확인을 되풀이하지 않게. 「쓸 수 있음」은 짧게만 믿는다 —
 # 그 사이 한도에 닿을 수 있고, 대체 발행(trust_available=False)은 아예 믿지 않는다.
-PROBE_TTL_AVAILABLE = 180
+PROBE_TTL_AVAILABLE = 900
 PROBE_TTL_UNAVAILABLE = 600
 PROBE_DIR = os.path.join("_workspace", ".model-probe")
 _MODEL_NAME = re.compile(r"^[a-z0-9][a-z0-9._-]*$")

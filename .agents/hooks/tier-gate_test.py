@@ -650,7 +650,7 @@ class Probe(unittest.TestCase):
         self.assertEqual(kwargs["cwd"], tempfile.gettempdir())
         self.assertEqual(kwargs["timeout"], hook.PROBE_TIMEOUT)
         self.assertEqual(hook.PROBE_TIMEOUT, 20)  # 훅 자체 한도 안에서 끝나야 한다
-        self.assertEqual((hook.PROBE_TTL_AVAILABLE, hook.PROBE_TTL_UNAVAILABLE), (180, 600))  # R24
+        self.assertEqual((hook.PROBE_TTL_AVAILABLE, hook.PROBE_TTL_UNAVAILABLE), (900, 600))  # R24
         self.assertIs(kwargs["stdin"], subprocess.DEVNULL)  # 훅의 stdin을 빼앗지 않는다
 
     def test_c51_no_cli_or_odd_name_is_undecided(self):
