@@ -1,0 +1,13 @@
+# 하네스 실행 파일 설치와 검사
+
+macOS와 Windows에서 최신 안정 Rust와 Cargo, Git을 준비한다. Windows에서는 Git Bash와 Rust 도구 체인용 링커가 필요하다. 하네스 루트에서 아래 명령으로 설치하거나 갱신한다. 사내 설치도 같은 경로를 사용한다. 추적 설정이나 전역 PATH를 바꿀 필요가 없다.
+
+```sh
+cargo install --locked --path .agents/native --root .agents/native
+cargo test --locked --manifest-path .agents/native/Cargo.toml --test gate --test registration
+cargo test --locked --release --manifest-path .agents/native/Cargo.toml --test gate benchmark -- --ignored --nocapture
+```
+
+첫 명령은 로컬에 `.agents/native/bin/harness`를 만든다. Windows에서는 파일명 끝에 `.exe`가 붙는다. 설치가 실패하면 등록을 바꾸지 말고 빌드 오류를 해결한 뒤 재실행한다. 실행 파일이 없으면 진단 알림을 건너뛴다. 이관 중인 다른 훅에는 기존 실행 환경이 필요하다.
+
+두 번째 명령으로 두 CLI의 등록과 임시 프로젝트 동작을 확인한 뒤 성능을 측정한다. 측정은 각 경우에 준비 실행 한 번을 제외하고 31회씩 진행한다. 환경 변수 `HARNESS_RUNS`로 양의 정수를 지정할 수 있다. 결과는 프로세스 실행 시간의 중앙값과 95백분위수이며 단위는 밀리초다.

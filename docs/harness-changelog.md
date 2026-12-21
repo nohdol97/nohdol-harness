@@ -227,6 +227,7 @@
 
 | 날짜 | 변경 내용 | 대상 | 사유 |
 |---|---|---|---|
+| 2026-12-21 | [에픽 50](https://github.com/nohdol97/nohdol-harness/issues/50) T2 진단 훅과 회귀 검사·측정을 공통 실행 파일로 이관했다. | [설치 절차](../.agents/native/README.md)·Claude·Codex 등록 | ADR 076 |
 | 2026-12-21 | [에픽 50](https://github.com/nohdol97/nohdol-harness/issues/50) T0 — Rust 전환 명세와 예상 실패 검사 골격을 추가했다. | [ADR 076](adr/076-rust-harness.md), [명세](specs/2026-12-21-rust-only.md), `.agents/native/migration.rs`, 문서 목차·이력 | 구현 전 전환 범위와 동작 기준 고정 |
 | 2026-12-21 | 하네스 수정과 작업 전 조사 설명을 압축하고 새 Codex 검토자의 이력 전달 조건을 명시했다. | `.agents/skills/metaskill/SKILL.md`·`.agents/skills/orchestrate/references/inflight-survey.md`·`.agents/skills/orchestrate/references/conditional-details.md`·`.agents/hooks/token-efficiency-contract_test.py`·[명세](specs/2026-07-25-token-efficiency-contract.md) | 기준 5807bcc에서 문서 크기와 배정 조건 회귀가 실패했다. 이력 전달 시 부모 기록 중복을 확인했고 독립 배정으로 검토자가 기록 의무 누락을 찾아 수정했다. 로컬 대조는 저장소 밖 기록에 의존한다. |
 | 2026-12-21 | 세션 리마인더 Git 조회를 한 번으로 합치고 리뷰 준비 조회를 병행했다. 같은 작업 공간의 설치 결과와 조사 근거 재사용 조건을 정했다. 현재 Codex 스레드에서 완료한 요청의 도구·응답·대기 구간을 로컬에서 분석한다. | [리마인더](specs/2026-07-16-worklog-reminder-hook.md)·[실행 구간](specs/2026-07-25-token-efficiency-contract.md)·`orchestrate`·`branch-workflow` | 중복 실행과 대기 구간 파악 |

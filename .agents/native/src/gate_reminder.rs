@@ -91,7 +91,7 @@ fn record(dir: &Path, path: &Path) -> io::Result<()> {
 }
 
 fn run() -> Option<ExitCode> {
-    let mode = env::args_os().nth(1)?;
+    let mode = env::args_os().nth(2)?;
     let event: Value = serde_json::from_reader(io::stdin().lock()).ok()?;
     let id = event["session_id"].as_str().filter(|s| safe_id(s))?;
     let input = &event["tool_input"];
@@ -144,7 +144,7 @@ fn run() -> Option<ExitCode> {
     Some(ExitCode::from(2))
 }
 
-fn main() -> ExitCode {
+pub fn main() -> ExitCode {
     run().unwrap_or(ExitCode::SUCCESS)
 }
 

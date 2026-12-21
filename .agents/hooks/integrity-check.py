@@ -422,14 +422,14 @@ CLAUDE_HOOK_REGISTRATIONS = {
     ],
     "PreToolUse": [
         (frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"}),
-         ("gate-reminder.py", "--check")),
+         ("gate-reminder", "--check")),
         (frozenset({"Agent"}), ("tier-gate.py",)),
         # Claude-only: the gate registers only for Claude's AskUserQuestion. Codex exposes a
         # mode-limited `request_user_input` instead and is not mirrored here, so
         # CODEX_HOOK_COMMANDS has no counterpart; Codex/Pi rely on the §13-0 sentence.
         (frozenset({"AskUserQuestion"}), ("pending-gate.py",)),
     ],
-    "PostToolUse": [(frozenset({"Bash"}), ("gate-reminder.py", "--record"))],
+    "PostToolUse": [(frozenset({"Bash"}), ("gate-reminder", "--record"))],
 }
 
 # 등록 래퍼의 존재 가드(R18·R21). 경로가 안 풀리면(빈 `CLAUDE_PROJECT_DIR`, Codex
@@ -438,7 +438,7 @@ CLAUDE_HOOK_REGISTRATIONS = {
 # fail-closed로 뒤집힌다(tier-gate 스펙 R11이 실측한 위험, gate-reminder에는 빠져
 # 있었다 — 독립 검증 2026-11-27 C-07). 확인한 `$f`를 실행해야 가드가 유효하다.
 _SHIM_GUARD_RE = re.compile(
-    r'^\s*f="[^"]+"\s*;\s*\[\s+-r\s+"\$f"\s+\]\s*\|\|\s*exit\s+0\s*;(?P<rest>.*)$', re.S)
+    r'^(?:\s*f="[^"]+"\s*;\s*\[\s+-r\s+"\$f"\s+\]\s*\|\|\s*exit\s+0\s*;|f="\$(?:PWD|CLAUDE_PROJECT_DIR)/\.agents/native/bin/harness"; \[ -x "\$f" \] \|\| f="\$f\.exe"; \[ -x "\$f" \] \|\| exit 0; (?=exec "\$f" gate-reminder --(?:check|record)$))(?P<rest>.*)$', re.S)
 SHIM_GUARD_HINT = ('existence guard `f="<hook>"; [ -r "$f" ] || exit 0;` then exec "$f" — '
                    'an unresolvable path exits 2, which PreToolUse treats as a block')
 
@@ -453,10 +453,10 @@ CODEX_HOOK_COMMANDS = {
         ("worklog-reminder.py",),
     ],
     "PreToolUse": [
-        ("gate-reminder.py", "--check"),
+        ("gate-reminder", "--check"),
         ("tier-gate.py",),
     ],
-    "PostToolUse": [("gate-reminder.py", "--record")],
+    "PostToolUse": [("gate-reminder", "--record")],
 }
 
 

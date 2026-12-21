@@ -101,7 +101,7 @@ def make_good_fixture(root):
           "[[hooks.PreToolUse]]\n"
           'matcher = "apply_patch"\n'
           "[[hooks.PreToolUse.hooks]]\n"
-          "type = \"command\"\ncommand = '%s'\n\n" % shim("$PWD", "gate-reminder.py", "--check") +
+          "type = \"command\"\ncommand = '%s'\n\n" % shim("$PWD", "gate-reminder", "--check") +
           # 발행 게이트(ADR 037) — R18이 `Agent` 매처 블록을 보게 된 뒤
           # 정상 픽스처도 이것을 갖고 있어야 한다.
           "[[hooks.PreToolUse]]\n"
@@ -111,7 +111,7 @@ def make_good_fixture(root):
           "[[hooks.PostToolUse]]\n"
           'matcher = "Bash|shell|local_shell"\n'
           "[[hooks.PostToolUse.hooks]]\n"
-          "type = \"command\"\ncommand = '%s'\n" % shim("$PWD", "gate-reminder.py", "--record"))
+          "type = \"command\"\ncommand = '%s'\n" % shim("$PWD", "gate-reminder", "--record"))
     # .claude 심링크
     claude = os.path.join(root, ".claude")
     os.makedirs(claude, exist_ok=True)
@@ -128,14 +128,14 @@ def make_good_fixture(root):
             ]}],
             "PreToolUse": [
                 {"matcher": "Edit|Write|MultiEdit|NotebookEdit", "hooks": [
-                    {"type": "command", "command": shim(CPD, "gate-reminder.py", "--check")}]},
+                    {"type": "command", "command": shim(CPD, "gate-reminder", "--check")}]},
                 {"matcher": "Agent", "hooks": [
                     {"type": "command", "command": shim(CPD, "tier-gate.py")}]},
                 {"matcher": "AskUserQuestion", "hooks": [
                     {"type": "command", "command": shim(CPD, "pending-gate.py")}]},
             ],
             "PostToolUse": [{"matcher": "Bash", "hooks": [
-                {"type": "command", "command": shim(CPD, "gate-reminder.py", "--record")}]}],
+                {"type": "command", "command": shim(CPD, "gate-reminder", "--record")}]}],
         }
     }, ensure_ascii=False, indent=2) + "\n")
     # CLAUDE.md / AGENTS.md
@@ -655,7 +655,7 @@ class TestIntegrityCheck(unittest.TestCase):
         # `gate-reminder`는 PreToolUse·PostToolUse 양쪽에 필수라 PASS 줄이 둘이다.
         # `assertIn`으로 두면 한쪽을 지워도 다른 쪽이 어서션을 충족시켜 변이가
         # 살아남는다 — 개수로 고정한다(독립 검증 2026-08-07 C-02).
-        self.assertEqual(out.count("PASS R21 Claude hooks gate-reminder.py"), 2, out)
+        self.assertEqual(out.count("PASS R21 Claude hooks gate-reminder"), 2, out)
 
     def _edit_claude_settings(self, mutate):
         path = os.path.join(self.root, ".claude/settings.json")
@@ -689,8 +689,8 @@ class TestIntegrityCheck(unittest.TestCase):
         self._edit_claude_settings(mutate)
         code, out = run_check(self.root)
         self.assertEqual(code, 1, out)
-        self.assertIn("FAIL R21 Claude hooks gate-reminder.py", out)
-        self.assertIn("PreToolUse command missing contract: gate-reminder.py + --check", out)
+        self.assertIn("FAIL R21 Claude hooks gate-reminder", out)
+        self.assertIn("PreToolUse command missing contract: gate-reminder + --check", out)
 
     def test_claude_matcher_binds_to_its_own_command(self):
         """R21: 매처와 커맨드는 같은 항목이어야 한다 — 두 항목의 커맨드를 맞바꾸면
@@ -702,7 +702,7 @@ class TestIntegrityCheck(unittest.TestCase):
         code, out = run_check(self.root)
         self.assertEqual(code, 1, out)
         self.assertIn("FAIL R21 Claude hooks tier-gate.py", out)
-        self.assertIn("FAIL R21 Claude hooks gate-reminder.py", out)
+        self.assertIn("FAIL R21 Claude hooks gate-reminder", out)
 
     def test_every_claude_command_needs_the_existence_guard(self):
         """R21: 존재 가드 없는 래퍼는 경로가 안 풀리면 exit 2 — PreToolUse에선 전면 차단이다.
@@ -753,7 +753,7 @@ class TestIntegrityCheck(unittest.TestCase):
             for entry in hooks["PreToolUse"]:
                 for h in entry["hooks"]:
                     h["command"] = h["command"].replace(
-                        '"$f" --check', '"$CLAUDE_PROJECT_DIR/.agents/hooks/gate-reminder.py" --check')
+                        '"$f" --check', '"$CLAUDE_PROJECT_DIR/.agents/hooks/gate-reminder" --check')
         self._edit_claude_settings(mutate)
         code, out = run_check(self.root)
         self.assertEqual(code, 1, out)

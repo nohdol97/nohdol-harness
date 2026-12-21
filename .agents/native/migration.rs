@@ -96,7 +96,6 @@ fn c1_policy() {
 }
 
 #[test]
-#[should_panic(expected = "C2 pending")]
 fn c2_cli() {
     let f = Fixture::new("C2");
     let run = |mode, input| {

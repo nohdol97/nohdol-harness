@@ -47,8 +47,6 @@ HOOK_FILES = [
     # 발행 게이트도 _common 소비자다. tier-gate는 ADR 037 때 이 목록에
     # 들어오지 않아 C3·C4(공통 사용·유실 폴백)가 검사되지 않고 있었다(독립 검증 F6).
     ("tier_gate_hook", "tier-gate.py"),
-    # stdin까지 재구성하게 된 뒤(C-05) 입력을 읽는 두 번째 소비자도 단일 원본을 써야 한다.
-    ("gate_reminder_hook", "gate-reminder.py"),
 ]
 
 
