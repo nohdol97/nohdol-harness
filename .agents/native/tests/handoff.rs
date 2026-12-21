@@ -277,7 +277,9 @@ fn context_sources() {
 {"message":{"role":"assistant","usage":{"input":0}}}
 invalid"#);
     for (older, expected) in [(&claude, "150703"), (&f.0.join("pi"), "100502")] {
-        fs::File::open(older)
+        fs::File::options()
+            .write(true)
+            .open(older)
             .unwrap()
             .set_modified(
                 SystemTime::UNIX_EPOCH
