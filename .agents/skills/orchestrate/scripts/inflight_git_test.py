@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+from threading import Barrier
 import unittest
 from unittest.mock import patch
 
@@ -55,7 +56,7 @@ class GitSurvey(unittest.TestCase):
                      "pr": '[]'}
         command.side_effect = lambda repo, tool, action, *args: responses[action]
         data = inflight.collect(Path("."))
-        self.assertIn("ghe.example/org/repo", command.call_args.args)
+        self.assertTrue(any("ghe.example/org/repo" in c.args for c in command.call_args_list))
         self.assertEqual(data["prs"], [])
         self.assertEqual(data["worktrees"][0]["changes"], [])
         self.assertEqual(data["worktrees"][0]["branch"], "topic")
@@ -66,6 +67,30 @@ class GitSurvey(unittest.TestCase):
         for field in ("changes", "recent", "commits"):
             self.assertEqual(data["worktrees"][0][field], "unverified")
         json.dumps(data)
+
+    def test_fetch_and_pr_overlap_with_independent_failures(self):
+        for failed in ("fetch", "pr"):
+            ready = Barrier(2, timeout=5)
+            actions = []
+
+            def respond(repo, tool, action, *args):
+                if action in ("fetch", "pr"):
+                    ready.wait()
+                actions.append(action)
+                if action == failed:
+                    return None
+                return {"remote": "git@github.com:org/repo.git", "pr": "[]",
+                        "worktree": "worktree repo\0\0"}.get(action, "")
+
+            with patch("inflight_git.command", side_effect=respond):
+                data = inflight.collect(Path("."))
+            self.assertEqual(data["prs"], [] if failed == "fetch" else "unverified")
+            self.assertEqual(data["fetch"], "unverified" if failed == "fetch" else "ok")
+            for action in ("log", "branch"):
+                if failed == "fetch":
+                    self.assertNotIn(action, actions)
+                else:
+                    self.assertLess(actions.index("fetch"), actions.index(action))
 
     def test_remote_credentials_are_never_forwarded(self):
         with patch("inflight_git.command", side_effect=["https://secret@github.com/org/repo.git", "[]"]) as run:

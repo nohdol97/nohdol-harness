@@ -1,4 +1,5 @@
 """Portable Git and GitHub evidence for the in-flight survey."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -75,6 +76,15 @@ def pull_requests(repo):
 
 
 def collect(repo: Path):
+    # PR heads need only the remote URL. Keep all ref comparisons behind fetch.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        prs = pool.submit(pull_requests, repo)
+        data = collect_git(repo)
+        data["prs"] = prs.result()
+        return data
+
+
+def collect_git(repo: Path):
     fresh = command(repo, "git", "fetch", "-q", "origin") is not None
     trees = command(repo, "git", "worktree", "list", "--porcelain", "-z")
     worktrees = []
@@ -92,5 +102,4 @@ def collect(repo: Path):
     refs = command(repo, "git", "branch", "-r", "--no-merged", "origin/main",
                    "--format=%(refname:short)") if fresh else None
     return dict(fetch="ok" if fresh else UNKNOWN, worktrees=sample(worktrees) if worktrees else UNKNOWN,
-                unmerged=sample(refs.splitlines()) if refs is not None else UNKNOWN,
-                prs=pull_requests(repo))
+                unmerged=sample(refs.splitlines()) if refs is not None else UNKNOWN)
