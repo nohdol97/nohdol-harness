@@ -108,12 +108,12 @@
 
 | 스펙 | 상태 | 대상 코드 | 관련 ADR |
 |---|---|---|---|
-| [2026-07-13-tdd-gate-hook](specs/2026-07-13-tdd-gate-hook.md) | 구현됨 | `.agents/githooks/tdd-gate.py` | 008·014·015 |
+| [2026-07-13-tdd-gate-hook](specs/2026-07-13-tdd-gate-hook.md) | 구현됨 | `.agents/native/bin/harness tdd-gate` | 008·014·015 |
 | [2026-07-14-agentsview-daemon-hook](specs/2026-07-14-agentsview-daemon-hook.md) | 구현됨 | `harness agentsview-daemon` | — |
 | [2026-07-14-harness-review-reminder-hook](specs/2026-07-14-harness-review-reminder-hook.md) | 폐기 → 056 | 일일·주간 리뷰 알림 제거 | 013·019·056 |
 | [2026-07-15-hooks-common-bootstrap](specs/2026-07-15-hooks-common-bootstrap.md) | 구현됨 | `.agents/native/src/common.rs` | 040(REGISTRY 절 판독기 2종)·069(「등급 모델」 판독기) |
 | [2026-07-16-worklog-reminder-hook](specs/2026-07-16-worklog-reminder-hook.md) | 구현됨 | `harness worklog-reminder` | 018·019 |
-| [2026-07-18-secret-gate-hook](specs/2026-07-18-secret-gate-hook.md) | 구현됨 | `.agents/githooks/secret-gate.py` | 023 |
+| [2026-07-18-secret-gate-hook](specs/2026-07-18-secret-gate-hook.md) | 구현됨 | `.agents/native/bin/harness secret-gate` | 023 |
 | [2026-07-19-autoloop-driver](specs/2026-07-19-autoloop-driver.md) | 폐기(063) | `.agents/skills/autoloop/scripts/driver.py` | 025 |
 | [2026-07-19-integrity-check-script](specs/2026-07-19-integrity-check-script.md) | 구현됨 | `.agents/hooks/integrity-check.py` | — (제안: 2026-07-19-oh-my-openagent-adoption) |
 | [2026-07-19-codex-agent-adapters](specs/2026-07-19-codex-agent-adapters.md) | 구현·실발행 확인 | `.codex/agents/*.toml` | 027·031 |

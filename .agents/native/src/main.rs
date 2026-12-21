@@ -2,6 +2,9 @@ mod daemon;
 mod worklog;
 mod session;
 mod gate_reminder;
+mod git_gate;
+mod secret_gate;
+mod tdd_gate;
 mod inflight;
 mod preflight;
 mod timing;
@@ -19,6 +22,9 @@ fn main() -> ExitCode {
         Some("memory-index") => session::memory(),
         Some("statusline") => session::statusline(),
         Some("gate-reminder") => gate_reminder::main(),
+        Some("push-gate") => ExitCode::from(git_gate::push() as u8),
+        Some("secret-gate") => ExitCode::from(secret_gate::run(&env::args_os().skip(2).collect::<Vec<_>>()) as u8),
+        Some("tdd-gate") => ExitCode::from(tdd_gate::run(&env::args_os().skip(2).collect::<Vec<_>>()) as u8),
         Some("inflight") => inflight::main(),
         Some("preflight") => preflight::main(),
         Some("timing") => timing::main(),

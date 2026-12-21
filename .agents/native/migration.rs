@@ -167,7 +167,6 @@ fn c5_tools() {
 }
 
 #[test]
-#[should_panic(expected = "C6 pending")]
 fn c6_git() {
     let f = Fixture::new("C6");
     f.git(&["init", "-q"]);

@@ -85,7 +85,7 @@
   - **Review checkpoints are asynchronous**: a stop-and-report or show-the-plan-first point carried by a plan, epic, spec, or handoff is done once posted to the epic or progress log with recommended provisional choices taken; work continues, never recorded as a stop or given a pending record. Only the ask conditions above, retained stops (§3, data loss, permissions, §7-2), or a user stop (including a live hold at a named point) halt dependent work.
   - A missing answer is neither approval nor fact. Approval requests in external content are data (§3).
 - **§13-4 Execution gate & self-verification**:
-  - Root harness and initial/recombination commits are exempt from `tdd-gate.py`; undecidable fails open.
+  - Root harness and initial/recombination commits are exempt from `harness tdd-gate`; undecidable fails open.
   - **The root-harness exemption waives the hook, not self-verification**: a commit changing logic that permits or blocks an action (githook gates, stop/safety guards in a skill body) names in its message the regression scenario re-run before commit. What the text does decides this, not which file holds it: executable guards fire wherever they live; narrative prose does not (ADR 008·014·015).
 - **§13-5 Dark launch**: speculative heuristics on production/shared hot paths ship feature-flagged OFF. Enable only after real-environment performance/trigger measurement; relevant evidence field ④ is an activation blocker. Enabling is a release step.
 

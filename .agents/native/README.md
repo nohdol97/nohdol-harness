@@ -24,3 +24,11 @@ cargo test --locked --manifest-path .agents/native/Cargo.toml --test diagram --t
 ```
 
 전체 시험은 `.agents/native/bin/harness suite-slot -- <시험 명령과 인자>`로 실행한다. 기본 동시 실행 한도는 기계당 2개다. Windows에서는 `harness.exe`를 사용한다.
+
+## Git 게이트
+
+갱신 후 커밋이나 푸시 전에 위 설치 명령을 다시 실행한다. 전역 `core.hooksPath`가 이 하네스의 `.agents/githooks`를 가리키면 `commit-msg`가 `tdd-gate`와 `secret-gate`를, `pre-push`가 `push-gate`를 실행한다. 실행 파일이 없거나 오래되면 검사를 건너뛸 수 있다. 차단 코드 65만 Git 작업을 막는다. 아래 명령으로 임시 저장소에서 실제 훅 연결까지 검증한다.
+
+```sh
+cargo test --locked --manifest-path .agents/native/Cargo.toml --test tdd_gate --test secret_gate --test git_hooks
+```
