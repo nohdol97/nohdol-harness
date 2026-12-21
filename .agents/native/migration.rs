@@ -145,7 +145,6 @@ fn c4_survey() {
 }
 
 #[test]
-#[should_panic(expected = "C5 pending")]
 fn c5_tools() {
     let f = Fixture::new("C5");
     let args = ["--no-such-git-option"];
@@ -157,7 +156,15 @@ fn c5_tools() {
     let code = child.status.code().unwrap();
     assert!(code > 1);
     let out = invoke(f.command(&["suite-slot", "--", "git", args[0]]), "");
-    assert_eq!(out.status.code(), Some(code), "C5 pending slot");
+    assert_eq!(out.status.code(), Some(code));
+    fs::write(
+        f.root.join("그림 예시.md"),
+        "```mermaid\nflowchart TD\nA --> B\n```\n",
+    )
+    .unwrap();
+    let out = invoke(f.command(&["diagram-check", "그림 예시.md"]), "");
+    assert_eq!(out.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("1 mermaid block"));
 }
 
 #[test]

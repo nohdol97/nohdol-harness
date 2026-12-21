@@ -95,7 +95,7 @@ The trap is numbering, because a diagram of layers or phases invites it:
 ## 6. Pre-check before calling it done
 
 ```sh
-python3 .agents/skills/diagram/scripts/check.py PATH [PATH ...]
+.agents/native/bin/harness diagram-check PATH [PATH ...]
 ```
 
 It reports an unknown Mermaid diagram type, unbalanced delimiters, the label mistakes in §3–§5, a missing embedded asset (`![]()` and `![[]]` forms alike), and it counts nodes to say when a diagram outgrew Mermaid. **The node count is advice** — the document still renders — but it is the signal to escalate or split rather than adding one more edge to something already dense. **Pass an `.svg` as its own argument to check it** for the empty canvas a failed render leaves behind; an SVG merely embedded in a checked document is not opened.

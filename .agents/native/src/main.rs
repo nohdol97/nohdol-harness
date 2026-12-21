@@ -2,6 +2,8 @@ mod daemon;
 mod worklog;
 mod session;
 mod gate_reminder;
+mod suite_slot;
+mod diagram;
 use std::{env, process::ExitCode};
 
 fn main() -> ExitCode {
@@ -11,6 +13,8 @@ fn main() -> ExitCode {
         Some("memory-index") => session::memory(),
         Some("statusline") => session::statusline(),
         Some("gate-reminder") => gate_reminder::main(),
+        Some("suite-slot") => suite_slot::main(),
+        Some("diagram-check") => diagram::main(),
         _ => {
             eprintln!("usage: harness gate-reminder --record|--check");
             ExitCode::from(64)

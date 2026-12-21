@@ -13,3 +13,14 @@ cargo test --locked --release --manifest-path .agents/native/Cargo.toml --test g
 두 번째 명령으로 두 CLI의 등록과 임시 프로젝트 동작을 확인한 뒤 성능을 측정한다. 측정은 각 경우에 준비 실행 한 번을 제외하고 31회씩 진행한다. 환경 변수 `HARNESS_RUNS`로 양의 정수를 지정할 수 있다. 결과는 프로세스 실행 시간의 중앙값과 95백분위수이며 단위는 밀리초다.
 
 세션 시작 시 Claude와 Codex는 `agentsview-daemon`과 `worklog-reminder`를 실행한다. Pi에서는 `memory-index`로 교훈을 읽는다. Claude 전역 상태줄은 작업 디렉터리가 바뀌어도 같은 설치본을 쓰도록 [설치 절차 3d](../skills/harness-install/SKILL.md)에 따라 절대 경로로 지정한다.
+
+## 다이어그램 검사와 전체 시험 슬롯
+
+설치 후 루트에서 다음 명령으로 대상 회귀 검사를 실행하고 문서를 확인한다.
+
+```sh
+cargo test --locked --manifest-path .agents/native/Cargo.toml --test diagram --test slot
+.agents/native/bin/harness diagram-check README.md
+```
+
+전체 시험은 `.agents/native/bin/harness suite-slot -- <시험 명령과 인자>`로 실행한다. 기본 동시 실행 한도는 기계당 2개다. Windows에서는 `harness.exe`를 사용한다.

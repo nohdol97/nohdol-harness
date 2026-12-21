@@ -21,9 +21,9 @@ class LongCommandContract(unittest.TestCase):
     def test_full_suites_go_through_slot_limiter(self):
         for rel in ("AGENTS.md", ".agents/skills/orchestrate/references/test-execution.md"):
             with self.subTest(rel=rel):
-                self.assertIn(".agents/hooks/suite-slot.py", (ROOT / rel).read_text())
-        self.assertIn("suite-slot.py", (ROOT / "AGENTS.ko.md").read_text())
-        self.assertTrue((ROOT / ".agents/hooks/suite-slot.py").is_file())
+                self.assertIn(".agents/native/bin/harness suite-slot", (ROOT / rel).read_text())
+        self.assertIn(".agents/native/bin/harness suite-slot", (ROOT / "AGENTS.ko.md").read_text())
+        self.assertTrue((ROOT / ".agents/native/src/suite_slot.rs").is_file())
         text = (ROOT / ".agents/skills/orchestrate/references/test-execution.md").read_text()
         for term in ("not an attempt under spec R3", "one call", "never ran"):
             with self.subTest(term=term):
