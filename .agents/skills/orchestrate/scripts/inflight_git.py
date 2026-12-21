@@ -77,28 +77,30 @@ def pull_requests(repo):
 
 def collect(repo: Path):
     # PR heads need only the remote URL. Keep all ref comparisons behind fetch.
-    with ThreadPoolExecutor(max_workers=1) as pool:
+    with ThreadPoolExecutor(max_workers=3) as pool:
         prs = pool.submit(pull_requests, repo)
-        data = collect_git(repo)
+        data = collect_git(repo, pool)
         data["prs"] = prs.result()
         return data
 
 
-def collect_git(repo: Path):
+def collect_git(repo: Path, pool):
     fresh = command(repo, "git", "fetch", "-q", "origin") is not None
     trees = command(repo, "git", "worktree", "list", "--porcelain", "-z")
-    worktrees = []
-    for record in (trees or "").rstrip("\0").split("\0\0"):
-        attrs = dict(field.partition(" ")[::2] for field in record.split("\0"))
-        if not attrs.get("worktree"):
-            continue
+
+    def inspect_tree(attrs):
         path = Path(attrs["worktree"])
         branch = attrs.get("branch", "detached" if "detached" in attrs else UNKNOWN)
         changes, recent = changed(path, command(path, "git", "status", "--porcelain", "-z", "-uall"))
         log = command(path, "git", "log", "-6", "--format=%h %ct", "origin/main..HEAD") if fresh else None
-        worktrees.append(dict(path=str(path), branch=re.sub("^refs/heads/", "", branch),
-                              changes=changes, recent=recent,
-                              commits=sample(log.splitlines(), 5) if log is not None else UNKNOWN))
+        return dict(path=str(path), branch=re.sub("^refs/heads/", "", branch),
+                    changes=changes, recent=recent,
+                    commits=sample(log.splitlines(), 5) if log is not None else UNKNOWN)
+
+    records = (trees or "").rstrip("\0").split("\0\0")
+    entries = (dict(field.partition(" ")[::2] for field in row.split("\0")) for row in records)
+    # map preserves Git's order even when a later checkout finishes first.
+    worktrees = list(pool.map(inspect_tree, (entry for entry in entries if entry.get("worktree"))))
     refs = command(repo, "git", "branch", "-r", "--no-merged", "origin/main",
                    "--format=%(refname:short)") if fresh else None
     return dict(fetch="ok" if fresh else UNKNOWN, worktrees=sample(worktrees) if worktrees else UNKNOWN,

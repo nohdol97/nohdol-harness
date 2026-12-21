@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
-from threading import Barrier
+from threading import Barrier, get_ident
 import unittest
 from unittest.mock import patch
 
@@ -91,6 +91,32 @@ class GitSurvey(unittest.TestCase):
                     self.assertNotIn(action, actions)
                 else:
                     self.assertLess(actions.index("fetch"), actions.index(action))
+
+    @patch("inflight_git.command")
+    def test_parallel_checkouts_keep_order_failures_and_limit(self, command):
+        paths = [f"tree {n}" for n in range(22)]
+        ready = Barrier(2, timeout=3)
+        workers = []
+
+        def respond(repo, tool, action, *args):
+            if action == "worktree":
+                return "".join(f"worktree {path}\0\0" for path in paths)
+            if action == "status":
+                workers.append(get_ident())
+                if repo.name in paths[:2]:
+                    ready.wait()
+                if repo.name == paths[1]:
+                    return None
+            return ""
+
+        command.side_effect = respond
+        rows = inflight.collect(Path("."))["worktrees"]
+        self.assertLessEqual(len(set(workers)), 3)
+        self.assertEqual(len(workers), len(paths))
+        self.assertEqual([row["path"] for row in rows[:-1]], paths[:20])
+        self.assertEqual(rows[-1], "truncated")
+        self.assertEqual(rows[1]["changes"], "unverified")
+        self.assertEqual(rows[2]["changes"], [])
 
     def test_remote_credentials_are_never_forwarded(self):
         with patch("inflight_git.command", side_effect=["https://secret@github.com/org/repo.git", "[]"]) as run:
