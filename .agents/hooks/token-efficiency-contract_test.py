@@ -99,6 +99,31 @@ class TokenEfficiencyContractTest(unittest.TestCase):
                      "never symlink/copy", "required tests"):
             self.assertIn(term, branch)
 
+    def test_harness_edit_contract_budget(self):
+        path = ".agents/skills/metaskill/SKILL.md"
+        text = read(path)
+        self.assertLessEqual(len(text.encode()), 33000)
+        rules = section(path, "## Skill common rules", "## Completion checklist")
+        self.assertEqual(re.findall(r"^(\d+)\. ", rules, re.M), [str(n) for n in range(1, 16)])
+        for term in ("gitignored", "generators", "runtime strings", "measured failure",
+                     "git show", "record file", "before independent review", "9,000"):
+            self.assertIn(term, rules)
+        self.assertIn("in the change record", rules.split("15. **Justifying cases**", 1)[1])
+        for term in ("[검증 불가]", "[precision-edit]", "corporate", "§13-0", "carry-in.md"):
+            self.assertIn(term, text)
+
+    def test_survey_and_new_reviewer_scope(self):
+        base = ".agents/skills/orchestrate/references/"
+        survey = read(base + "inflight-survey.md")
+        self.assertLessEqual(len(survey.encode()), 10500)
+        for term in ("Held tasks", "unverified", "stopped", "Wait and watch",
+                     "ListAgents", "Get-CimInstance", "session-handoff.py paused"):
+            self.assertIn(term, survey)
+        mapping = section(base + "conditional-details.md", "# CLI execution mapping", "# Review checkpoints")
+        for term in ("fork_turns", "none", "same reviewer", "user constraints",
+                     "role contract", "full history", "diff", "test evidence"):
+            self.assertIn(term, mapping)
+
     def test_delta_packet_and_read_once_contract(self):
         text = section(
             ".agents/skills/orchestrate/SKILL.md",

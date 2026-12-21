@@ -226,6 +226,7 @@
 
 | 날짜 | 변경 내용 | 대상 | 사유 |
 |---|---|---|---|
+| 2026-12-21 | 하네스 수정과 작업 전 조사 설명을 압축하고 새 Codex 검토자의 이력 전달 조건을 명시했다. | `.agents/skills/metaskill/SKILL.md`·`.agents/skills/orchestrate/references/inflight-survey.md`·`.agents/skills/orchestrate/references/conditional-details.md`·`.agents/hooks/token-efficiency-contract_test.py`·[명세](specs/2026-07-25-token-efficiency-contract.md) | 기준 5807bcc에서 문서 크기와 배정 조건 회귀가 실패했다. 이력 전달 시 부모 기록 중복을 확인했고 독립 배정으로 검토자가 기록 의무 누락을 찾아 수정했다. 로컬 대조는 저장소 밖 기록에 의존한다. |
 | 2026-12-21 | 세션 리마인더 Git 조회를 한 번으로 합치고 리뷰 준비 조회를 병행했다. 같은 작업 공간의 설치 결과와 조사 근거 재사용 조건을 정했다. 현재 Codex 스레드에서 완료한 요청의 도구·응답·대기 구간을 로컬에서 분석한다. | [리마인더](specs/2026-07-16-worklog-reminder-hook.md)·[실행 구간](specs/2026-07-25-token-efficiency-contract.md)·`orchestrate`·`branch-workflow` | 중복 실행과 대기 구간 파악 |
 | 2026-12-21 | 단순 수정과 독립 작업 배정 절차를 정리하고 공통 배정 문서를 28% 줄였다. 리뷰 전 변경 검사와 관련 시험 후보 탐색을 묶고, 알려진 에픽 조회를 한 번으로 줄였다. 작업군별 시간 회귀를 비교한다. | `orchestrate`·`team-review`·`work-tracker`·[명세](specs/2026-07-25-token-efficiency-contract.md) | 반복 작업 절감과 성능 변화 확인 |
 | 2026-12-21 | 작업 단계별 시각을 로컬에 기록하고 종료 시 구간별 초를 계산한다. 리뷰 회차와 재작업을 구분하고 미완료·손상 기록은 집계에서 제외한다. | `orchestrate/scripts/timing.py`·회귀 시험·작업 전 조사 지침·[명세](specs/2026-07-25-token-efficiency-contract.md) | 단계별 소요 시간과 표본 수 확인 |

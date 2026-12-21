@@ -25,6 +25,8 @@ Read when running under Codex.
 
 Codex currently has no shared TaskCreate/TaskUpdate queue on this surface. Record each task's criterion IDs, one deliverable, `depends_on` edges, owner or execution mode, and expected verification evidence in `team-log.jsonl`; dispatch only when dependencies are complete, and keep the output file as the handoff. Codex members share the working tree and `spawn_agent` exposes no worktree-isolation parameter here, so concurrent writers must be serialized or placed in already-created separate worktrees. A spawned member already runs asynchronously; do not invent a `run_in_background` argument. These are execution mappings only; the role, evidence, and shutdown rules in the skill are unchanged.
 
+Reuse the same reviewer for deltas. For a new Codex reviewer with self-contained inputs, prefer `fork_turns="none"` when supported to avoid copying unrelated parent history. Include applicable user constraints, role contract and harness paths, scope, criteria, diff, test evidence and output requirements in the existing dispatch. Preserve authorization boundaries and §9 model/effort. If required context cannot be conveyed safely or completely, retain full history where allowed. Never send private material outside its permitted scope.
+
 # Review checkpoints (orchestrate 「Review checkpoints do not stop the chain」)
 
 Read when a plan, epic, spec or handoff carries a stop-and-report or show-the-plan-first point.
