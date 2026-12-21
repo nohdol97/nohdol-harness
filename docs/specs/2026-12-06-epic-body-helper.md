@@ -1,4 +1,4 @@
-# 스펙: 에픽 본문 도우미 `epic-body.py` — 체크·재작성·생성을 명령 하나로
+# 스펙: 에픽 본문 도우미 `harness epic-body` — 체크·재작성·생성을 명령 하나로
 
 - 날짜: 2026-12-06 / 상태: 구현됨
 - 관련: `work-tracker` 본문 검사 절(대체 대상), `branch-workflow` 「Session merge」 6항(머지 직후 체크), 관제 스펙 `2026-11-29-relay-dashboard.md` R142(lint)·R144(체크 누락 표시 — 이 변경으로 신설), 철회된 `epic-lint-gate` 훅(`_workspace/epic-lint-gate/withdrawn/`, 리뷰 F1 — 실행 전 훅은 같은 명령 안에서 먼저 쓴 파일을 볼 수 없다)
@@ -27,7 +27,7 @@ work-tracker는 「생성·재작성 전에 lint를 돌려라」, 「세션 끝�
 
 ## 요구사항
 
-- R1 (위치·실행): `.agents/hooks/epic-body.py`, `python3`로 실행하고 어느 cwd에서든 동작한다(하네스 루트는 스크립트 위치에서 구한다). 훅으로 등록하지 않는다.
+- R1 (위치·실행) 하네스 루트에서는 `.agents/native/bin/harness epic-body`로 실행한다. 다른 작업 디렉터리에서는 설치본의 절대 경로를 사용한다. 훅으로 등록하지 않는다.
 - R2 (인자): `tick <owner/repo>#<n> <TASK> [--pr <N>]`, `set <owner/repo>#<n> --base <기준 본문 파일> <body-file>`, `create <owner/repo> --title <제목> <body-file>`. 저장소는 `^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`, 번호는 ASCII 양의 정수, 태스크 ID는 관제 `TASK_ID`와 같은 `[A-Z]+[0-9]+[a-z]?`다. 어긋나면 64.
 - R3 (종료 코드): 0 성공(이미 체크된 태스크 포함), 64 사용법, 65 lint 문제·없는 태스크·중복 태스크·PR 번호, 69 lint가 돌지 않아 `set`·`create`가 쓰지 않음, 75 동시 편집이 두 번 겹치거나 `set`의 기준 본문이 원격과 달라 쓰지 않음, 1 `gh` 읽기·쓰기 실패나 쓰기 뒤 확인 불일치. lint 종료 코드(0·65·64)와 같은 뜻을 유지한다.
 - R4 (이슈 확인): 읽기는 `gh issue view <n> -R <repo> --json body,url`이다. `url`에 `/issues/`가 없으면(PR 번호 — `gh issue view`는 PR도 돌려준다, 관제 D83) 65로 끝나고 쓰지 않는다.
@@ -60,7 +60,7 @@ flowchart TD
 
 ## 완료 기준
 
-시험 파일: `.agents/hooks/epic-body_test.py` — PATH 앞에 둔 가짜 `gh`가 JSON 상태 파일로 이슈를 흉내 내고, lint는 실제 관제 lint를 쓴다.
+시험 파일은 `.agents/native/tests/epic_body.rs`다. PATH 앞에 둔 가짜 `gh`가 이슈를 흉내 내고 lint는 실제 관제 lint를 쓴다.
 
 - C1 (R5·R8): 미완료 태스크 `tick` → 그 줄만 `[x]`, 다른 줄 바이트 동일, `gh issue edit` 1회, 0. `--pr 65`면 줄 끝 ` — PR #65`, 줄에 이미 `#65`가 있으면 붙이지 않는다.
 - C2 (R5·R3): 이미 체크된 태스크 → 쓰기 0회, 0. 없는 ID → 65, 같은 ID 두 줄 → 65, 둘 다 쓰기 0회. `## 태스크` 밖(다른 절)의 같은 ID 줄은 건드리지 않는다.
@@ -89,7 +89,7 @@ flowchart TD
 - 실제 GitHub 쓰기 경로(`gh issue edit --body-file`·`gh issue create`)는 가짜 `gh`로만 시험했다. 첫 실사용(malmun #59 본문 수정)이 확인한다(리뷰 F8).
 
 - 사내 GHE 저장소의 `gh issue edit -R <host>/<owner>/<repo>`(관제 U38과 같은 이유로 이 기기에서 재지 않음).
-- Paseo 레인이 Claude만인지 — 도우미는 CLI와 무관한 `python3` 명령이라 이 답에 기대지 않는다.
+- Paseo 레인이 Claude만인지 — 도우미는 CLI와 무관한 `harness epic-body` 명령이라 이 답에 기대지 않는다.
 
 ## 변경 이력
 

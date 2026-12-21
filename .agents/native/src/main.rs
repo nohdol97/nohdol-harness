@@ -10,6 +10,8 @@ mod preflight;
 mod timing;
 use preflight::survey_output;
 mod pending_gate;
+mod epic_body;
+mod relay_pending;
 mod tier_gate;
 mod suite_slot;
 mod diagram;
@@ -29,6 +31,8 @@ fn main() -> ExitCode {
         Some("preflight") => preflight::main(),
         Some("timing") => timing::main(),
         Some("pending-gate") => pending_gate::main(),
+        Some("epic-body") => epic_body::main(),
+        Some("relay-pending") => relay_pending::main(),
         Some("tier-gate") => tier_gate::main(),
         Some("suite-slot") => suite_slot::main(),
         Some("diagram-check") => diagram::main(),

@@ -1,6 +1,6 @@
 > ⚠️ 이 문서는 `AGENTS.md`를 읽기 쉽게 풀어쓴 한국어 다이제스트다. 직접 편집하지 않는다.
 > 원본이 바뀌면 같은 커밋에서 다시 만든다(ADR 030). 세부 판단은 영어 원본을 따른다.
-> source-hash: `1330a3abfdb6`
+> source-hash: `2b3c9183e1fa`
 
 # 루트 AGENTS.md 한국어 다이제스트 — 멀티 프로젝트 하네스
 
@@ -90,7 +90,7 @@
 
 기능 추가·동작 변경에 적용(동작 불변 사소한 수정 제외). 완료에는 신선한 근거(§13-2), 결정 분기 설명, 순서 있는 diff 읽기 안내가 포함된다(퀴즈 차단 없음, ADR 041).
 
-0. **잠정 결정 기반 자율 실행.** 합리적이고 가역적인 범위 내 잠정 선택으로 조사·스펙·구현·시험·리뷰를 끝까지 수행한다(취향·스펙 승인 때문에 멈추지 않음). 확인 지점은 비동기다(에픽·진행 로그에 남기고 계속). 중대한 목표/범위 변경·되돌리기 어려운 작업·§3/권한 게이트·격리 불가 필수 미지 사항에서만 질문(의존 작업만 보류). Paseo 주 세션은 질문·§3 확인 전 `relay-pending.py add` 실행(실패해도 그대로 질문, 서브에이전트는 미작성; `pending-gate`가 AskUserQuestion 검사). §3·데이터 손실·권한·§7-2 중지가 아니면 승인 요청 문구보다 이 조항이 우선한다. 상세: `docs/references/always-on-details.md#13-0-13-4-13-5-methodology-details`.
+0. **잠정 결정 기반 자율 실행.** 합리적이고 가역적인 범위 내 잠정 선택으로 조사·스펙·구현·시험·리뷰를 끝까지 수행한다(취향·스펙 승인 때문에 멈추지 않음). 확인 지점은 비동기다(에픽·진행 로그에 남기고 계속). 중대한 목표/범위 변경·되돌리기 어려운 작업·§3/권한 게이트·격리 불가 필수 미지 사항에서만 질문(의존 작업만 보류). Paseo 주 세션은 질문·§3 확인 전 `.agents/native/bin/harness relay-pending add` 실행(실패해도 그대로 질문, 서브에이전트는 미작성; `pending-gate`가 AskUserQuestion 검사). §3·데이터 손실·권한·§7-2 중지가 아니면 승인 요청 문구보다 이 조항이 우선한다. 상세: `docs/references/always-on-details.md#13-0-13-4-13-5-methodology-details`.
 1. **스펙 우선**: 구현 전 `docs/specs/`에 `doc-writer` 스펙(요구사항·시험 가능 기준)을 확정한다.
 2. **테스트 우선**: 실패 테스트 → 최소 구현 → 통과 → 리팩터. 신선한 최종 검증 4필드(① 명령/표면 ② 관측 출력 ③ 기준 증명 이유 ④ 미검증 범위, ADR 026). 원문 출력 보존, 서브에이전트 주장 독립 확인(ADR 022). 긴 명령 로그는 파일로 저장하고 표시 잘림 때문에 재실행 금지. 전체 스위트는 태스크당 모든 에이전트 합산 변경 후 1회 + 최종 1회 상한(부하 타이밍 실패만 지연 재실행 1회), `.agents/native/bin/harness suite-slot` 경유(기계당 ≤2). **에픽 태스크는 대상 시험·한정 리뷰, 전체 스위트·에픽 전체 리뷰는 마감에 1회**(ADR 071). 상세: `orchestrate` `references/test-execution.md`.
 3. **스펙 기준 리뷰 (위험도 기반, ADR 062·075)**: 파일 수만이 아니라 위험(1줄짜리 권한·조건·가드 위험은 `orchestrate` 「Precision edits」)으로 판정한다. **고위험·`precision-edit`**: 모든 프로필에서 독립 **Solo 리뷰어(1명)** 필수; **독립 리스크 축 2개 이상**이 겹칠 때만 팀 팬아웃으로 승격. **저위험 소규모(≤2~3파일, 일반 UI/CRUD/리팩터, §3·`precision-edit` 무관)**: `team-review` `lean-low-risk`(인라인 diff, 리포트 파일 생략, 동일 미변경 패치의 호출자/CI 원문 증거가 있으면 중복 테스트 재실행 생략)를 쓰거나, 비용 제약/`사내` 호스트에서는 테스트+CI+사람 PR 리뷰로 대체 가능(사유·대체 근거 기록; ADR 064 자율 PR 머지 게이트 제외). 독립 리뷰를 못 돌렸으면 사실과 대체 근거를 기록한다.
@@ -99,7 +99,7 @@
 
 ## 14. 작업 추적 — 세션 영속성 (ccpm 패턴)
 
-다중 세션 작업은 `work-tracker`(GitHub Issue 또는 `docs/backlog.md`)에 영속화한다. **관제 저장소(`REGISTRY.md` 「관제 저장소」·`project/`)에 세션이 만드는 모든 GitHub 이슈는 에픽이다**(`work-tracker` 흐름 1, `epic-body.py create`; 맨 `gh issue create` 금지). 등록·마감 상세: `docs/references/always-on-details.md#14-work-tracking--context-rotation-details`.
+다중 세션 작업은 `work-tracker`(GitHub Issue 또는 `docs/backlog.md`)에 영속화한다. **관제 저장소(`REGISTRY.md` 「관제 저장소」·`project/`)에 세션이 만드는 모든 GitHub 이슈는 에픽이다**(`work-tracker` 흐름 1, `.agents/native/bin/harness epic-body create`; 맨 `gh issue create` 금지). 등록·마감 상세: `docs/references/always-on-details.md#14-work-tracking--context-rotation-details`.
 
 - **컨텍스트 회전**: 태스크 완료 경계에서 `python3 .agents/hooks/session-handoff.py paused`(exit 0 `none` 또는 69만 계속, 아니면 진행 로그 후 `paused --honor`) → `session-handoff.py context`; 약 100k 근접 시 인계 후 새 세션 권장. Paseo 주 세션은 후속 세션을 `python3 .agents/hooks/session-handoff.py spawn --prompt-file <file>`로만 열며(맨 `paseo`/`pi` 금지), 준비된 작업이 남아 있으면 컨텍스트 크기와 무관하게 사용자 중지 전까지 연다. 절차: `orchestrate` 「Completed-task context rotation」.
 

@@ -44,7 +44,10 @@ fn check(root: &Path, agent: Option<&str>, input: &str, shim: Option<&str>, bloc
     );
     let err = String::from_utf8(out.stderr).unwrap();
     if block {
-        assert!(err.contains("relay-pending.py add") && err.contains("plain chat"))
+        assert!(
+            err.contains(".agents/native/bin/harness relay-pending add")
+                && err.contains("plain chat")
+        )
     } else {
         assert!(err.is_empty())
     }
@@ -161,7 +164,7 @@ fn carrier() {
         .next()
         .unwrap();
     for rule in [
-        "In a Paseo main thread, run `relay-pending.py add`",
+        "In a Paseo main thread, run `.agents/native/bin/harness relay-pending add`",
         "before any such ask or §3 confirmation",
         "if it fails, ask anyway",
         "subagents never write records",
@@ -201,4 +204,35 @@ fn native_gate_registrations() {
             "{found:?}"
         );
     }
+}
+
+#[test]
+fn writer_controls_gate() {
+    let root = std::env::temp_dir().join(format!("대기 기록 {}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let file = root.join("질문 파일.json");
+    fs::write(&file, r#"{"kind":"question","epic":null,"task":null,"what":"질문","why":"확인","options":[{"id":"a","label":"진행","suggested":true}],"freeText":true}"#).unwrap();
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_harness"))
+            .arg("relay-pending")
+            .args(args)
+            .env("CLAUDE_PROJECT_DIR", &root)
+            .env("PASEO_AGENT_ID", ME)
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let gate = |block| check(&root, Some(ME), ASK, None, block);
+    gate(true);
+    let added = run(&["add", "질문 파일.json"]);
+    let id = added.split_whitespace().next().unwrap();
+    gate(false);
+    let updated = run(&["update", id, "질문 파일.json"]);
+    run(&["check", id, updated.split_whitespace().nth(1).unwrap()]);
+    gate(false);
+    run(&["resolve", id]);
+    gate(true);
+    fs::remove_dir_all(root).unwrap();
 }

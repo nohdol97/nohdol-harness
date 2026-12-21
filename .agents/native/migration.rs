@@ -193,7 +193,6 @@ fn c7_dispatch() {
 }
 
 #[test]
-#[should_panic(expected = "C8 pending")]
 fn c8_epic() {
     let f = Fixture::new("C8");
     let mut cmd = f.command(&["epic-body"]);

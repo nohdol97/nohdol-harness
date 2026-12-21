@@ -10,7 +10,7 @@ description: "Persist registered multi-session/multi-PR work in GitHub Issues or
 ## Registration criteria
 
 - Register only work that will not finish in one session (multi-PR, multi-day, or explicit user request) — avoids issue graveyards (ADR 007).
-- **Every GitHub issue created in a dashboard-read repo (`REGISTRY.md` 「관제 저장소」 or `project/`) is an epic created via Flow 1 (`epic-body.py create`, `--label epic`)** — never plain `gh issue create` (except exit-69 fallback, which still passes `--label epic`). Follow-up items become `T<n>` tasks.
+- **Every GitHub issue created in a dashboard-read repo (`REGISTRY.md` 「관제 저장소」 or `project/`) is an epic created via Flow 1 (`.agents/native/bin/harness epic-body create`, `--label epic`)** — never plain `gh issue create` (except exit-69 fallback, which still passes `--label epic`). Follow-up items become `T<n>` tasks.
 
 ## Flow 1 — Register
 
@@ -40,10 +40,10 @@ Create body in `_workspace/<task>/epic-body.md` (absolute path, Korean per §15,
 (세션 종료/중단 시 코멘트로 추가)
 ```
 
-Run: `python3 .agents/hooks/epic-body.py create <owner/repo> --title "<제목>" "<abs-body-file>"`
+Run: `.agents/native/bin/harness epic-body create <owner/repo> --title "<제목>" "<abs-body-file>"`
 
 - Split tasks by spec C-number units. On **code epics**, register → run straight into **T0** in the same turn (stop at registration only for explicit scope limits like `등록만`/`이슈로 남겨`, waiver, retained stops, or session-boundary/follow-up handoffs — `references/details.md`).
-- **All epic body writes go through `epic-body.py`** (`create` / `set --base` / `tick`). Exit codes (`64`/`65`/`75`/`69`) and manual exit-69 fallback: `references/details.md`.
+- **All epic body writes go through `.agents/native/bin/harness epic-body`** (`create` / `set --base` / `tick`). Exit codes (`64`/`65`/`75`/`69`) and manual exit-69 fallback: `references/details.md`.
 - **Review checkpoints are asynchronous (§13-0)**: write as ordinary report tasks (`T4r ... (C... · 선행: T0, ...) — 비동기: 보고 후 다음 태스크로`), note outside parentheses, never `사용자 확인` gates or `선행: … 확인`.
 - **T0 hold (code epics)**: read `references/test-scaffold.md` before writing T0 or any code-epic task; no implementation task inside T0 scope starts until T0 is merged or waived.
 - Reference `#<N>` in branch names/commits. Never write blank `## 흐름`.
@@ -57,7 +57,7 @@ Run: `python3 .agents/hooks/epic-body.py create <owner/repo> --title "<제목>" 
 - 막힘: <블로커와 원인, 없으면 생략>
 ```
 
-Post via `gh issue comment <N> --body-file <file>` (Korean; exclude `<private>` and secrets per §3; summarize needed `_workspace/` conclusions). Tick every task finished this session via `python3 .agents/hooks/epic-body.py tick <owner/repo>#<n> <T-id> [--pr <N>]`.
+Post via `gh issue comment <N> --body-file <file>` (Korean; exclude `<private>` and secrets per §3; summarize needed `_workspace/` conclusions). Tick every task finished this session via `.agents/native/bin/harness epic-body tick <owner/repo>#<n> <T-id> [--pr <N>]`.
 
 Present a copy-paste next-session prompt: `이어서 하자 — #<번호> <이슈 제목>. 첫 행동: <진행 로그 "다음" 원문>`. Never end `다음`/`첫 행동` on a checkpoint stop (§13-0).
 

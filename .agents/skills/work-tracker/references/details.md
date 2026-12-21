@@ -1,8 +1,8 @@
 # work-tracker — Rationale, Lint Exit Codes & T0 Notes
 
-> Loaded **on demand** for `epic-body.py` exit codes, checkpoint formatting rationale, or measured background. Primary flows and templates live in `../SKILL.md` (ADR 075).
+> Loaded **on demand** for `.agents/native/bin/harness epic-body` exit codes, checkpoint formatting rationale, or measured background. Primary flows and templates live in `../SKILL.md` (ADR 075).
 
-## `epic-body.py` commands & exit codes
+## `.agents/native/bin/harness epic-body` commands & exit codes
 
 - `create <owner/repo> --title <제목> <absolute body file>`: creates a new epic with `--label epic`, linting via the relay dashboard's parser (`scripts/epic-lint.ts`).
 - `set <owner/repo>#<n> --base <absolute base file> <absolute body file>`: rewrites an epic body using the saved live body as baseline so only newly introduced issues block and peer ticks cannot be silently undone.

@@ -8,6 +8,7 @@
 
 | 날짜 | 변경 내용 | 대상 | 사유 |
 |---|---|---|---|
+| 2026-12-21 | 에픽 본문 편집과 대기 기록 작성을 Rust로 옮기고 질문 게이트와 관제 안내를 동기화했다. | AGENTS.md 13·14절, 한글판, work-tracker, orchestrate, 관제, native | ADR 076 T8 |
 | 2026-12-21 | 모델 등급·질문 게이트와 공통 설정 판독기를 Rust로 이관하고 등록·회귀 검사를 동기화 | AGENTS.md 9·13절, 한글판, native, Claude·Codex, 무결성 등록 계약 | 에픽 50 T7 |
 | 2026-12-21 | [에픽 50](https://github.com/nohdol97/nohdol-harness/issues/50) T6 — Git 차단 게이트 3종과 시험을 Rust CLI로 이관했다. 기존 relay-pending의 패턴 읽기는 이관 전까지 유지한다. | AGENTS.md §3·13, 한국어판, Git 훅, native, 설치 안내와 C6 대응표 | ADR 076. 임시 저장소에서 커밋·푸시·로컬 훅 전달을 검사했다. |
 | 2026-12-21 | [에픽 50](https://github.com/nohdol97/nohdol-harness/issues/50) T3 세션 시작 훅과 기억 색인·상태줄을 Rust로 전환했다. | §8·한글판·Claude·Codex·Pi·[설치 절차](../.agents/native/README.md)·무결성 검사 | ADR 076 |

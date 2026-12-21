@@ -68,7 +68,7 @@ Claude Design 목업(홈·에픽 상세 4상태·승인 대기함·체인 시각
   - `spawn`: 판정 순서는 64(사용법) → 69(Paseo 아님) → 77(멈춤) → 73(이미 후속 있음)이다. `paused`가 `none`이 아닌 모든 경우 `paseo`를 한 번도 부르지 않고 77로 끝난다.
   - orchestrate: 태스크 경계마다, 그리고 「Wait and watch」(`orchestrate/references/inflight-survey.md`)의 매 확인마다 `paused`를 실행한다. 0 + `none`이면 계속한다. 69이면 계속한다(대시보드가 멈출 수 없는 세션이다). 그 밖의 모든 결과 — `pause …` 출력, 다른 종료 코드, 해석할 수 없는 출력, 명령 실행 실패 — 는 사용자 중지와 똑같이 체인을 끝낸다. 끝낼 때는 진행 로그를 먼저 남기고, 표지가 있으면 그 뒤에 `paused --honor`를 실행한다(`honoredAt` = 「바통을 넘겼다」). 대시보드의 즉시 중지 문구를 받았을 때도 같은 순서를 따른다. `spawn` 종료 코드 문장에 77을 이름으로 적는다.
   - 표지는 체인 종료 사유의 증거로 남긴다.
-- R11 (대기 기록): 에이전트(Paseo 메인 스레드만)가 사용자 확인·질문으로 멈출 때 `python3 .agents/hooks/relay-pending.py add`로 `_workspace/relay/pending/<agentId>/<recordId>.json`을 원자적으로(임시 파일 + 이름 바꾸기) 쓴다. 스키마는 설계 개요 표를 따른다. `impactCheckedAt`은 대시보드가 읽는 형식(`YYYY-MM-DDTHH:MM[:SS[.소수]]` 뒤에 `Z` 또는 `±HH:MM`, ASCII 숫자)이어야 하고 지금보다 60초 넘게 미래이면 안 되며, 어기면 도우미가 65로 거부한다(로컬 시각에 `Z`를 붙이는 실수를 쓸 때 막는다 — R19).
+- R11 (대기 기록): 에이전트(Paseo 메인 스레드만)가 사용자 확인·질문으로 멈출 때 `.agents/native/bin/harness relay-pending add`로 `_workspace/relay/pending/<agentId>/<recordId>.json`을 원자적으로(임시 파일 + 이름 바꾸기) 쓴다. 스키마는 설계 개요 표를 따른다. `impactCheckedAt`은 대시보드가 읽는 형식(`YYYY-MM-DDTHH:MM[:SS[.소수]]` 뒤에 `Z` 또는 `±HH:MM`, ASCII 숫자)이어야 하고 지금보다 60초 넘게 미래이면 안 되며, 어기면 도우미가 65로 거부한다(로컬 시각에 `Z`를 붙이는 실수를 쓸 때 막는다 — R19).
   - 도우미는 크기 상한을 넘거나, `.agents/githooks/secret-gate.py`의 `PATTERNS`에 걸리거나, `<private>` 태그를 담은 기록을 거부한다. `PASEO_AGENT_ID`가 없거나 형식이 틀리면 기록하지 않고 69로 끝난다.
   - `update <recordId>`는 같은 id로 내용을 바꾼다(지문이 바뀐다). 「다시 확인 요청」을 받은 에이전트가 쓴다.
   - `check <recordId> <fingerprint>`는 호출한 세션 자신의 디렉터리(`pending/<자기 PASEO_AGENT_ID>/`)에서만 찾고, 기록이 있고 지문이 같을 때만 0이다.
@@ -193,10 +193,10 @@ Claude Design 목업(홈·에픽 상세 4상태·승인 대기함·체인 시각
 - R72 (제어는 캐시를 쓰지 않는다): 재개·메시지·중지·승인·기록 닫기·병렬·새 이슈 등 모든 제어와 그 미리 보기는 캐시나 읽기 서비스의 응답을 값으로 가져오지 않고(코드에서 `cache`·`service`를 값으로 import하지 않음), 실행 직전 읽기를 지금 다시 한다(R19·R150). 캐시된 화면 값은 보이기만 한다. 예외는 관제 자신의 메모리 재사용 둘이다 — 끝난 세션 `inspect`(R134)와 소유자 조회(R136). 둘 다 서비스·디스크 캐시와 나누지 않고, 공용 한도 값은 `server/read-limits.ts`에서 가져온다(2026-12-01 관제 요청 시간 한도 개정).
 - R73 (캐시 실측): 실제 설정으로 서버를 새로 띄운 직후, ① 캐시가 모두 있을 때 첫 응답과 다시 만든 응답이 오는 시간, ② 끝난 `inspect` 캐시만 있을 때 첫 만들기 시간, ③ 캐시 없는 첫 만들기 시간을 「읽기 캐시」 절 실측 표에 적는다.
 - R74 (관제 저장소 절 — 2026-11-30 GHE 개정): 저장소 목록(R59)의 명시 부분과 저장소별 신뢰 로그인의 원천은 `<harnessRoot>/REGISTRY.md`의 「관제 저장소」 절이다. 코드 울타리(```` ``` ````로 시작하는 줄 사이 — 「경량 모델」을 읽는 `_common.py`와 같은 규칙) 안의 줄은 제목·표로 보지 않는다. 절은 줄 전체가 `## 관제 저장소`이거나 `## 관제 저장소 `로 시작하는 줄(뒤 괄호 덧말 허용 — 「경량 모델」과 같은 앞부분 일치)부터 다음 `#`·`##` 제목 전까지다. 절 안에서 `|`로 시작하는 첫 연속 줄 묶음 하나만 표로 읽는다 — 첫 행은 머리글, 칸이 모두 `-`·`:`인 구분 행은 건너뛰고, 나머지 행마다 1칸이 저장소(R75 형태, 앞뒤 백틱 허용), 2칸이 신뢰 로그인(쉼표로 나눈 GitHub 로그인, 각각 앞뒤 백틱 허용 — 칸이 비었거나 `-`·`—`이면 저장소 소유자 1명)이다. 절 밖의 표·인용문·목록은 읽지 않는다. ① `REGISTRY.md`가 없거나, 절이 없거나, 절에 표나 데이터 행이 없으면 명시 저장소가 0개인 정상 상태다 — 「설정 필요」가 아니며 하위 저장소(R59)는 그대로 붙고, 그것도 없으면 전체 현황은 카드 없음이다(승인 대기함·체인은 저장소 목록과 무관하게 동작). ② 데이터 행 하나라도 저장소 칸이 R75 형태가 아니거나, 같은 저장소가 두 번 나오거나(대소문자 무시, `github.com/` 접두 정규화 뒤), 데이터 행이 60개를 넘거나, `REGISTRY.md`가 있는데 읽지 못하거나(파일이 아님·「없음」이 아닌 상태 확인 오류(심볼릭 링크 고리 등)·권한·1 MiB 초과·UTF-8 아님), 2칸이 없는 행이 있으면 저장소 목록 전체가 「확인 안 됨 — 설정 필요」(사유에 `REGISTRY.md 「관제 저장소」`)이고 하위 저장소도 붙이지 않는다. ③ 신뢰 로그인 칸의 로그인 하나라도 GitHub 로그인 형식(영숫자로 시작, 영숫자·`-`·`_` 39자까지 — `_`는 GHE 관리형 사용자 `handle_shortcode` 때문)이 아니면 그 저장소만 「설정 필요」다. 서버는 `REGISTRY.md`를 설정을 읽을 때마다 다시 읽고 쓰지 않는다.
-- R75 (저장소 형태): 저장소는 `owner/name`(github.com) 또는 `host/owner/name`(GitHub Enterprise — `host`는 점이 하나 이상 든 호스트 이름, 각 라벨은 영숫자로 시작·끝나고 가운데 `-` 허용)이다. `github.com/owner/name`(대소문자 무시)은 `owner/name`으로 바꿔 쓴다 — 같은 저장소의 이름은 하나다. 이 형태는 `shared/patterns.ts` `REPO`와 파이썬 짝 `relay-pending.py` `REPO`·`session-handoff.py` `EPIC`이 같게 받고, 같은 fixture(`tests/fixtures/repo-forms.json`)로 시험한다. gh에는 이 문자열로 호스트와 경로를 정해 넘긴다 — `host/owner/name`이면 `gh api --hostname <host> repos/<owner>/<name>…`, `owner/name`이면 `--hostname` 없이 `gh api repos/<owner>/<name>…`이다(2026-12-16 R161 개정 — 그 전에는 이 문자열을 `-R`·`--repo`·`repo view` 인자로 그대로 넘겼다). `GH_HOST` 환경 변수나 래핑을 쓰지 않으며, 서버 환경에서 물려받은 `GH_HOST`도 gh 자식 환경에서 지운다(남아 있으면 `owner/name`이 github.com이 아닌 그 호스트로 간다 — 2026-11-30 리뷰 F4 실측)(사내 실측: `gh repo view <host>/<owner>/<name> --json owner`·`gh issue list -R <host>/…` 성공, U38).
+- R75 (저장소 형태): 저장소는 `owner/name`(github.com) 또는 `host/owner/name`(GitHub Enterprise — `host`는 점이 하나 이상 든 호스트 이름, 각 라벨은 영숫자로 시작·끝나고 가운데 `-` 허용)이다. `github.com/owner/name`(대소문자 무시)은 `owner/name`으로 바꿔 쓴다 — 같은 저장소의 이름은 하나다. 이 형태는 `shared/patterns.ts` `REPO`와 파이썬 짝 `.agents/native/bin/harness relay-pending` `REPO`·`session-handoff.py` `EPIC`이 같게 받고, 같은 fixture(`tests/fixtures/repo-forms.json`)로 시험한다. gh에는 이 문자열로 호스트와 경로를 정해 넘긴다 — `host/owner/name`이면 `gh api --hostname <host> repos/<owner>/<name>…`, `owner/name`이면 `--hostname` 없이 `gh api repos/<owner>/<name>…`이다(2026-12-16 R161 개정 — 그 전에는 이 문자열을 `-R`·`--repo`·`repo view` 인자로 그대로 넘겼다). `GH_HOST` 환경 변수나 래핑을 쓰지 않으며, 서버 환경에서 물려받은 `GH_HOST`도 gh 자식 환경에서 지운다(남아 있으면 `owner/name`이 github.com이 아닌 그 호스트로 간다 — 2026-11-30 리뷰 F4 실측)(사내 실측: `gh repo view <host>/<owner>/<name> --json owner`·`gh issue list -R <host>/…` 성공, U38).
 - R76 (하위 저장소의 GHE 원격): R59의 `origin` `url`은 `https://<host>/<owner>/<name>(.git)`·`git@<host>:<owner>/<name>(.git)`로 읽는다. `host`가 `github.com`이면 `owner/name`, 아니면 `host/owner/name`이며 결과가 R75 형태가 아니면 건너뛴다. `github.com`이 아닌 `host`는 「관제 저장소」 절의 어떤 행에 그 `host`(대소문자 무시)가 있을 때만 받는다 — 그 밖의 호스트(GitLab 등)는 지금처럼 조용히 건너뛴다. 절의 행이 `project/` 아래 저장소와 같으면(대소문자 무시) 행의 자리와 신뢰 로그인을 쓰고, 그 항목의 `project`는 디렉터리 이름이다(R59 — 개정 전에는 설정 저장소면 언제나 `null`). 같은 저장소가 여러 디렉터리에 있으면 이름 순으로 처음 디렉터리다.
 - R77 (설정 키 축소): 설정 스키마(`shared/settings.ts`)는 `harnessRoot`·`paseoCli`와 `autoParallel`(R127 — 2026-12-01 개정)만 갖는다. 이전 설정 파일에 남은 `repositories`·`trustedLogins` 값은 읽지 않는다 — 오류가 아니며 목록에 아무 영향이 없다(설정을 지우는 공식 CLI가 없고 `plugin remove`는 금지 — D46·D112).
-- R78 (에픽 귀속 형태): R13의 `--epic` 인자와 라벨이 담는 값은 `<저장소>#<n>`이고 `<저장소>`는 R75 형태다. 16진 인코딩은 그대로이며 공유 fixture(`epic-label-encoding.json`)에 3단계 사례를 더한다. 대기 기록 `epic.repo`(R11)도 R75 형태를 받는다. `github.com/owner/name`(대소문자 무시)은 파이썬 쪽도 `owner/name`으로 바꿔 쓴다 — `spawn --epic`은 인코딩 전에, `relay-pending.py add`는 기록 전에(D111과 같은 이유: 대시보드 목록의 `o/r`과 라벨이 갈라지지 않게).
+- R78 (에픽 귀속 형태): R13의 `--epic` 인자와 라벨이 담는 값은 `<저장소>#<n>`이고 `<저장소>`는 R75 형태다. 16진 인코딩은 그대로이며 공유 fixture(`epic-label-encoding.json`)에 3단계 사례를 더한다. 대기 기록 `epic.repo`(R11)도 R75 형태를 받는다. `github.com/owner/name`(대소문자 무시)은 파이썬 쪽도 `owner/name`으로 바꿔 쓴다 — `spawn --epic`은 인코딩 전에, `.agents/native/bin/harness relay-pending add`는 기록 전에(D111과 같은 이유: 대시보드 목록의 `o/r`과 라벨이 갈라지지 않게).
 - R79 (설치 도우미의 후보 출력): `setup.py`는 `repositories` 입력 안내 대신 하네스 루트와 `<harnessRoot>/project/*/`(점 이름 제외, `.git`이 디렉터리)의 `origin`을 R76처럼 읽어(호스트 거름 없음 — GitHub 호스트인지는 설치 인터뷰가 정한다) 하네스 루트부터, 이어서 디렉터리 이름 순으로 `관제 저장소 후보 — <저장소> (<출처>)`를 1줄씩 출력한다(`<출처>`는 `하네스 루트` 또는 `project/<이름>`, 같은 저장소는 처음 1번만). 후보가 없으면 `관제 저장소 후보 없음`. `REGISTRY.md`는 쓰지 않는다 — 절은 `harness-install` 3j가 쓴다. `origin` 읽기 규칙은 TS(`server/config.ts`)와 파이썬(`setup.py`)이 같은 fixture(`tests/fixtures/origin-urls.json`)로 시험한다.
 - R80 (화면 묶음 이름): R60의 「설정 저장소」 묶음은 「관제 저장소」다(`project`가 `null`인 저장소 — 「관제 저장소」 절의 행 중 `project/` 아래가 아닌 것).
 - R81 (안내 문구): 목록 밖 저장소의 에픽 상세 사유는 「관제 저장소에 없는 저장소」, 신뢰 로그인 밖 작성자의 사유는 「신뢰 로그인 밖의 작성자」다. 개정 전 완료 기준·결정 문구의 `repositories`·`trustedLogins`는 이 개정 뒤 각각 「관제 저장소」 절의 행(과 하위 저장소)·신뢰 로그인 칸을 뜻한다 — 기록 당시의 문구라 고치지 않는다.
@@ -305,7 +305,7 @@ Claude Design 목업(홈·에픽 상세 4상태·승인 대기함·체인 시각
 - R160 (한 번 눌러 승인 — 2026-12-14): ① 확인 기록 카드는 대기 단계에 결정 단추 「거절…」과 「승인」을 바로 보인다. 「승인 절차 시작」 단계, 「영향 범위와 되돌리는 방법을 확인했습니다」 체크, 대상 이름(`confirmWord`) 입력은 없다. 「승인」은 `statusDanger`로 채운 단추로 단추 줄의 맨 끝에 두고(다른 단추를 누르려다 닿지 않게), 한 번 누르면 사용자가 읽은 지문으로 `relay.approve`를 한 번 보낸다. 보내는 동안(그 기록 주인 에이전트에 변경이 진행 중인 동안 — R21) 단추는 보인 채 닫히고, 서버의 대상 잠금과 중복 전송 장부(R21·D43)가 두 번 보내기를 막는다. 주인 세션이 끝났으면(R9) 또는 읽은 지문이 지금 기록의 지문과 다르면(R19) 「승인」은 닫힌다.
   - ② 영향 범위 측정 시각(`impactCheckedAt`)은 승인을 닫지도 거절하지도 않는다 — 10분이 지났든, 60초 넘게 미래든, 읽을 수 없든 같다. 클라이언트도 서버도 그 나이를 판정하지 않고, 「에이전트에게 다시 확인시키세요」 같은 만료 경고는 없다. 측정 시각은 「영향 범위」 라벨 옆 신선도 표시로만 보인다 — 다른 값과 같은 B1·R41 규칙(10분 안이면 점만, 지나면 테두리 점과 「영향 범위 측정 N분 전」, 시각은 접근성 이름, 60초 넘게 앞서면 「미래 시각」)이며 정보일 뿐이다.
   - ③ `relay.approve` 입력은 `{ agentId, recordId, fingerprint }`다. 서버는 입력어와 측정 시각을 검사하지 않고(거절 사유 `confirm-word`·`impact-expired`는 없다), 나머지 검사 — 설정(R3), 기록 다시 읽기와 종류, 지문 일치, 중복 전송 장부, 주인 세션이 살아 있음 — 는 그대로다.
-  - ④ 승인 전송 문구는 `[관제 대시보드] 확인 기록 <id> (지문 <fp16>) — 승인. 사용자가 이 1건의 영향 범위와 되돌리는 방법을 보고 승인을 눌렀다.`다. 에이전트 쪽 `relay-pending.py check`는 기록 id와 지문만 대조하므로 바뀌지 않는다.
+  - ④ 승인 전송 문구는 `[관제 대시보드] 확인 기록 <id> (지문 <fp16>) — 승인. 사용자가 이 1건의 영향 범위와 되돌리는 방법을 보고 승인을 눌렀다.`다. 에이전트 쪽 `.agents/native/bin/harness relay-pending check`는 기록 id와 지문만 대조하므로 바뀌지 않는다.
   - ⑤ 「다시 확인 요청」은 만료와 상관없는 선택 동작으로 남는다 — 주인 세션이 끝나지 않았으면 늘 보이고(보내는 동안은 보인 채 닫힘), 승인에 필요하지 않다. 거절 단계(「거절…」 → 사유 → 「거절 보내기」·「취소」)와 질문 기록(답하기)은 바뀌지 않는다.
   - ⑥ 클라이언트로 보내는 확인 기록에서 `confirmWord`를 뺀다(R21 — 화면이 쓰지 않는다). 대기 기록 파일 스키마(R11, 도우미)는 그대로라 파일에는 남는다. 결정은 D188이다.
 - R161 (REST 읽기 — 2026-12-16): 플러그인의 GitHub 읽기는 모두 `gh api` REST GET이다. 다섯 가지이고, 그 밖의 GitHub 읽기는 없다(GraphQL 읽기 없음).
@@ -337,7 +337,7 @@ flowchart LR
     SRV -->|"멈춤 표지 쓰기"| RELAY["하네스 기록<br/>_workspace/relay/"]
     SRV -->|"대기 기록 읽기"| RELAY
     PC -->|"세션 시작·메시지 전달"| AG["에이전트 세션"]
-    AG -->|"relay-pending.py add·check·resolve"| RELAY
+    AG -->|".agents/native/bin/harness relay-pending add·check·resolve"| RELAY
     AG -->|"paused 읽기, spawn 거절"| SH
     SH -->|"멈춤 표지 읽기"| RELAY
     AG -->|"진행 로그 코멘트"| GH
@@ -403,7 +403,7 @@ sequenceDiagram
     participant U as 사용자(대시보드)
     participant S as 플러그인 서버
     participant P as Paseo 데몬
-    A->>R: relay-pending.py add (기록·지문)
+    A->>R: .agents/native/bin/harness relay-pending add (기록·지문)
     A->>A: 채팅으로도 묻고 대기
     S->>R: 기록 읽기 (다시 읽기마다 — R41)
     S-->>U: 승인 대기함에 1건 표시
@@ -516,7 +516,7 @@ stateDiagram-v2
 - 승인: `[관제 대시보드] 확인 기록 <id> (지문 <fp16>) — 승인. 사용자가 이 1건의 영향 범위와 되돌리는 방법을 보고 승인을 눌렀다.` (2026-12-14 개정 — R160. 이전 문구 「…확인하고 대상 이름 「<confirmWord>」을 입력했다.」는 폐지)
 - 거절: `[관제 대시보드] 확인 기록 <id> (지문 <fp16>) — 거절. 사유: <사유 또는 없음>`
 - 답변: `[관제 대시보드] 질문 기록 <id> (지문 <fp16>) — 답: <선택지 label 또는 자유 입력>`
-- 재확인 요청: `[관제 대시보드] 확인 기록 <id> — 영향 범위를 다시 측정해 relay-pending.py update로 기록을 갱신해 달라.`
+- 재확인 요청: `[관제 대시보드] 확인 기록 <id> — 영향 범위를 다시 측정해 .agents/native/bin/harness relay-pending update로 기록을 갱신해 달라.`
 - 즉시 중지: `[관제 대시보드] 그만. 진행 중인 작업을 멈추고 진행 로그를 남긴 뒤 후속 세션을 띄우지 말고 끝내라.`
 
 ### 종료 코드 추가 (`session-handoff.py`)
@@ -1856,7 +1856,7 @@ T0(#48)은 아래 이름만 부른다. 접점이 없는 동안은 같은 서명�
 
 - [x] C10 (R12): fixture Paseo 레코드(실측 필드 형태)와 Claude transcript가 있으면 `context --agent <id> --json`은 기존 `claude_total`과 같은 토큰 수를 내고 0으로 끝난다.
 - [x] C11 (R12): 레코드 없음·Claude가 아닌 제공자·transcript 없음·usage 없음이면 각각 `tokens:null`과 해당 `reason`을 내고 3으로 끝난다(사례마다 1건). 인자 없는 `context` 기존 시험이 모두 통과한다.
-- [x] C12 (R10·R11·R12, 교차 플랫폼): 비 UTF-8 로캘에서 `paused`·`context --agent`·`relay-pending.py` 출력이 UTF-8로 나간다. (인터프리터 부재 항목은 등록 훅이 아니어서 해당 없음 — 플러그인은 인터프리터 실패를 「확인 안 됨」으로 표시한다, C17이 확인. 실측 출력 fixture 항목은 C34로 옮겼다.)
+- [x] C12 (R10·R11·R12, 교차 플랫폼): 비 UTF-8 로캘에서 `paused`·`context --agent`·`.agents/native/bin/harness relay-pending` 출력이 UTF-8로 나간다. (인터프리터 부재 항목은 등록 훅이 아니어서 해당 없음 — 플러그인은 인터프리터 실패를 「확인 안 됨」으로 표시한다, C17이 확인. 실측 출력 fixture 항목은 C34로 옮겼다.)
 
 **T5 상태 어댑터**
 
@@ -2043,9 +2043,9 @@ T0(#48)은 아래 이름만 부른다. 접점이 없는 동안은 같은 서명�
 - [x] C132 (R74 ①): `REGISTRY.md` 없음·절 없음·빈 표마다 저장소 목록이 「설정 필요」가 아니고(명시 0개 + 하위 저장소), 하위 저장소도 없으면 모의 실행기 전체 현황이 오류 없이 `repos: []`·카드 0장이며 gh 명령이 0회다.
 - [x] C133 (R74 ②·③): 틀린 저장소 칸·대소문자만 다른 중복·`github.com/o/r`과 `o/r` 중복·21행·2칸 없는 행·디렉터리인 `REGISTRY.md`·1 MiB 초과 파일마다(사례마다 1건) 저장소 목록이 「설정 필요」이고 사유에 `REGISTRY.md 「관제 저장소」`가 있으며 하위 저장소가 붙지 않는다. 신뢰 로그인 칸에 `not a login!`이 든 저장소만 「설정 필요」이고 다른 저장소는 읽힌다.
 - [x] C134 (R77): 설정 스키마의 키가 정확히 `harnessRoot`·`paseoCli`·`autoParallel`이고, 설정에 `repositories: ["o/settings-only"]`·`trustedLogins`가 남아 있어도 목록·신뢰 로그인은 `REGISTRY.md`만 따른다(설정에만 있는 저장소는 목록에 없다).
-- [x] C135 (R75): `tests/fixtures/repo-forms.json`의 받음·거절 사례를 TS `REPO`, `relay-pending.py` `REPO`, `session-handoff.py` `EPIC`(사례 + `#1`)이 똑같이 판정한다 — 받음에 `o/r`·`ghe.example.com/o/r`·`a-1.b.c/o_x/r.y`, 거절에 `-o/r`·`a/b/c`(점 없는 호스트)·`-h.x/o/r`·`.h.x/o/r`·`h-.x/o/r`·`h.x/o/r/x`·`h.x/-o/r`. 절의 `GitHub.com/o/r`은 목록에서 `o/r`이다.
+- [x] C135 (R75): `tests/fixtures/repo-forms.json`의 받음·거절 사례를 TS `REPO`, `.agents/native/bin/harness relay-pending` `REPO`, `session-handoff.py` `EPIC`(사례 + `#1`)이 똑같이 판정한다 — 받음에 `o/r`·`ghe.example.com/o/r`·`a-1.b.c/o_x/r.y`, 거절에 `-o/r`·`a/b/c`(점 없는 호스트)·`-h.x/o/r`·`.h.x/o/r`·`h-.x/o/r`·`h.x/o/r/x`·`h.x/-o/r`. 절의 `GitHub.com/o/r`은 목록에서 `o/r`이다.
 - [x] C136 (R76·R79): `tests/fixtures/origin-urls.json`의 `url → 저장소|null` 사례(https·ssh·`.git` 유무·GHE https·ssh·GitLab 호스트·`github.com` 대문자·경로 3단계 이상·사용자 정보 든 https·빈 값)를 TS `originRepo`와 `setup.py`가 똑같이 판정한다. `validateConfig`에서 GHE `origin` 하위 저장소는 절에 그 host가 있을 때만 목록에 들고, 절의 행과 같은 하위 저장소는 행의 자리·신뢰 로그인을 지키며 `project`가 디렉터리 이름이다.
-- [x] C137 (R78): `epic-label-encoding.json`에 `ghe.example.com/o/r#5` 사례가 있고 TS·파이썬 인코더가 통과한다. `session-handoff.py spawn --epic ghe.example.com/o/r#5`가 사용 오류가 아니고 그 16진 라벨을 붙인다. `relay-pending.py add`가 `epic.repo`가 3단계인 기록을 받는다.
+- [x] C137 (R78): `epic-label-encoding.json`에 `ghe.example.com/o/r#5` 사례가 있고 TS·파이썬 인코더가 통과한다. `session-handoff.py spawn --epic ghe.example.com/o/r#5`가 사용 오류가 아니고 그 16진 라벨을 붙인다. `.agents/native/bin/harness relay-pending add`가 `epic.repo`가 3단계인 기록을 받는다.
 - [x] C138 (R75 — 2026-12-16 R161 개정): 실행기가 GHE 저장소로 만드는 REST 읽기 argv 5종은 `api --hostname <host> repos/<owner>/<name>…`이고(github.com 저장소의 argv에는 `--hostname`이 없다) `GH_HOST`가 자식 환경에 더해지지 않는다(개정 전: `gh issue list -R`·`issue view -R`·`pr list -R`·`repo view`·`label list --repo`·`label create --repo`·`issue edit --repo`에 저장소 문자열이 그대로 한 인자로 들어갔다). 모의 실행기 전체 현황에서 절의 GHE 저장소 카드가 나온다.
 - [x] C139 (R79): `setup.py`가 `repositories` 안내 줄을 출력하지 않고, 하네스 루트·`project/*` `origin`마다 후보 줄을 순서대로(중복 1번) 출력하며 후보가 없으면 `관제 저장소 후보 없음`이다. 실행 뒤 `REGISTRY.md`가 생기거나 바뀌지 않는다.
 - [x] C140 (R80·R81): 렌더 시험에서 묶음 이름이 「관제 저장소」·「프로젝트」이고 「설정 저장소」가 없다. 목록 밖 저장소의 에픽 상세 사유가 「관제 저장소에 없는 저장소」, 신뢰 로그인 밖 작성자의 사유가 「신뢰 로그인 밖의 작성자」다.
@@ -2053,9 +2053,9 @@ T0(#48)은 아래 이름만 부른다. 접점이 없는 동안은 같은 서명�
 - [x] C144 (R74 — 리뷰 F6·F2·F7 반영): 코드 울타리 안에 든 `## 관제 저장소` 예시 절은 읽지 않고 그 뒤의 진짜 절을 읽는다. 신뢰 로그인 `handle_shortcode`(밑줄)는 받고 `_x`·`-x`는 거절한다. `REGISTRY.md`가 심볼릭 링크 고리면 저장소 목록이 「설정 필요」다. 코드 울타리를 사이에 둔 두 표는 하나로 붙지 않는다(첫 표만 — 델타 리뷰 N1). 로그인 39자는 받고 40자는 거절한다(N4).
 - [x] C145 (R75 — 리뷰 F4 반영): 서버 환경에 `GH_HOST`가 있어도 gh 자식 환경에는 없다(실행기 시험). `paseo`·`python3` 자식 환경은 이 개정으로 바뀌지 않는다.
 - [x] C146 (R76 — 리뷰 F7 반영): 절의 행 `nohdol97/pki`와 `origin`이 `…/nohdol97/PKI.git`인 하위 저장소는 한 항목이고 행의 자리·신뢰 로그인과 `project: "PKI"`를 갖는다.
-- [x] C147 (R78 — 리뷰 F8 반영): `session-handoff.py spawn --epic GitHub.com/o/r#5`의 라벨이 `o/r#5`의 16진이고, `relay-pending.py add`가 `epic.repo` `github.com/o/r`을 `o/r`로 기록한다.
+- [x] C147 (R78 — 리뷰 F8 반영): `session-handoff.py spawn --epic GitHub.com/o/r#5`의 라벨이 `o/r#5`의 16진이고, `.agents/native/bin/harness relay-pending add`가 `epic.repo` `github.com/o/r`을 `o/r`로 기록한다.
 - [x] C142 (수동 — 실환경): 이 개인 설치처에서 설정의 `repositories`를 「관제 저장소」 절로 옮긴 뒤 실제 `gh`·`paseo`로 만든 전체 현황의 `repos`가 개정 전 목록(설정 1 + `project/` 8)과 같은 저장소를 같은 순서로 담는다. GHE 실환경은 사내 설치처의 확인으로 남긴다(U38).
-- [x] C143 (§13-3): 독립 리뷰가 C131~C141·C144~C147을 판정해 PASS한다. `npm test`·`npm run typecheck`·파이썬 시험(`relay-pending_test.py`·`session-handoff_test.py`·`setup_test.py`) 통과, `python3 .agents/hooks/integrity-check.py` fail 0.
+- [x] C143 (§13-3): 독립 리뷰가 C131~C141·C144~C147을 판정해 PASS한다. `npm test`·`npm run typecheck`·`cargo test --manifest-path .agents/native/Cargo.toml --test relay_pending`·파이썬 시험(`session-handoff_test.py`·`setup_test.py`) 통과, `python3 .agents/hooks/integrity-check.py` fail 0.
 
 **전체 현황 묶음·보관 개정 (2026-11-30)**
 
@@ -2230,7 +2230,7 @@ T0(#48)은 아래 이름만 부른다. 접점이 없는 동안은 같은 서명�
 |---|---|---|
 | D0 | `harness-install` 시 Paseo가 없으면 최신 버전을 묻지 않고 설치하고, 이어달리기 UI도 붙인다. 이에 따라 `pluginsEnabled` 켜기와 이 플러그인 설치를 묻지 않고 하고 완료 보고에 적는다(R25·R27). | 사용자 메시지 2026-11-29(이 세션) — 「그렇지 않으면 harness-install이 Paseo 설치 전에 묻는다」는 설명을 들은 뒤 사용자가 직접 쓴 말: 「물어보지 않고 설치하게 해」. Paseo 절차가 요구하는 사용자 허락과 §13-0의 허락 경계는 이 지시로 충족된다. |
 | D140 | Windows 지원을 연다 — D18 대체(「Windows 지원」 절, R110~R122) | 사용자 결정(2026-11-30). D18의 셸 해석 걱정은 SDK 0.18.1의 qntm 이스케이프가 덜어 준다(「Windows 지원」 절의 SDK 근거) |
-| D188 | 확인 기록 승인은 카드의 「승인」 한 번이다 — 「승인 절차 시작」 단계·확인 체크·대상 이름 입력과 영향 범위 측정 시각의 10분·미래 만료(클라이언트·서버)를 없앤다(R160). D13·D56 대체. 세부는 잠정이다: 「승인」은 위험 색 채움(확인 단계가 없어져 그 단추가 곧 실행이므로), 측정 시각은 다른 값과 같은 신선도 표시로만 보임, 「다시 확인 요청」은 만료와 무관한 선택 동작으로 유지(`orchestrate` 「Dashboard pending records」와 `relay-pending.py update`가 그 요청을 다룬다), 클라이언트 응답에서 `confirmWord` 제거(R21) | 사용자 지시 2026-12-14(관제 세션): 「승인 절차도 영향 범위 10분 제한도 없애. 다시 확인하게 시키지 말고. 승인 절차 시작을 위해 무언가를 입력해야 하는데 이 절차도 없애. 그냥 승인을 누르면 실행되게 해.」 §3 확인은 그대로 충족된다 — 무엇을·왜·영향 범위·되돌리는 방법을 보이는 카드에서 사용자가 그 1건의 「승인」을 직접 누르는 것이 명시적 확인이고, 지문 대조(R19)가 그 누름을 누르는 순간 화면에 보인 판본에 묶는다(누른 뒤 서버가 기록을 다시 읽어 지문이 다르면 거절한다). 대가: D13이 막던 위험(오래된 영향 범위로 승인)이 돌아온다 — 측정 시각은 화면에 보이고, 필요하면 「다시 확인 요청」이나 거절 사유로 다시 재게 할 수 있다 |
+| D188 | 확인 기록 승인은 카드의 「승인」 한 번이다 — 「승인 절차 시작」 단계·확인 체크·대상 이름 입력과 영향 범위 측정 시각의 10분·미래 만료(클라이언트·서버)를 없앤다(R160). D13·D56 대체. 세부는 잠정이다: 「승인」은 위험 색 채움(확인 단계가 없어져 그 단추가 곧 실행이므로), 측정 시각은 다른 값과 같은 신선도 표시로만 보임, 「다시 확인 요청」은 만료와 무관한 선택 동작으로 유지(`orchestrate` 「Dashboard pending records」와 `.agents/native/bin/harness relay-pending update`가 그 요청을 다룬다), 클라이언트 응답에서 `confirmWord` 제거(R21) | 사용자 지시 2026-12-14(관제 세션): 「승인 절차도 영향 범위 10분 제한도 없애. 다시 확인하게 시키지 말고. 승인 절차 시작을 위해 무언가를 입력해야 하는데 이 절차도 없애. 그냥 승인을 누르면 실행되게 해.」 §3 확인은 그대로 충족된다 — 무엇을·왜·영향 범위·되돌리는 방법을 보이는 카드에서 사용자가 그 1건의 「승인」을 직접 누르는 것이 명시적 확인이고, 지문 대조(R19)가 그 누름을 누르는 순간 화면에 보인 판본에 묶는다(누른 뒤 서버가 기록을 다시 읽어 지문이 다르면 거절한다). 대가: D13이 막던 위험(오래된 영향 범위로 승인)이 돌아온다 — 측정 시각은 화면에 보이고, 필요하면 「다시 확인 요청」이나 거절 사유로 다시 재게 할 수 있다 |
 
 ### 잠정 결정
 
@@ -2398,10 +2398,10 @@ T0(#48)은 아래 이름만 부른다. 접점이 없는 동안은 같은 서명�
 | D171 | (D173으로 대체 — 2026-12-06) 긴 체인은 가장 최근 3개만 그리고 앞은 1개라도 접는다. 게이지 판은 살아 있는 큰 게이지까지 합쳐 3개를 센다(R138~R140 2026-12-06 개정 — D168의 「2개 이상일 때만 접기」와 「게이지 판은 끝난 막대만 나누기」를 대체) | 사용자 지시 「가장 최근 3개만 노출하고 접어둬」. 단추가 노드 한 장을 대신할 뿐이라는 D168의 이유보다, 판마다 보이는 수가 늘 3개로 같은 것이 사용자가 바라는 모양이다. 게이지 판이 끝난 막대만 나누면 체인 판(S48~S50)과 다른 세션(S47~S50)을 보인다. 살아 있는 것을 접지 않는 D168의 규칙은 유지한다 — 본 체인에서는 살아 있는 노드가 끝에 있어 3개를 넘지 않는다. 대가: 노드 4개 체인에서도 첫 세션을 보려면 한 번 더 누른다 | 「2개 이상」으로 되돌리려면 `foldOlder`의 `hidden`을 `older.length >= 2 ? older : []`로, 게이지 판을 되돌리려면 `ContextView`가 끝난 세션 목록만 `foldOlder`에 넘긴다 |
 | D172 | 교대한 세션의 끝남을 관제가 읽는 쪽에서 판정한다(R143). 교대 절차에서 앞 세션이 자기 탭을 닫게 하는 방식은 택하지 않았다 | 읽는 쪽 판정은 이미 쌓인 `idle` 앞 세션까지 한 번에 바로잡고 아무것도 바꾸지 않는다. 자기 닫기는 닫는 명령을 실행하는 세션이 곧 닫힐 세션이라, 후속이 실제로 떴는지 확인하기 전에 닫히면 체인이 끊긴다. 이 Paseo 버전의 자기 닫기 명령과 닫은 뒤 기록 보존도 확인하지 않았다. 대가: 이 판정만으로는 Paseo 탭 목록에 넘긴 세션이 남는다 — 같은 날 교대 절차가 탭을 보관하게 했다(스펙 2026-12-06-handoff-archive-predecessor) | 탭 정리가 필요하면 교대 절차(`session-handoff.py spawn` 뒤)에 「후속 확인 → 자기 닫기」를 실측 후 더한다. 판정을 되돌리려면 `buildChain`의 후속 연결 고리에서 `alive`를 바꾸는 두 줄을 지운다 |
 | D173 | 긴 체인은 살아 있는 것만 그리고 끝난 것은 모두 접는다(R138~R140 2026-12-06 진행 중만 개정 — D171을 대체, D168의 「살아 있는 것은 접지 않음」은 유지) | 사용자 지시 「진행 중인 것만 보이게, 3개 제한은 없애 줘」. 지우지 않고 접는 쪽을 택했다 — 직전 주자의 종료 사유를 볼 길이 단추 한 번으로 남는다. 대가: 체인이 멈춘 에픽에서는 판에 단추만 보이고, 마지막 종료 사유를 보려면 한 번 누른다(상단 상태 줄은 그대로 보인다) | 다시 마지막 몇 개를 보이려면 `foldEnded`에 끝에서 `n`개를 보이게 하는 인자를 되살린다 |
-| D174 | 「체크 누락」은 에픽 번호와 태스크 ID가 함께 적힌 MERGED PR에만 보이고, 화면 표시만 바꾼다(R144) | 표시는 「이 태스크는 이미 끝났다」는 단정이라 다른 에픽의 같은 ID PR이 걸리면 거짓 경고가 된다. 실제 제목 15건(malmun #52~#68)은 모두 `#<에픽>`을 적었다. 병렬 판정까지 바꾸면 체크 누락 태스크에 레인이 안 열리지만, 판정 이유·아이콘·시험이 함께 늘어 이번 범위(사용자 승인 대안 ①)를 넘는다 — 체크 자체는 루트 도우미 `epic-body.py tick`이 머지 직후 한다 | `server/model.ts` `linkPrs`, `client/logic/view.ts`, `client/epic.tsx` |
+| D174 | 「체크 누락」은 에픽 번호와 태스크 ID가 함께 적힌 MERGED PR에만 보이고, 화면 표시만 바꾼다(R144) | 표시는 「이 태스크는 이미 끝났다」는 단정이라 다른 에픽의 같은 ID PR이 걸리면 거짓 경고가 된다. 실제 제목 15건(malmun #52~#68)은 모두 `#<에픽>`을 적었다. 병렬 판정까지 바꾸면 체크 누락 태스크에 레인이 안 열리지만, 판정 이유·아이콘·시험이 함께 늘어 이번 범위(사용자 승인 대안 ①)를 넘는다 — 체크 자체는 루트 도우미 `.agents/native/bin/harness epic-body tick`이 머지 직후 한다 | `server/model.ts` `linkPrs`, `client/logic/view.ts`, `client/epic.tsx` |
 | D175 | 다른 에픽 라벨로 이어진 후속은 체인 노드를 끝내고 새 상태 `다른 에픽에서 이어짐`을 만든다. 재개의 전역 후속 검사(R14)는 그대로 둔다(R145) | 거절 쪽이 맞다 — 다른 에픽 카드에서 실행 중인 세션이 이 에픽 일을 하고 있으니, 검사를 같은 라벨로 좁히면 같은 일을 두 세션이 동시에 한다. 틀린 것은 화면이라 화면을 고쳤다. `진행 중`을 재사용하지 않은 이유: 이 에픽 라벨에는 살아 있는 세션이 없고, 바깥 체인의 끝을 쫓으려면 다른 에픽의 `inspect`를 더 읽어야 한다. `종료 · 원인 확인 안 됨`이 아니라 따로 둔 이유: 원인은 확인됐고 재개가 열리면 안 된다. 대가: 바깥 후속이 나중에 끝나도 이 카드는 같은 상태로 남는다 — 재개하려면 그 에픽에서 이어 가거나 이 에픽의 새 세션을 직접 띄운다. 알려진 한계: `alive`를 읽는 중복 작업 보호(병렬 판정의 `held-lane`·`held-main`, R47 `lane-busy`)는 이 에픽 쪽에서 교대 즉시 풀린다 — 앞 세션이 보관되면(교대 뒤 자동 보관) 이미 풀리던 것이라 창이 짧아질 뿐 새 위험은 아니다 | 상태를 `진행 중`으로 바꾸려면 `server/model.ts` `deriveChainState`의 R145 줄, 재개를 다시 열려면 `client/logic/view.ts` `chainControls`의 `successorId` 조건 |
 | D176 | 「새 이슈」는 「이슈 등록」 판의 모드가 아니라 따로 둔 단추·판이다(R146) | 두 일의 입력이 다르다 — 등록은 번호와 미리 보기 판정, 새 이슈는 내용과 제공자뿐이고 판정이 없다. 한 판에 넣으면 미리 보기·지문·라벨 태그가 내용 입력과 섞여 「등록」이 무엇을 하는지 흐려진다. 판은 한 번에 하나만 열어 맨 위가 길어지지 않게 했다 | `client/overview.tsx`의 단추와 `nextPanel` |
-| D177 | 이슈는 대시보드가 `gh issue create`로 만들지 않고, 띄운 세션이 work-tracker 등록 절차로 만든다(R151·R154) | 에픽 본문 형식(배경·스펙·태스크 절)과 본문 검사(R142)·라벨은 work-tracker와 `epic-body.py`가 주인이다. 대시보드가 직접 만들면 그 형식을 플러그인에 한 벌 더 두게 되고, 자유 글을 형식에 맞게 풀어 쓰는 일은 어차피 모델이 한다. 플러그인의 GitHub 쓰기 경계(R63 — argv 둘)도 넓히지 않는다. 대가: 이슈가 생기기까지 세션 하나가 돌고, 그동안 관제에 카드가 없다 | 직접 만들려면 실행기에 쓰기 argv를 더하고 R63·ADR 068을 개정한다 |
+| D177 | 이슈는 대시보드가 `gh issue create`로 만들지 않고, 띄운 세션이 work-tracker 등록 절차로 만든다(R151·R154) | 에픽 본문 형식(배경·스펙·태스크 절)과 본문 검사(R142)·라벨은 work-tracker와 `.agents/native/bin/harness epic-body`가 주인이다. 대시보드가 직접 만들면 그 형식을 플러그인에 한 벌 더 두게 되고, 자유 글을 형식에 맞게 풀어 쓰는 일은 어차피 모델이 한다. 플러그인의 GitHub 쓰기 경계(R63 — argv 둘)도 넓히지 않는다. 대가: 이슈가 생기기까지 세션 하나가 돌고, 그동안 관제에 카드가 없다 | 직접 만들려면 실행기에 쓰기 argv를 더하고 R63·ADR 068을 개정한다 |
 | D178 | 제공자 목록은 새 읽기 RPC `relay.providers`로 받는다(R148) | 지금 제공자 목록은 이슈 번호가 필요한 미리 보기 응답에만 실린다. 전체 현황 응답에 싣는 안은 5초 주기 읽기마다 `provider ls`를 더 부른다. 서버에는 이미 `providerChoices`가 있어 새 RPC는 그것을 내보내는 얇은 통로다 | 전체 현황에 실으려면 `shared/contracts.ts`의 응답과 R43 재사용을 함께 고친다 |
 | D179 | 내용은 6144바이트까지, `-` 시작 허용, 쓴 그대로 붙이고 외부 텍스트 봉투를 두르지 않는다(R149·R151) | 봉투(R14)는 GitHub에서 읽은 남의 글을 지시로 오해하지 않게 하는 장치다. 이 내용은 사용자가 이 화면에 직접 쓴 지시라 봉투를 두르면 세션이 사용자의 요청을 「데이터」로 낮춰 읽는다(R15 메시지와 같은 신뢰 수준). 6144는 8 KiB 한도에서 고정 문구 자리(2 KiB)를 뺀 값이다 — 저장소·프로젝트 이름이 아주 길어 합이 8 KiB를 넘으면 실행기 검사가 `invalid-input`으로 막는다 | `CREATE_TEXT_MAX_BYTES` |
 | D180 | 새 이슈 세션에는 `relay-epic` 라벨을 붙이지 않고, 자리 카드도 실행 뒤 다시 읽기도 두지 않는다(R152·R154) | 라벨 값은 `owner/repo#n`인데 번호가 아직 없다. 가짜 값이나 새 라벨 종류를 만들면 체인 구성(`buildChain`)·R145의 바깥 후속 판정·자동 병렬이 읽는 목록에 뜻이 다른 세션이 섞인다. 이 세션은 이슈를 만들고 멈추는 일회성이라 체인에 속하지 않는다. 대가: 그 세션은 관제 어디에도 보이지 않고, 결과의 「탭 열기」와 Paseo 사이드바로만 간다 | 띄운 세션을 보이려면 새 라벨(예: `relay-create=<repo 16진>`)과 전체 현황의 새 구역을 함께 설계한다 |
@@ -2427,7 +2427,7 @@ T0(#48)은 아래 이름만 부른다. 접점이 없는 동안은 같은 서명�
 
 | 태스크 | 완료 기준 | 산출물 | depends_on | 담당·방식 | 기대 증거 |
 |---|---|---|---|---|---|
-| T2 대기 기록 | C1~C5, C12(일부) | `.agents/hooks/relay-pending.py`·`relay-pending_test.py`, orchestrate 스킬 문단 | T1 | implementer | `python3 -m unittest` 대상 시험 통과, 빨강→초록 기록 |
+| T2 대기 기록 | C1~C5, C12(일부) | `.agents/native/bin/harness relay-pending`·`.agents/native/tests/relay_pending.rs`, orchestrate 스킬 문단 | T1 | implementer | `cargo test --manifest-path .agents/native/Cargo.toml --test relay_pending` 대상 시험 통과, 빨강→초록 기록 |
 | T3 멈춤 신호·에픽 라벨 | C6~C9(C9의 TS 함수 대조는 T5), C12(일부) | `session-handoff.py` `paused`·`--honor`·77·`--epic`, 시험, orchestrate 문구 | T1, T2(같은 SKILL.md) | implementer | 대상 시험 통과, 표지 판정 제거 변이 시 C6 빨강 |
 | T4 외부 컨텍스트 | C10~C12 | `session-handoff.py context --agent`, 실측 형태 fixture | T3(같은 파일) | implementer | 대상 시험 통과, 실제 레코드 1건 대조 출력 |
 | T5 상태 어댑터·실행기 | C13~C18, C31~C34, C9 TS 절반(`tests/fixtures/epic-label-encoding.json`) | `server/` 고정 argv 실행기(읽기)·어댑터·상태 모델, `shared/` 계약, fixture 시험 | T2, T3, T4 | implementer | `npm test` 해당 시험 통과 |

@@ -184,7 +184,7 @@ export function writeMarker(root: string, agentId: string, reason: "stop" | "aft
   writeJson(markerPath(root, agentId), { version: 1, agentId, reason, requestedAt: ago(NOW, MIN), ...extra });
 }
 
-/** A pending record as relay-pending.py writes it; returns its id, 16-char fingerprint and path. */
+/** A pending record as relay_pending.rs writes it; returns its id, 16-char fingerprint and path. */
 export function writeRecord(root: string, agentId: string, kind: "confirm" | "question", extra: Record<string, unknown> = {}, rid = "0123456789ab") {
   const body = kind === "confirm"
     ? { impact: ["클러스터 a"], impactCheckedAt: ago(NOW, MIN), undo: "되돌리기", irreversible: false, confirmWord: "cluster-a" }

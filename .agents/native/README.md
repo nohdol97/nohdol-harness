@@ -32,3 +32,13 @@ cargo test --locked --manifest-path .agents/native/Cargo.toml --test diagram --t
 ```sh
 cargo test --locked --manifest-path .agents/native/Cargo.toml --test tdd_gate --test secret_gate --test git_hooks
 ```
+
+## 에픽 본문과 대기 기록
+
+두 프로필 모두 설치 후 루트에서 아래 검사를 실행한다. Windows Git Bash에서도 같은 명령을 사용한다. 다른 디렉터리에서는 실행 파일의 절대 경로를 따옴표로 감싼다. 에픽 편집에는 인증된 GitHub CLI가 필요하며, 생성과 본문 교체 전에는 관제 디렉터리에서 `npm ci`로 lint 의존성을 준비한다.
+
+```sh
+cargo test --locked --manifest-path .agents/native/Cargo.toml --test epic_body --test relay_pending --test pending_gate
+```
+
+[에픽 본문 사용법](../skills/work-tracker/references/details.md)에 따라 `.agents/native/bin/harness epic-body`를 실행한다. Paseo 주 세션은 [대기 기록 형식](../integrations/relay-dashboard/README.md)에 따라 `.agents/native/bin/harness relay-pending`으로 질문과 확인 기록을 관리한다.

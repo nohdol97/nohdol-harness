@@ -456,7 +456,7 @@ test("C26 reject, answer and recheck send their fixed text with steer to the own
     steer(`[관제 대시보드] 확인 기록 ${c.rid} (지문 ${c.fingerprint}) — 거절. 사유: 없음`),
     steer(`[관제 대시보드] 질문 기록 ${q.rid} (지문 ${q.fingerprint}) — 답: 예`),
     steer(`[관제 대시보드] 질문 기록 ${q2.rid} (지문 ${q2.fingerprint}) — 답: 직접 쓴 답`),
-    steer(`[관제 대시보드] 확인 기록 ${c.rid} — 영향 범위를 다시 측정해 relay-pending.py update로 기록을 갱신해 달라.`),
+    steer(`[관제 대시보드] 확인 기록 ${c.rid} — 영향 범위를 다시 측정해 .agents/native/bin/harness relay-pending update로 기록을 갱신해 달라.`),
   ]);
 });
 

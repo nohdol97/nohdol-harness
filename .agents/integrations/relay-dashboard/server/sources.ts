@@ -189,7 +189,7 @@ export async function readPause(root: string, agentId: string, checkedAt: number
   };
 }
 
-// Pending record schema v1 (spec table; producer relay-pending.py validate()).
+// Pending record schema v1 (spec table; producer relay_pending.rs validate()).
 const RECORD_ID = /^[0-9a-f]{12}$/;
 const OFFSET_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
 const offsetTime = z.string().regex(OFFSET_TIME).refine((s) => !Number.isNaN(Date.parse(s)));

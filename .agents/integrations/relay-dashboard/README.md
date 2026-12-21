@@ -43,7 +43,7 @@ relay-dashboard/
 
 | 경로 | 역할 |
 |---|---|
-| `.agents/hooks/relay-pending.py` | 에이전트가 사용자 확인·질문으로 멈출 때 대기 기록을 쓰고(`add`·`update`), 대시보드 답을 대조하고(`check`), 지운다(`resolve`) |
+| `.agents/native/bin/harness relay-pending` | 에이전트가 사용자 확인·질문으로 멈출 때 대기 기록을 쓰고(`add`·`update`), 대시보드 답을 대조하고(`check`), 지운다(`resolve`) |
 | `.agents/hooks/session-handoff.py` | `paused [--honor]`(멈춤 표지 읽기), `spawn`(표지가 있으면 77로 후속 거절, `--epic` 라벨 — `github.com/o/r#n`은 `o/r#n`으로 바꿔 인코딩, 물려받은 라벨과 같은 이슈면 그 표기를 씀 — 스펙 `2026-11-30-handoff-epic-workspace` HW-R9), `context --agent <id> --json`(다른 세션 컨텍스트 측정) |
 | `.agents/skills/orchestrate/SKILL.md` | 태스크 경계마다 `paused`를 읽는 규칙과 대기 기록을 묻기 전에 쓰는 규칙 |
 | `.agents/skills/harness-install/SKILL.md` 3j | 설치 때 `setup.py`를 묻지 않고 실행하는 단계(「관제 저장소」 절도 여기서 쓴다) |
@@ -55,7 +55,7 @@ relay-dashboard/
 1. **조회**: 앱이 시작되면 클라이언트 등록 함수가 화면과 상관없이 전체 현황·승인 대기함·보관 목록·열린 에픽 상세를 읽어 캐시에 넣고, 앱이 `active`인 동안 10초마다 다시 읽는다(수동 새로고침도 가능). 화면은 그 캐시를 바로 그린다. 서버는 응답 스냅숏을 들고 있다가 10초 안이면 그대로, 10분 안이면 옛 값을 주고 뒤에서 새로 만든다. 서버는 `gh api`(REST GET 읽기 전용)·`paseo ls|inspect`·`session-handoff.py context --agent`·`_workspace/relay/` 파일을 읽어, 값마다 읽은 시각을 붙여 돌려준다. GitHub 읽기는 다섯 가지 REST 읽기(에픽 목록·이슈 하나·코멘트·PR 목록·저장소)이고 한 번이 REST core 1점이다 — GraphQL은 쓰지 않는다. 사내 GHE에서 GraphQL 한도(시간당 2,000점)를 대시보드 혼자 다 써서 2026-12-16에 옮겼다. 목록 답에는 코멘트 수만 있어, 카드의 「다음」·진행 로그가 필요한 에픽마다 코멘트를 따로 읽는다 — 코멘트가 없으면 읽지 않고, 100개 이하면 한 번, 넘으면 가장 새 코멘트가 든 마지막 쪽만 읽는다(그래서 101개면 마지막 1개로만 판정한다). 응답 재사용 시간은 `max(15초, 한 주기 읽기 점수 × 3600초 ÷ 1000)`으로, 한 주기 점수는 저장소마다 에픽 목록 1 + 카드 코멘트 읽기 수 + (열린 에픽이 있으면) PR 목록 1 + 열린 에픽 수다 — 읽기 서비스는 시간당 1,000점(REST core 5,000점의 20%) 안에 머문다. 관제 읽기(자동 병렬 판정 등)는 재사용하지 않아 이 계산 밖이고, 본 체인이 살아 있는 에픽마다 시간당 약 240점이 더해진다(스펙 R43·R161~R163). 에픽 목록·PR 목록은 gh의 `--jq` 고정 투영으로 쓰는 필드만 받는다 — 투영 없는 PR 목록 100개는 github.com에서 1.8 MB까지 재어 출력 상한 2 MiB에 가까웠다(스펙 D193). 읽지 못한 값은 마지막 값을 보이지 않고 「확인 안 됨」, 10분 지난 값은 흐리게 표시한다. 전체 현황은 저장소들과 각 저장소의 카드를 동시에 만들고, 에픽 상세는 체인 읽기와 GitHub 읽기를 동시에 시작한다 — 응답은 차례로 읽었을 때와 같고, `paseo inspect`는 서비스 전체에서 4개까지만, `gh api`는 8개까지만 동시에 부른다(스펙 R64·R65·R164 — 관제도 따로 8개).
 2. **신뢰 필터**: 에픽 이슈와 PR은 작성자 `author.login`이 그 저장소의 신뢰 로그인(`REGISTRY.md` 「관제 저장소」 절의 신뢰 로그인 칸 — 비면 저장소 소유자 1명, 아래 「관제 저장소」)에 든 것만, 진행 로그 코멘트는 `authorAssociation`이 `OWNER`·`MEMBER`·`COLLABORATOR`인 것만 믿는다. 공개 저장소라 누구나 코멘트를 달 수 있기 때문이다. 두 목록은 따로 동작한다 — 진행 로그의 신뢰는 저장소 관계(`authorAssociation`)로만 정하고 신뢰 로그인은 보지 않는다(`server/model.ts` `TRUSTED_ASSOCIATIONS`·`parseComments`). 그래서 재개 프롬프트의 「첫 행동」(최신 신뢰 진행 로그의 「다음」)은 신뢰 로그인을 좁혀도 저장소 협업자(`COLLABORATOR`)·조직 구성원(`MEMBER`)·소유자(`OWNER`) 누구나 정할 수 있다. 신뢰 로그인이 막는 것은 에픽 이슈 자체(작성자가 목록 밖이면 재개 미리 보기가 열리지 않는다)와 PR 연결이다. 재개 프롬프트는 사용자가 미리 보고 고칠 수 있고 외부 텍스트 봉투가 붙는다(스펙 R7·R14·D19). `<private>…</private>` 구간은 클라이언트로 보내지 않는다.
 3. **체인 상태**: `paseo ls -a -g --json`에서 같은 `relay-epic` 라벨 세션을 `handoff-from` 라벨로 이어 체인을 만든다. 세션 생사는 Paseo `status`가 아니라 끝남 증거(`closed`·보관, 또는 같은 체인 안의 후속 세션 — R143)로 정한다 — 일하는 중에도 `idle`로 보이고, 후속을 띄운 앞 세션도 `idle`로 남기 때문이다. 후속이 다른 에픽 라벨(또는 라벨 없음)로 이어졌으면 그 세션도 끝난 것이고, 본 체인 마지막 세션이 그렇다면 에픽은 「다른 에픽에서 이어짐」이며 재개를 열지 않는다 — 재개의 후속 검사가 어차피 거절하기 때문이다(R145). 본 체인이 끝났어도 살아 있는 병렬 레인 세션이 있으면 에픽은 「진행 중」이다(R126). 에픽 상세는 진행 중인 세션만 보인다 — 세션 체인의 본 체인·레인 안과 컨텍스트 사용량 판은 살아 있는 세션만 그리고, 끝난 세션은 모두 「이전 세션 N개」 단추 뒤에 접는다(누르면 원래 차례로 모두 보인다). 병렬 레인도 살아 있는 레인만 그리고 끝난 레인은 「끝난 레인 N개」 뒤에 접는다. 펼침은 화면 안 상태라 다른 에픽으로 가면 다시 접히고, 판의 신선도 표시는 접힌 세션의 값도 센다(R138~R140).
-4. **승인 1건**: 에이전트가 `relay-pending.py add`로 대기 기록을 쓰고 채팅으로도 묻는다. 사용자가 승인 대기함의 카드에서 영향 범위와 되돌리는 방법을 보고 「승인」을 한 번 누르면, 서버가 기록을 다시 읽어 지문·중복 전송 장부를 검증한 뒤 고정 문구를 `paseo send --no-wait --behavior steer`로 보낸다. 체크·대상 이름 입력·영향 범위 측정 시각의 만료 판정은 없다 — 측정 시각은 신선도 표시로만 보이고, 「다시 확인 요청」은 필요할 때 쓰는 선택 동작이다. 에이전트는 `check`로 지문을 대조한 뒤 `resolve`하고 행동한다.
+4. **승인 1건**: 에이전트가 `.agents/native/bin/harness relay-pending add`로 대기 기록을 쓰고 채팅으로도 묻는다. 사용자가 승인 대기함의 카드에서 영향 범위와 되돌리는 방법을 보고 「승인」을 한 번 누르면, 서버가 기록을 다시 읽어 지문·중복 전송 장부를 검증한 뒤 고정 문구를 `paseo send --no-wait --behavior steer`로 보낸다. 체크·대상 이름 입력·영향 범위 측정 시각의 만료 판정은 없다 — 측정 시각은 신선도 표시로만 보이고, 「다시 확인 요청」은 필요할 때 쓰는 선택 동작이다. 에이전트는 `check`로 지문을 대조한 뒤 `resolve`하고 행동한다.
 5. **멈춤**: 「현재 태스크 뒤 멈춤」은 `after-task` 표지만 쓴다(메시지 없음). 즉시 중지는 `stop` 표지 쓰기 → `paseo stop` → 고정 중지 문구(`--behavior interrupt`)를 한 단계가 실패해도 모두 시도한다. 세션은 태스크 경계마다 `paused`를 읽고 멈추며, 진행 로그를 남긴 뒤 `paused --honor`로 `honoredAt`을 기록한다. `spawn`은 표지가 있거나 읽지 못하면 77로 후속을 띄우지 않는다.
 6. **재개**: 체인 마지막 세션이 끝났거나 `honoredAt`이 있는 표지가 있을 때만 열린다. 최신 신뢰 진행 로그의 「다음」으로 만든 프롬프트(외부 텍스트 봉투 포함)를 사용자가 미리 보고 고친 뒤 `paseo run`으로 새 세션을 띄운다. 에픽의 워크스페이스(이름이 `<프로젝트> #<n>`으로 시작하고, 에픽 라벨 세션이 있으며, `cwd`가 하네스 루트이고, id가 `wks_` + 16자리 소문자 16진수인 것 — 본 체인 세션이 든 워크스페이스가 먼저이고, 없으면 병렬 세션만 든 워크스페이스. 세션 후속의 판정에 id 형식 조건과 병렬 전용 워크스페이스 대체를 더한 것)가 이미 있으면 `--workspace <id>`로 거기에 열고 이름은 건드리지 않는다. 병렬 세션도 같다(스펙 R125). 없을 때만 Paseo가 새 워크스페이스를 만든다 — 그 실행이 새 워크스페이스를 만들었으면(실행 직전·직후 `paseo workspace ls` 비교로 새 워크스페이스가 정확히 하나일 때만) 이름을 `<프로젝트> #<n> <에픽 제목>`(병렬 세션은 `<프로젝트> #<n> <태스크 ID> <에픽 제목>`. 프로젝트는 `project/` 아래 디렉터리 이름, 없으면 저장소 이름의 마지막 `/` 뒤)으로 바꾼다 — 기존 워크스페이스에 들어갔으면 이름을 건드리지 않는다(스펙 R96·R97). 재개·병렬·새 이슈 세 판의 모델 칸은 고른 제공자가 내놓는 모델(`paseo provider models <제공자> --json`)의 드롭다운이고 첫 항목 「제공자 기본값」은 `--model` 없이 띄운다. 목록을 읽는 중이거나 읽지 못해도 「제공자 기본값」으로 실행할 수 있고, 서버는 목록에 없는 모델을 실행 전에 거절한다(스펙 R124). 권한 mode는 마지막 세션의 mode를 물려받고, 물려받을 것이 없으면(체인에 세션이 없는 재개·새 이슈·다른 제공자를 고른 경우) `paseo provider ls --json`의 그 제공자 `defaultMode`(Paseo가 제공자마다 정하는 기본 mode — claude는 `auto`, Bedrock·Vertex 환경이면 `default`. Paseo 앱이 새 에이전트에 미리 고르는 값과 같다)로 띄운다 — `paseo run`은 `--mode`가 없으면 claude 세션을 「Always Ask」로 열어, 지켜보는 사람 없는 세션이 첫 권한 질문에서 멈추기 때문이다(스펙 R158·D186).
 7. **묶음·검색·보관**: 전체 현황은 처음에 「프로젝트」 묶음 — 저장소마다 구역 하나(이름은 `project/` 아래 디렉터리 이름, 없으면 저장소)로 열리고, 모든 구역이 펼쳐져 있다. 구역 머리를 누르면 펼치거나 접고, 머리에는 카드 수와 응답 대기·진행 중 수가 보인다. 「상태」 단추는 예전의 세 구역(내 응답 필요 / 진행 · 멈춤 / 최근 완료)으로 바꾼다. 검색 입력에 낱말을 넣으면 제목·저장소·`#번호`·프로젝트 이름·「다음」에 모든 낱말이 든 카드만 남고, 그 구역은 모두 펼쳐진다(지우면 이전 펼침으로 돌아간다). 묶음·검색어·「보관함」 켬은 다른 화면에 갔다 와도 남고(구역 펼침만 화면이 떠 있는 동안 — 다시 열면 모두 펼침), 앱을 다시 적재하면 처음 상태다(스펙 `2026-12-15-relay-my-prs` MP-R22). 카드 바닥 줄 끝의 보관 아이콘을 누르면 그 카드가 전체 현황에서 숨고, 맨 위 「보관함」을 켜면 숨긴 카드만 보이며 「보관 해제」로 되돌린다. 보관은 보이기만 바꾼다 — 이슈·체인·승인 기록은 그대로이고, 보관한 에픽의 응답 대기도 승인 대기함과 사이드바 배지에는 그대로 보인다. 보관 목록 파일을 읽지 못하면 아무것도 숨기지 않고 경고 한 줄을 보인다(스펙 「전체 현황 묶음·보관」 절 R82~R90).
@@ -107,7 +107,7 @@ relay-dashboard/
 
 ### 대기 기록 스키마 (v1)
 
-위치: `_workspace/relay/pending/<agentId>/<recordId>.json`. 쓰는 쪽은 `relay-pending.py`(`validate()`), 읽는 쪽은 `server/sources.ts`(`pendingSchema`)이고 두 곳이 같은 규칙을 검사한다. 호출자는 `kind`·`epic`·`task`·`what`·`why`와 종류별 필드만 넣는다. 도우미가 `version`·`id`·`agentId`·`createdAt`을 채우며, 이 넷이나 표에 없는 필드를 넣으면 거부한다.
+위치: `_workspace/relay/pending/<agentId>/<recordId>.json`. 쓰는 쪽은 `.agents/native/bin/harness relay-pending`(`validate()`), 읽는 쪽은 `server/sources.ts`(`pendingSchema`)이고 두 곳이 같은 규칙을 검사한다. 호출자는 `kind`·`epic`·`task`·`what`·`why`와 종류별 필드만 넣는다. 도우미가 `version`·`id`·`agentId`·`createdAt`을 채우며, 이 넷이나 표에 없는 필드를 넣으면 거부한다.
 
 | 필드 | 종류 | 형식 |
 |---|---|---|
@@ -133,7 +133,7 @@ relay-dashboard/
 - 쓰기는 같은 디렉터리의 점으로 시작하는 임시 파일 → 이름 바꾸기다. 서버는 점으로 시작하는 파일을 건너뛴다.
 - 서버는 기록을 심볼릭 링크를 따라가지 않고 막히지 않게 열며(`O_NOFOLLOW|O_NONBLOCK`), 16 KiB 이하 일반 파일만 읽는다. 심볼릭 링크·FIFO·16 KiB 초과 파일은 「형식 밖 기록」 1건으로 센다.
 
-`relay-pending.py` 명령:
+`.agents/native/bin/harness relay-pending` 명령:
 
 | 명령 | 뜻 |
 |---|---|
@@ -174,7 +174,7 @@ relay-dashboard/
 
 orchestrate는 `paused`가 0 + `none`이거나 69일 때만 계속하고, 그 밖의 모든 결과에서 체인을 끝낸다.
 
-`relay-pending.py`: 0 완료(`check`는 일치), 1 `check` 불일치·기록 없음, 64 사용법, 65 기록 거부(스키마·16 KiB 초과·secret-gate 패턴·`<private>`), 66 `update`/`resolve` 대상 없음, 69 `PASEO_AGENT_ID`가 없거나 Paseo id가 아님(아무 파일도 안 만듦), 70 secret-gate 패턴을 못 읽음, 74 쓰기 실패. 0이 아니면 새 파일이 남지 않는다.
+`.agents/native/bin/harness relay-pending`: 0 완료(`check`는 일치), 1 `check` 불일치·기록 없음, 64 사용법, 65 기록 거부(스키마·16 KiB 초과·secret-gate 패턴·`<private>`), 66 `update`/`resolve` 대상 없음, 69 `PASEO_AGENT_ID`가 없거나 Paseo id가 아님(아무 파일도 안 만듦), 70 secret-gate 패턴을 못 읽음, 74 쓰기 실패. 0이 아니면 새 파일이 남지 않는다.
 
 `setup.py`: 0 등록 확인 성공, 1 등록 확인 실패·단계 명령 실패·`plugin ls` 형식을 모름, 3 미확인(지원 안 되는 OS, 홈 디렉터리 없음, 또는 Paseo가 없고 공식 설치 방법 미확인), 64 사용법 오류.
 
@@ -216,7 +216,7 @@ npm run typecheck      # tsc --noEmit
 
 ```bash
 python3 .agents/integrations/relay-dashboard/setup_test.py -v   # 설치 도우미(가짜 paseo CLI)·문서 계약
-python3 .agents/hooks/relay-pending_test.py -v                   # 대기 기록 도우미
+cargo test --locked --manifest-path .agents/native/Cargo.toml --test relay_pending --test pending_gate # 대기 기록 도우미
 python3 .agents/hooks/session-handoff_test.py -v                 # paused·spawn 77·context --agent
 ```
 

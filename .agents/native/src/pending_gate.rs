@@ -9,12 +9,12 @@ use std::{
 
 const MESSAGE: &str = r#"pending-gate: blocked — this Paseo main thread has no dashboard pending record from the last 30 minutes.
 Before asking the user, write the record so the dashboard's approval inbox shows the wait:
-  python3 .agents/hooks/relay-pending.py add <<'EOF'
+  .agents/native/bin/harness relay-pending add <<'EOF'
   {"kind": "question", "epic": null, "task": null, "what": "<the question>", "why": "<why you ask>",
    "options": [{"id": "a", "label": "<choice>", "suggested": true}], "freeText": true}
   EOF
 (use kind "confirm" for a §3 confirmation; epic/task may be null; schema: spec 2026-11-29-relay-dashboard), then retry.
-If `add` fails, ask in plain chat instead — the dashboard just will not show it. After the answer, run `relay-pending.py resolve <id>`."#;
+If `add` fails, ask in plain chat instead — the dashboard just will not show it. After the answer, run `.agents/native/bin/harness relay-pending resolve <id>`."#;
 
 fn fresh(dir: &Path, now: SystemTime) -> io::Result<bool> {
     let entries = match fs::read_dir(dir) {
