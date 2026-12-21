@@ -98,6 +98,7 @@
 | [073](adr/073-harness-edit-implement-model.md) | 2026-12-11 | 활성(같은 날 개정) | **정밀도가 핵심인 수정의 구현은 상위 모델로** — 정확성이 문장·조건·술어 하나의 범위에 달린 implement 발행(하네스 자산·스펙·권한·게이트·데이터 손실 관련 코드 등, 기준은 `orchestrate` 「Precision edits」)은 `[precision-edit]`를 달고 `tier-gate`가 「등급 모델」의 `precision-edit` 줄(이 설치처 `opus` → 대체 `fable`)로 판정. review mode·다른 티어·Codex·줄 없는 설치처엔 미적용, 경량 금지 무변경. 개정: 기준을 위치(하네스 자산)에서 수정의 성격으로(사용자 정정) |
 | [074](adr/074-retire-knowledge-vault.md) | 2026-12-15 | 활성 | **지식 vault 읽기 계약과 `vault-write` 폐지** — AGENTS.md 7절 8항, `vault-write` 스킬, `harness-install`의 지식 소스 감지·질문·REGISTRY 절, `metaskill`·`tool-eval`·`diagram`의 vault 관련 문장 삭제. ADR 033·034·061 대체 |
 | [075](adr/075-cost-optimized-lazy-core-and-risk-tiered-review.md) | 2026-12-21 | 활성 | **상시 코어 경량화와 위험도 기반 단독 리뷰 기본화** — `AGENTS.md` 상세 절차·체크리스트를 지연 참조 `docs/references/always-on-details.md`로 분리(28.9KB→15.2KB, −47.2%), 고위험·`precision-edit` 기본을 Solo 리뷰어 1명으로 두고 독립 리스크 축 2개 이상 중첩 시에만 팀 승격, 저위험 소규모는 `lean-low-risk` 경로 허용(경량 모델 금지·안전 가드레일·자율 머지 게이트 유지) |
+| [076](adr/076-rust-harness.md) | 2026-12-21 | 활성 | 하네스 도구·테스트 Rust 전환과 프로젝트 Rust 우선 규칙 |
 
 **대체 체인**: tdd-gate는 008(Claude Code 한정 PreToolUse) → 014(git 계층 추가, 도구 무관) → 015(git 계층 단일화, PreToolUse 제거)로 진화했고, 예외 경로의 `dev/` 항목은 024로 제거됐다. 008·014의 나머지 결정(차단 지점·fail-open·나머지 예외·commit-msg 선택·전역 hooksPath 등)은 유효하다. Codex 훅은 019(SessionStart 병행) → 029(파리티 기본값) → 031(인라인 설정·trust·실측 계약)로 정렬됐다. 그 밖의 부분 대체: 티어 모델명·REGISTRY.md 추적은 001·004 → 005(탈모델명·미추적), CLAUDE.md 산문 포인터·변경 이력 위치는 001 → 021(`@AGENTS.md` 임포트·changelog 분리), 공용 Markdown agent를 Codex가 직접 읽는 가정은 001 → 027(역할 원본 유지+TOML 어댑터), `project/`·`dev/` 미추적은 002 → 024(`dev/` 제거).
 
@@ -147,6 +148,7 @@
 | [2026-12-06-handoff-archive-predecessor](specs/2026-12-06-handoff-archive-predecessor.md) | 구현됨(HA-C6·HA-C11 실환경 관측 대기 — 끝낸 세션 닫기 개정 포함) | `.agents/hooks/session-handoff.py spawn`·`close`·`retire` — 후속을 연 앞 세션, 후속 없이 체인을 끝낸 이어달리기 세션이 마지막 턴을 끝내고 유휴가 되면 그 탭을 보관(`paseo archive`, `--force` 없음, 사용자 답 대기 중이면 제외) | — |
 | [2026-12-06-epic-body-helper](specs/2026-12-06-epic-body-helper.md) | 구현됨 | `.agents/hooks/epic-body.py`, `work-tracker`·`branch-workflow` 「Session merge」 6항, 관제 R144 — 에픽 본문 체크·재작성·생성 도우미(lint·동시 편집 확인 내장)와 머지 직후 체크, 관제 「체크 누락」 표시 | — |
 | [2026-12-21-survey-cost](specs/2026-12-21-survey-cost.md) | 구현됨 | 작업 전 자료 수집, 팀 절차 분리와 단독 리뷰 경계 |
+| [2026-12-21-rust-only](specs/2026-12-21-rust-only.md) | 확정 | 하네스 Python 전면 Rust 전환 및 회귀 기준 |
 
 ## 운영 절차 — `docs/runbooks/`
 
