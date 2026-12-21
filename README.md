@@ -46,8 +46,10 @@ agent-eval-gate의 실패 원인을 조사해줘
 
 ### 하네스 자체 점검
 
+[설치·갱신 절차](.agents/native/README.md)를 마친 뒤 루트에서 실행한다.
+
 ```bash
-python3 .agents/hooks/integrity-check.py
+.agents/native/bin/harness integrity-check
 ```
 
 필요할 때 구조 무결성을 검사한다. 하네스 개선은 사용자 요청이나 관찰된 결함에서 시작해 `metaskill`이 잠정 결정으로 적용하고 완료 시 보고한다(미추적 하위 하네스 삭제와 설치된 외부 도구 제거만 사용자 확인).
@@ -101,7 +103,7 @@ git config --show-origin --get core.hooksPath
 구조 전체는 다음 명령으로 확인한다.
 
 ```bash
-python3 .agents/hooks/integrity-check.py
+.agents/native/bin/harness integrity-check
 ```
 
 ## 기여

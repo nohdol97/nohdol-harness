@@ -21,7 +21,7 @@ tier: design | implement | explore   # model mapping: the table in root AGENTS.m
 
 Root agents pair the original `.agents/agents/<name>.md` with `.codex/agents/<name>.toml` (ADR 027). The TOML holds only Codex's mandatory fields `name`, `description`, `developer_instructions`, and `developer_instructions` instructs finding the corresponding Markdown from the current working directory upward and **reading the full text before working**. `name` and `description` must exactly match the original frontmatter.
 
-Do not copy the role body, `tools`, or `tier` into the TOML. In particular, do not set `model`, `model_reasoning_effort`, or `sandbox_mode` — pinning them would split the §9 dynamic tiers and the parent session's permissions into a separate source of truth. After creation, verify Markdown↔TOML 1:1, metadata, and contract references with `python3 .agents/hooks/integrity-check.py`.
+Do not copy the role body, `tools`, or `tier` into the TOML. In particular, do not set `model`, `model_reasoning_effort`, or `sandbox_mode` — pinning them would split the §9 dynamic tiers and the parent session's permissions into a separate source of truth. After creation, verify Markdown↔TOML 1:1, metadata, and contract references with `.agents/native/bin/harness integrity-check`.
 
 **The tools field is the number-one guardrail.** Least privilege, minimal tools, explicit exclusion. Reason: a prompt's "don't do it" can be violated, but an absent tool cannot be used. However, **usage-scope restrictions on retained tools (e.g. "Write only for `_workspace/`") are prompt-level constraints, not full enforcement** — do not overstate the guarantee level in the definition document.
 

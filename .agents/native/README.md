@@ -54,3 +54,15 @@ cargo test --locked --manifest-path .agents/native/Cargo.toml --test handoff --t
 ```
 
 Paseo 밖에서 `paused`의 종료 코드는 69다. 중단 표지 처리, 후속 세션 생성과 보관은 [이어달리기 절차](../skills/orchestrate/SKILL.md)를 따른다.
+
+## 무결성과 문서 계약 검사
+
+설치하거나 갱신한 뒤 두 프로필 모두 루트에서 실행한다. 다른 설치처를 검사할 때는 `--root "대상 경로"`를 붙인다. 인수가 없으면 유효한 `CLAUDE_PROJECT_DIR`을 먼저 사용하고 이어서 설치 경로에서 루트를 찾는다.
+
+```sh
+.agents/native/bin/harness integrity-check --root .
+cargo test --locked --manifest-path .agents/native/Cargo.toml --bin harness integrity::
+cargo test --locked --manifest-path .agents/native/Cargo.toml --test contracts
+```
+
+실패 항목이 있으면 종료 코드가 1이다. 심링크를 쓰지 않는 환경에서는 R1·R2를 건너뛴다. R20이 SKIP이면 해당 설치처의 모델 목록과 누락된 등급을 확인한다.

@@ -8,6 +8,7 @@
 
 | 날짜 | 변경 내용 | 대상 | 사유 |
 |---|---|---|---|
+| 2026-12-21 | 자체 무결성 검사와 문서 계약 시험을 Rust로 옮기고 설치·검증 명령을 갱신했다. | AGENTS.md 8·15절, 한글판, native, 설치 안내 | ADR 076 T10 |
 | 2026-12-21 | 세션 인계와 관제 설치를 Rust로 이관하고 관제 서버에서 설치본을 직접 호출하도록 변경했다. | AGENTS.md 14절, 한글판, orchestrate, harness-install, 관제, native | ADR 076 T9 |
 | 2026-12-21 | 에픽 본문 편집과 대기 기록 작성을 Rust로 옮기고 질문 게이트와 관제 안내를 동기화했다. | AGENTS.md 13·14절, 한글판, work-tracker, orchestrate, 관제, native | ADR 076 T8 |
 | 2026-12-21 | 모델 등급·질문 게이트와 공통 설정 판독기를 Rust로 이관하고 등록·회귀 검사를 동기화 | AGENTS.md 9·13절, 한글판, native, Claude·Codex, 무결성 등록 계약 | 에픽 50 T7 |

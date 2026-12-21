@@ -217,7 +217,6 @@ fn c9_relay() {
 }
 
 #[test]
-#[should_panic(expected = "C10 pending")]
 fn c10_integrity() {
     let f = Fixture::new("C10");
     let out = invoke(f.command(&["integrity-check", "--root", "."]), "");

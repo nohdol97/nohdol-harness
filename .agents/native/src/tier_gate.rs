@@ -192,11 +192,8 @@ fn decide(base: &Path, data: &Value) -> Option<String> {
 }
 fn decide_with(base: &Path, data: &Value, probe: fn(&str) -> Option<Status>) -> Option<String> {
     let input = &data["tool_input"];
-    let (role, prompt, mapped) = match data["tool_name"].as_str()? {
-        "Agent" | "Task" => ("subagent_type", "prompt", true),
-        "spawn_agent" => ("agent_type", "message", false),
-        _ => return None,
-    };
+    let tool = data["tool_name"].as_str()?;
+    let &(_, role, prompt, mapped) = TOOL_SCHEMA.iter().find(|row| row.0 == tool)?;
     let role = input[role].as_str()?;
     let prompt = input[prompt].as_str().unwrap_or_default();
     let model = input["model"]
@@ -439,3 +436,9 @@ mod tests {
         }
     }
 }
+
+pub(crate) const TOOL_SCHEMA: &[(&str, &str, &str, bool)] = &[
+    ("Agent", "subagent_type", "prompt", true),
+    ("Task", "subagent_type", "prompt", true),
+    ("spawn_agent", "agent_type", "message", false),
+];

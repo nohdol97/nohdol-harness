@@ -48,7 +48,7 @@ Change history (`docs/harness-changelog.md` for root, bottom table for sub-proje
 
 ## 8. Lessons (recurrence prevention)
 
-Harness assets change via `metaskill` (§13-0) with verification (`python3 .agents/hooks/integrity-check.py`). `.agents/projects/**` deletion and installed-tool removal need user confirmation; `사내` queues instead (§5). Record recurrence-preventing lessons on first occurrence in `~/.claude/projects/<slug>/memory/` (slug = root path non-alnum→`-`, `harness memory-index`). Promote cross-tool lessons via `metaskill`; no lesson databases (ADR 018).
+Harness assets change via `metaskill` (§13-0) with verification (`.agents/native/bin/harness integrity-check`). `.agents/projects/**` deletion and installed-tool removal need user confirmation; `사내` queues instead (§5). Record recurrence-preventing lessons on first occurrence in `~/.claude/projects/<slug>/memory/` (slug = root path non-alnum→`-`, `harness memory-index`). Promote cross-tool lessons via `metaskill`; no lesson databases (ADR 018).
 
 ## 9. Tier→Model Mapping (the only mapping source)
 
@@ -101,7 +101,7 @@ Persist multi-session work via `work-tracker` (GitHub Issue or `docs/backlog.md`
 
 ## 15. Language Policy (token efficiency — ADR 016·030)
 
-**Model-read → English; chat & user-facing docs → Korean.** Chat is Korean only (no English pairing) unless requested. Cite external PRs/issues by full URL (or `owner/repo#N` on the same host), never bare `#N`. Readable-explanation guide, English/Korean scope tables, and guards: `docs/references/always-on-details.md#15-language--readable-explanation-details`. Regenerate `AGENTS.ko.md` / `README.ko.md` with English source edits (`integrity-check.py` guards drift).
+**Model-read → English; chat & user-facing docs → Korean.** Chat is Korean only (no English pairing) unless requested. Cite external PRs/issues by full URL (or `owner/repo#N` on the same host), never bare `#N`. Readable-explanation guide, English/Korean scope tables, and guards: `docs/references/always-on-details.md#15-language--readable-explanation-details`. Regenerate `AGENTS.ko.md` / `README.ko.md` with English source edits (`harness integrity-check` guards drift).
 
 ## 16. Code Minimalism — Product Code (ADR 017)
 

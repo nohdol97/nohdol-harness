@@ -1,3 +1,4 @@
+mod integrity;
 mod setup;
 mod handoff;
 mod daemon;
@@ -35,6 +36,7 @@ fn main() -> ExitCode {
         Some("pending-gate") => pending_gate::main(),
         Some("epic-body") => epic_body::main(),
         Some("relay-pending") => relay_pending::main(),
+        Some("integrity-check") => integrity::main(),
         Some("setup") => setup::main(),
         Some("session-handoff") => handoff::main(),
         Some("tier-gate") => tier_gate::main(),

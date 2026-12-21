@@ -115,11 +115,11 @@
 | [2026-07-16-worklog-reminder-hook](specs/2026-07-16-worklog-reminder-hook.md) | 구현됨 | `harness worklog-reminder` | 018·019 |
 | [2026-07-18-secret-gate-hook](specs/2026-07-18-secret-gate-hook.md) | 구현됨 | `.agents/native/bin/harness secret-gate` | 023 |
 | [2026-07-19-autoloop-driver](specs/2026-07-19-autoloop-driver.md) | 폐기(063) | `.agents/skills/autoloop/scripts/driver.py` | 025 |
-| [2026-07-19-integrity-check-script](specs/2026-07-19-integrity-check-script.md) | 구현됨 | `.agents/hooks/integrity-check.py` | — (제안: 2026-07-19-oh-my-openagent-adoption) |
+| [2026-07-19-integrity-check-script](specs/2026-07-19-integrity-check-script.md) | 구현됨 | `.agents/native/src/integrity/` | — (제안: 2026-07-19-oh-my-openagent-adoption) |
 | [2026-07-19-codex-agent-adapters](specs/2026-07-19-codex-agent-adapters.md) | 구현·실발행 확인 | `.codex/agents/*.toml` | 027·031 |
 | [2026-07-22-gate-reminder-hook](specs/2026-07-22-gate-reminder-hook.md) | 구현됨 | `.agents/native/src/gate_reminder.rs` | 028 |
-| [2026-07-25-codex-runtime-compatibility](specs/2026-07-25-codex-runtime-compatibility.md) | 구현됨 | `AGENTS.md`, `.codex/`, `.agents/hooks/integrity-check.py` | 019·027·029·031 |
-| [2026-07-25-token-efficiency-contract](specs/2026-07-25-token-efficiency-contract.md) | 구현됨 | `CLAUDE.md`, `.agents/skills/`, `.agents/agents/`, `.agents/hooks/integrity-check.py` | 032 |
+| [2026-07-25-codex-runtime-compatibility](specs/2026-07-25-codex-runtime-compatibility.md) | 구현됨 | `AGENTS.md`, `.codex/`, `.agents/native/src/integrity/` | 019·027·029·031 |
+| [2026-07-25-token-efficiency-contract](specs/2026-07-25-token-efficiency-contract.md) | 구현됨 | `CLAUDE.md`, `.agents/skills/`, `.agents/agents/`, `.agents/native/src/integrity/` | 032 |
 | [2026-08-03-tier-gate-hook](specs/2026-08-03-tier-gate-hook.md) | 구현됨(040·069·070으로 개정) | `.agents/native/src/tier_gate.rs` | 037·040·069·070 |
 | [2026-08-04-dispatch-gate-hook](specs/2026-08-04-dispatch-gate-hook.md) | 폐기(062) | `.agents/hooks/dispatch-gate.py`(삭제) | 038·042·046·062 |
 | [2026-08-03-autoloop-engine-harness-load-symmetry](specs/2026-08-03-autoloop-engine-harness-load-symmetry.md) | 폐기(063) | `.agents/skills/autoloop/scripts/driver.py` | 025·048 |
@@ -127,7 +127,7 @@
 | [2026-08-19-autoloop-dashboard](specs/2026-08-19-autoloop-dashboard.md) | 폐기(063) | `.agents/skills/autoloop/scripts/{driver.py,dashboard.py}` | 025·047 |
 | [2026-08-19-autoloop-orchestration-runtime](specs/2026-08-19-autoloop-orchestration-runtime.md) | 폐기(063) | `.agents/skills/autoloop/scripts/{driver.py,dashboard.py}` | 025·047·048 |
 | [2026-08-19-autoloop-dashboard-operator-ux](specs/2026-08-19-autoloop-dashboard-operator-ux.md) | 폐기(063) | `.agents/skills/autoloop/{dashboard-ui/,scripts/dashboard.py,scripts/dashboard_test.py}` | 047·048·049 |
-| [2026-08-26-evaluation-independence-review](specs/2026-08-26-evaluation-independence-review.md) | 구현됨 | `.agents/skills/team-review/SKILL.md`, `.agents/hooks/eval-independence-contract_test.py` | 051 |
+| [2026-08-26-evaluation-independence-review](specs/2026-08-26-evaluation-independence-review.md) | 구현됨 | `.agents/skills/team-review/SKILL.md`, `.agents/native/tests/contracts.rs` | 051 |
 | [2026-09-08-corporate-worktrees](specs/2026-09-08-corporate-worktrees.md) | 구현됨(autoloop 조항은 063이 대체) | 사내 worktree 복원과 autoloop 프로필 공통 안내 | 052·063 |
 | [2026-09-28-pi-profile-exception](specs/2026-09-28-pi-profile-exception.md) | 구현됨(사내 발행 예외 부분은 062로 무의미) | Pi 시스템 지침·공용 정책·브랜치 체크아웃 절차 | 053·062 |
 | [2026-10-05-corporate-pi-workers](specs/2026-10-05-corporate-pi-workers.md) | 폐기 → 055 | 사내 전용 Pi 배치 실행·실패 회수·호스트 검토 | 054 |

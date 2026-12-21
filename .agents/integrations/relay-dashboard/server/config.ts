@@ -131,7 +131,7 @@ function loginCell(cell: string): Check<string[]> {
  * bad row fails the whole list.
  */
 export function registryRows(text: string): Check<RegistryRow[]> {
-  // Lines inside ``` fences are examples, not the section (R74; the same rule as .agents/hooks/_common.py).
+  // Lines inside ``` fences are examples, not the section (R74; the same rule as .agents/native/src/common.rs).
   let fenced = false;
   // Fenced lines become blank rather than disappearing, so `|` lines on either side of a fence stay two tables.
   const lines = text.split("\n").map((l) => l.replace(/\r$/, "")).map((l) => {

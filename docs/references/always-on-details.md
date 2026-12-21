@@ -61,7 +61,7 @@
 ## §10 Agent Definition Details
 
 - Definitions live at `.agents/agents/<name>.md`; frontmatter declares `name` / pushy `description` / allowed `tools` / `tier` (template: `.agents/skills/metaskill/references/agent-rules.md`).
-- For Codex add a same-named thin `.codex/agents/<name>.toml` loader (ADR 027) with required metadata preloading the Markdown — never duplicate the role body or pin model/sandbox; `integrity-check.py` enforces 1:1 metadata.
+- For Codex add a same-named thin `.codex/agents/<name>.toml` loader (ADR 027) with required metadata preloading the Markdown — never duplicate the role body or pin model/sandbox; `harness integrity-check` enforces 1:1 metadata.
 - 10 mandatory body sections: see `.agents/skills/metaskill/references/agent-rules.md` 「Mandatory body sections」.
 - Prefer positive, pointed allowances in prompts/roles (ADR 026); broad negatives over-shrink due work. §3 prohibitions remain negative.
 
