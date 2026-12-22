@@ -77,7 +77,7 @@ export interface Rendered {
   /** The refs the host API's `archive()` was called with during this render's presses (SV-R12). */
   archived: unknown[];
   calls: {
-    openApprovals: number; openEpic: { repo: string; issue: number }[]; openAgent: string[]; openExternalUrl: string[];
+    openApprovals: number; openEpic: { repo: string; issue: number }[]; openAgent: string[]; openWorkspace: string[]; openExternalUrl: string[];
     /** #46: the epic detail's `onParallel(task)` calls. */
     parallel: { repo: string; issue: number; task: string }[];
     /** The epic detail's `onRemainingOnly(on)` calls. */
@@ -129,7 +129,7 @@ export async function renderScreen(input: RenderInput): Promise<Rendered> {
   const { data } = input;
   const nowMs = Date.parse(input.now);
   const compact = input.compact ?? false;
-  const calls: Rendered["calls"] = { openApprovals: 0, openEpic: [], openAgent: [], openExternalUrl: [], parallel: [], remainingOnly: [], rpc: [], saves: [] };
+  const calls: Rendered["calls"] = { openApprovals: 0, openEpic: [], openAgent: [], openWorkspace: [], openExternalUrl: [], parallel: [], remainingOnly: [], rpc: [], saves: [] };
   const epicKey = data.epic ? { repo: data.epic.repo, issue: data.epic.number } : input.epicKey;
   b.hostState.reset();
   if (!input.keepLastView) {
@@ -177,7 +177,7 @@ export async function renderScreen(input: RenderInput): Promise<Rendered> {
   }
   const navigation = input.navigation === false ? undefined : {
     openAgent: ({ agentId }: { agentId: string }) => void calls.openAgent.push(agentId),
-    openWorkspace: () => {},
+    openWorkspace: ({ workspaceId }: { workspaceId: string }) => void calls.openWorkspace.push(workspaceId),
   };
   const host = { id: HOST_ID, label: "Render host" };
   const callbacks = {

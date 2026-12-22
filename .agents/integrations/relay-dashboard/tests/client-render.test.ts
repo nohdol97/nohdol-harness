@@ -2036,3 +2036,35 @@ test("R18: overview card opens only its last session in Paseo", async () => {
   card.session = { ...session, value: null };
   assert.equal(tabs(await draw()).length, 0);
 });
+
+test("R166: main opens the harness workspace directly, independent of epics", async () => {
+  const workspace = (id: string, over = {}) => ({
+    id, hostId: "h", ref: { kind: "workspace", hostId: "h", id, key: "workspace:h:" + id },
+    directory: "/harness", name: "main", title: null, background: false, archivingAt: null, ...over,
+  });
+  const main = workspace("general");
+  const others = [workspace("other", { directory: "/other" }), workspace("epic", { title: "web #41 work" }),
+    workspace("hidden", { background: true }), workspace("closing", { archivingAt: NOW })];
+  const draw = (workspaces: typeof main[], navigation = true) => render({
+    screen: "overview", compact: true, data: { overview: { ...UI.data.overview, cards: [] } },
+    settings: { values: { harnessRoot: "/harness/" } }, workspaces, navigation,
+  });
+  for (const compact of [true, false]) {
+    const board = await render({ screen: "overview", compact, data: { overview: UI.data.overview },
+      settings: { values: { harnessRoot: "/harness" } }, workspaces: [main] });
+    const row = parentOf(board.root, board.byTestID("main-open")[0])!;
+    assert.equal(row.style["align-self"], "flex-end");
+    const siblings = parentOf(board.root, row)!.children;
+    assert.equal(siblings[siblings.indexOf(row) + 1], sections(board)[0]);
+  }
+  const r = await draw([...others, main]);
+  const [button] = r.byTestID("main-open");
+  assert.ok(button?.text.includes("main 열기"));
+  r.press(button);
+  assert.deepEqual(r.calls.openWorkspace, ["general"]);
+  assert.deepEqual(r.calls.openAgent, []);
+  assert.deepEqual(r.calls.openEpic, []);
+  for (const view of [await draw(others), await draw([main, workspace("duplicate")]), await draw([main], false)]) {
+    assert.equal(view.byTestID("main-open").length, 0);
+  }
+});

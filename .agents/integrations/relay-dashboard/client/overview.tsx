@@ -1,4 +1,4 @@
-import { useRpc, useSettings, type PluginScreenProps } from "@getpaseo/plugin/client";
+import { useRpc, useSettings, useWorkspaces, type PluginScreenProps } from "@getpaseo/plugin/client";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
@@ -10,7 +10,8 @@ import { CreatePanel } from "./issue-create";
 import { agentLink } from "./logic/agent-link";
 import { AUTO_PARALLEL_FAILED, autoParallelDisabled, autoParallelOn, pressAutoParallel } from "./logic/auto-parallel";
 import { useApprovals, useArchive, useArchiveSet, useOverview } from "./query";
-import { ACTION_ICON, CREATE_ICON, type IconEntry, OVERVIEW_ICON, PARALLEL_ICON, RECORD_ICON, STATE_ICON } from "./logic/icons";
+import { ACTION_ICON, CREATE_ICON, type IconEntry, OVERVIEW_ICON, PARALLEL_ICON, RECORD_ICON, SIDEBAR_ICON, STATE_ICON } from "./logic/icons";
+import { workspaceName } from "./logic/workspace-header";
 import { repoChoices, type RepoChoices } from "./logic/repos";
 import { keys } from "./logic/keys";
 import {
@@ -29,6 +30,8 @@ const NEEDS_SETTINGS = "설정 필요";
 type Card = OverviewOutput["cards"][number];
 type Pending = ReturnType<typeof pendingFor>;
 
+const directoryKey = (path: string) => path.replace(/\\/g, "/").replace(/\/+$/, "");
+
 export function Overview({ activeAgentId, colors, compact, now, navigation, ui, onUi, onOpen, onOpenApprovals }: {
   activeAgentId?: string; colors: Colors; compact: boolean; now: number; navigation: PluginScreenProps["navigation"]; ui: OverviewUi; onUi(ui: OverviewUi): void;
   onOpen(repo: string, issue: number): void; onOpenApprovals(): void;
@@ -39,13 +42,19 @@ export function Overview({ activeAgentId, colors, compact, now, navigation, ui, 
   const setArchived = useArchiveSet();
   const [createOpen, setCreateOpen] = useState(false);
   const settings = useSettings(relaySettings);
+  const root = settings.status === "ready" && settings.values?.harnessRoot;
+  const matches = useWorkspaces({
+    where: (w) => !!root && !w.background && !w.archivingAt && workspaceName(w) === "main"
+      && directoryKey(w.directory) === directoryKey(root),
+  });
+  const main = matches.length === 1 ? matches[0] : null;
   const [autoFailed, setAutoFailed] = useState(false);
   if (query.isPending) return <Muted testID="loading" colors={colors}>전체 현황을 읽는 중…</Muted>;
   if (!query.data) return <Warn colors={colors}>{requestErrorText(query.error)}</Warn>;
   const repos = repoChoices(query.data);
   const canCreate = repos.choices.length > 0;
   return (
-    <OverviewBoard navigation={navigation} activeAgentId={activeAgentId}
+    <OverviewBoard onOpenMain={navigation && main ? () => navigation.openWorkspace({ workspaceId: main.id }) : undefined} navigation={navigation} activeAgentId={activeAgentId}
       colors={colors} compact={compact} now={now} overview={query.data} approvals={approvals}
       archive={archiveView({ data: archive.data, isError: archive.isError })} ui={ui} onUi={onUi}
       {...archiveState(setArchived)}
@@ -81,7 +90,8 @@ export function Overview({ activeAgentId, colors, compact, now, navigation, ui, 
  * The overview drawn from one `ui`, without memory of its own: every press asks `onUi` for the next one. `archive.keys`
  * null (unread) hides nothing and closes the archive buttons (D119); `busy` closes them until the answer (R88).
  */
-export function OverviewBoard({ navigation, activeAgentId, colors, compact, now, overview, approvals, archive, ui, onUi, busy, failure, onArchive, onOpen, onOpenApprovals, actions, below }: {
+export function OverviewBoard({ onOpenMain, navigation, activeAgentId, colors, compact, now, overview, approvals, archive, ui, onUi, busy, failure, onArchive, onOpen, onOpenApprovals, actions, below }: {
+  onOpenMain?: () => void;
   navigation: PluginScreenProps["navigation"];
   colors: Colors; compact: boolean; now: number; activeAgentId?: string; overview: OverviewOutput; approvals: ApprovalsOutput | undefined; archive: ArchiveView;
   ui: OverviewUi; onUi(ui: OverviewUi): void; busy: boolean; failure: string | null; onArchive(input: ArchiveSetInput): void;
@@ -140,6 +150,11 @@ export function OverviewBoard({ navigation, activeAgentId, colors, compact, now,
         </View>
       ) : null}
       {sections.length === 0 && !searching ? <Muted colors={colors}>보여 줄 에픽 없음</Muted> : null}
+      {onOpenMain ? (
+        <View style={{ alignSelf: "flex-end" }}>
+          <Button testID="main-open" label="main 열기" icon={SIDEBAR_ICON.workspaces} name="main 워크스페이스 열기" onPress={onOpenMain} colors={colors} />
+        </View>
+      ) : null}
       {sections.map((section) => {
         const need = !project && section.key === "need";
         // The counts the head draws (R83): record kinds in 내 응답 필요, waiting and running cards in a project section.
