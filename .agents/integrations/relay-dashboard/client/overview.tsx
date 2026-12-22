@@ -5,6 +5,7 @@ import { Pressable, Text, TextInput, View } from "react-native";
 import type { ApprovalsOutput, ArchiveSetInput, OverviewOutput } from "../shared/contracts";
 import { issueCreateRpc, providersRpc, type IssueCreateInput } from "../shared/control-contracts";
 import { relaySettings } from "../shared/settings";
+import { AgentLink } from "./agent-link";
 import { CreatePanel } from "./issue-create";
 import { agentLink } from "./logic/agent-link";
 import { AUTO_PARALLEL_FAILED, autoParallelDisabled, autoParallelOn, pressAutoParallel } from "./logic/auto-parallel";
@@ -44,7 +45,7 @@ export function Overview({ activeAgentId, colors, compact, now, navigation, ui, 
   const repos = repoChoices(query.data);
   const canCreate = repos.choices.length > 0;
   return (
-    <OverviewBoard activeAgentId={activeAgentId}
+    <OverviewBoard navigation={navigation} activeAgentId={activeAgentId}
       colors={colors} compact={compact} now={now} overview={query.data} approvals={approvals}
       archive={archiveView({ data: archive.data, isError: archive.isError })} ui={ui} onUi={onUi}
       {...archiveState(setArchived)}
@@ -80,7 +81,8 @@ export function Overview({ activeAgentId, colors, compact, now, navigation, ui, 
  * The overview drawn from one `ui`, without memory of its own: every press asks `onUi` for the next one. `archive.keys`
  * null (unread) hides nothing and closes the archive buttons (D119); `busy` closes them until the answer (R88).
  */
-export function OverviewBoard({ activeAgentId, colors, compact, now, overview, approvals, archive, ui, onUi, busy, failure, onArchive, onOpen, onOpenApprovals, actions, below }: {
+export function OverviewBoard({ navigation, activeAgentId, colors, compact, now, overview, approvals, archive, ui, onUi, busy, failure, onArchive, onOpen, onOpenApprovals, actions, below }: {
+  navigation: PluginScreenProps["navigation"];
   colors: Colors; compact: boolean; now: number; activeAgentId?: string; overview: OverviewOutput; approvals: ApprovalsOutput | undefined; archive: ArchiveView;
   ui: OverviewUi; onUi(ui: OverviewUi): void; busy: boolean; failure: string | null; onArchive(input: ArchiveSetInput): void;
   onOpen(repo: string, issue: number): void; onOpenApprovals(): void; actions?: ReactNode; below?: ReactNode;
@@ -178,7 +180,7 @@ export function OverviewBoard({ activeAgentId, colors, compact, now, overview, a
             {section.expanded ? (
               <View style={{ flexDirection: compact ? "column" : "row", flexWrap: "wrap", gap: 16 }}>
                 {section.cards.map((card) => (
-                  <EpicCard
+                  <EpicCard navigation={navigation}
                     key={`${card.repo}#${card.number}`} card={card} activeAgentId={activeAgentId} pending={pendingOf(card)} colors={colors} compact={compact} now={now}
                     archived={ui.archived && archive.keys !== null} archiveClosed={archive.keys === null || busy}
                     onArchive={() => onArchive({ repo: card.repo, issue: card.number, archived: !(ui.archived && archive.keys !== null) })}
@@ -224,7 +226,8 @@ function UnknownLine({ text, colors }: { text: string; colors: Colors }) {
   );
 }
 
-function EpicCard({ activeAgentId, card, pending, colors, compact, now, archived, archiveClosed, onArchive, onOpen, onOpenApprovals }: {
+function EpicCard({ navigation, activeAgentId, card, pending, colors, compact, now, archived, archiveClosed, onArchive, onOpen, onOpenApprovals }: {
+  navigation: PluginScreenProps["navigation"];
   activeAgentId?: string; card: Card; pending: Pending; colors: Colors; compact: boolean; now: number; archived: boolean; archiveClosed: boolean; onArchive(): void;
   onOpen(): void; onOpenApprovals(): void;
 }) {
@@ -275,7 +278,7 @@ function EpicCard({ activeAgentId, card, pending, colors, compact, now, archived
     </>
   );
   const archive = archived ? OVERVIEW_ICON.unarchive : OVERVIEW_ICON.archive;
-  // D120: the footer row is the press area's sibling, so its buttons (재개…, 보관) are never inside another button.
+  // D120: the footer row is the press area's sibling, so its buttons are never inside another button.
   const footer = (
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
       <View accessibilityLabel={`${ACTION_ICON.activity.label} ${activity}`} style={{ flexDirection: "row", alignItems: "center", gap: 4, ...github }}>
@@ -285,6 +288,7 @@ function EpicCard({ activeAgentId, card, pending, colors, compact, now, archived
       {card.parallel ? <Count entry={PARALLEL_ICON.parallel} name="병렬 후보" n={card.parallel} dim={github} colors={colors} /> : null}
       {card.lanesAlive ? <Count entry={PARALLEL_ICON.lane} name="살아 있는 병렬 레인" n={card.lanesAlive} dim={dim(staleAt(session, now))} colors={colors} /> : null}
       <Freshness values={values} now={now} colors={colors} />
+      {last ? <AgentLink navigation={navigation} agentId={last.agentId} colors={colors} /> : null}
       {ended ? (
         <Pressable
           testID="cta"
