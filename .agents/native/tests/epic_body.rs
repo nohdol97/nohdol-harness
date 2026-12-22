@@ -56,11 +56,11 @@ impl Case {
             c.put("fake.rs", GH);
             assert!(Command::new("rustc")
                 .current_dir(&c.0)
-                .args(["fake.rs", "-o", &format!("stub{}", env::consts::EXE_SUFFIX)])
+                .args(["fake.rs", "-o", &format!("gh{}", env::consts::EXE_SUFFIX)])
                 .status()
                 .unwrap()
                 .success());
-            fs::read(c.0.join(format!("stub{}", env::consts::EXE_SUFFIX))).unwrap()
+            fs::read(c.0.join(format!("gh{}", env::consts::EXE_SUFFIX))).unwrap()
         });
         let gh = c.0.join(format!("gh{}", env::consts::EXE_SUFFIX));
         fs::write(&gh, bytes).unwrap();
