@@ -103,3 +103,36 @@ fn c1_to_c6_worktree_snapshots() {
     let detached = hook(d);
     assert!(!detached.contains("브랜치") && detached.contains("변경 1개"));
 }
+
+#[cfg(unix)]
+#[test]
+fn session_start_keeps_both_notices_independent() {
+    use std::os::unix::fs::symlink;
+    let repo = Repo(env::temp_dir().join(format!("session start {}", std::process::id())));
+    let d = &repo.0;
+    fs::create_dir(d).unwrap();
+    git(d, &["init", "-q", "-b", "test"]);
+    fs::write(d.join("tracked"), "x").unwrap();
+    git(d, &["add", "tracked"]);
+    let git_path = env::split_paths(&env::var_os("PATH").unwrap())
+        .map(|p| p.join("git"))
+        .find(|p| p.is_file())
+        .unwrap();
+    symlink(git_path.canonicalize().unwrap(), d.join("git")).unwrap();
+    let run = || {
+        let out = isolated(env!("CARGO_BIN_EXE_harness"))
+            .arg("session-start")
+            .env("PATH", d)
+            .env("CLAUDE_PROJECT_DIR", d)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let reminder = hook(d);
+    assert!(reminder.contains("변경 1개"));
+    assert_eq!(run(), reminder);
+    symlink("/bin/echo", d.join("agentsview")).unwrap();
+    let both = run();
+    assert!(both.contains("기동") && both.contains(&reminder), "{both}");
+}

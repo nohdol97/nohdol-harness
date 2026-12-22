@@ -37,8 +37,4 @@ matcher = "startup|resume|clear"
 
 [[hooks.SessionStart.hooks]]
 type = "command"
-command = "f=\"$PWD/.agents/native/bin/harness\"; [ -x \"$f\" ] || f=\"$f.exe\"; [ -x \"$f\" ] || exit 0; exec \"$f\" agentsview-daemon"
-
-[[hooks.SessionStart.hooks]]
-type = "command"
-command = "f=\"$PWD/.agents/native/bin/harness\"; [ -x \"$f\" ] || f=\"$f.exe\"; [ -x \"$f\" ] || exit 0; exec \"$f\" worklog-reminder"
+command = "f=\"$PWD/.agents/native/bin/harness\"; [ -x \"$f\" ] || f=\"$f.exe\"; [ -x \"$f\" ] || exit 0; \"$f\" session-start || { rc=$?; [ \"$rc\" -eq 64 ] || exit \"$rc\"; \"$f\" agentsview-daemon; exec \"$f\" worklog-reminder; }"

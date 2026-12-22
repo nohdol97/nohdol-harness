@@ -34,7 +34,7 @@ cargo test --locked --release --manifest-path .agents/native/Cargo.toml --test g
 
 두 번째 명령으로 두 CLI의 등록과 임시 프로젝트 동작을 확인한 뒤 성능을 측정한다. 측정은 각 경우에 준비 실행 한 번을 제외하고 31회씩 진행한다. 환경 변수 `HARNESS_RUNS`로 양의 정수를 지정할 수 있다. 결과는 프로세스 실행 시간의 중앙값과 95백분위수이며 단위는 밀리초다.
 
-세션 시작 시 Claude와 Codex는 `agentsview-daemon`과 `worklog-reminder`를 실행한다. Pi에서는 `memory-index`로 교훈을 읽는다. Claude 전역 상태줄은 작업 디렉터리가 바뀌어도 같은 설치본을 쓰도록 [설치 절차 3d](../skills/harness-install/SKILL.md)에 따라 절대 경로로 지정한다.
+세션 시작 시 Claude와 Codex는 `harness session-start` 한 번으로 데몬 확인과 작업 알림을 실행한다. 구버전이 종료 코드 64를 반환하면 기존 두 명령을 실행한다. 위 설치 명령으로 갱신한 뒤 Codex의 `/hooks`에서 변경된 훅의 신뢰 상태를 확인한다. Pi에서는 `memory-index`로 교훈을 읽는다. Claude 전역 상태줄은 작업 디렉터리가 바뀌어도 같은 설치본을 쓰도록 [설치 절차 3d](../skills/harness-install/SKILL.md)에 따라 절대 경로로 지정한다.
 
 ## 다이어그램 검사와 전체 시험 슬롯
 

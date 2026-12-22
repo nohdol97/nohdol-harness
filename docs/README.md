@@ -149,6 +149,7 @@
 | [2026-12-06-epic-body-helper](specs/2026-12-06-epic-body-helper.md) | 구현됨 | `.agents/native/bin/harness epic-body`, `work-tracker`·`branch-workflow` 「Session merge」 6항, 관제 R144 — 에픽 본문 체크·재작성·생성 도우미(lint·동시 편집 확인 내장)와 머지 직후 체크, 관제 「체크 누락」 표시 | — |
 | [2026-12-21-survey-cost](specs/2026-12-21-survey-cost.md) | 구현됨 | 작업 전 자료 수집, 팀 절차 분리와 단독 리뷰 경계 |
 | [2026-12-21-rust-only](specs/2026-12-21-rust-only.md) | 확정 | 하네스 Python 전면 Rust 전환 및 회귀 기준 |
+| [2026-12-22-session-start](specs/2026-12-22-session-start.md) | 구현됨 | Claude와 Codex 세션 시작 훅 통합 |
 
 ## 운영 절차 — `docs/runbooks/`
 

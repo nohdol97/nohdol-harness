@@ -90,19 +90,14 @@ fn session_commands() {
         toml::from_str(&fs::read_to_string(repo.join(".codex/config.toml")).unwrap()).unwrap();
     for (config, root) in [(claude, "$CLAUDE_PROJECT_DIR"), (codex, "$PWD")] {
         let groups = config["hooks"]["SessionStart"].as_array().unwrap();
-        for name in ["agentsview-daemon", "worklog-reminder"] {
-            let expected = format!(
-                r#"f="{root}/.agents/native/bin/harness"; [ -x "$f" ] || f="$f.exe"; [ -x "$f" ] || exit 0; exec "$f" {name}"#
-            );
-            assert_eq!(
-                groups
-                    .iter()
-                    .filter(|g| g["matcher"] == "startup|resume|clear")
-                    .flat_map(|g| g["hooks"].as_array().unwrap())
-                    .filter(|h| h["type"] == "command" && h["command"] == expected)
-                    .count(),
-                1
-            );
-        }
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0]["matcher"], "startup|resume|clear");
+        let hooks = groups[0]["hooks"].as_array().unwrap();
+        assert_eq!(hooks.len(), 1);
+        assert_eq!(hooks[0]["type"], "command");
+        let expected = format!(
+            r#"f="{root}/.agents/native/bin/harness"; [ -x "$f" ] || f="$f.exe"; [ -x "$f" ] || exit 0; "$f" session-start || {{ rc=$?; [ "$rc" -eq 64 ] || exit "$rc"; "$f" agentsview-daemon; exec "$f" worklog-reminder; }}"#
+        );
+        assert_eq!(hooks[0]["command"], expected);
     }
 }

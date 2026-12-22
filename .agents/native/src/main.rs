@@ -22,6 +22,12 @@ use std::{env, process::ExitCode};
 
 fn main() -> ExitCode {
     match env::args_os().nth(1).as_deref().and_then(|s| s.to_str()) {
+        Some("session-start") => std::thread::scope(|scope| {
+            if std::thread::Builder::new().spawn_scoped(scope, daemon::main).is_err() {
+                daemon::main();
+            }
+            worklog::main()
+        }),
         Some("agentsview-daemon") => daemon::main(),
         Some("worklog-reminder") => worklog::main(),
         Some("memory-index") => session::memory(),

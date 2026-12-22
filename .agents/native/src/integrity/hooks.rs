@@ -18,7 +18,7 @@ mod tests {
         let mut live = Report::default();
         check(&f.root, &mut live);
         assert!(live.failures.is_empty(), "{:?}", live.failures);
-        assert_eq!(live.passes.len(), 7);
+        assert_eq!(live.passes.len(), 6);
         assert_eq!(
             live.passes
                 .iter()
@@ -33,6 +33,8 @@ mod tests {
                     ("hooks = true", "codex_hooks = true", "codex_hooks"),
                     ("65536", "32768", "65536"),
                     ("SessionStart", "SessionGone", "SessionStart"),
+                    ("session-start", "session-gone", "SessionStart"),
+                    ("-eq 64", "-eq 1", "SessionStart"),
                     ("type = \"command\"", "type = \"other\"", "PreToolUse"),
                     ("apply_patch", "NoSuchTool", "matcher"),
                     ("|spawn_agent", "", "spawn_agent"),
@@ -104,7 +106,7 @@ mod tests {
             let guard = r#"[ -x \"$f\" ] || exit 0; "#;
             assert_eq!(
                 original.matches(guard).count(),
-                if file.ends_with("toml") { 5 } else { 6 }
+                if file.ends_with("toml") { 4 } else { 5 }
             );
             for (start, _) in original.match_indices(guard) {
                 let mut edited = original.clone();
@@ -208,14 +210,11 @@ fn registrations(hooks: &Value, host: &str, r: &mut Report) {
         "$PWD"
     };
     let prefix = format!(
-        r#"f="{base}/.agents/native/bin/harness"; [ -x "$f" ] || f="$f.exe"; [ -x "$f" ] || exit 0; exec "$f" "#
+        r#"f="{base}/.agents/native/bin/harness"; [ -x "$f" ] || f="$f.exe"; [ -x "$f" ] || exit 0; "#
     );
     for event in ["SessionStart", "PreToolUse", "PostToolUse"] {
         let required: &[(&str, &str)] = match (event, claude) {
-            ("SessionStart", _) => &[
-                ("startup|resume|clear", "agentsview-daemon"),
-                ("startup|resume|clear", "worklog-reminder"),
-            ],
+            ("SessionStart", _) => &[("startup|resume|clear", "session-start")],
             ("PreToolUse", true) => &[
                 ("Edit|Write|MultiEdit|NotebookEdit", "gate-reminder --check"),
                 ("Agent", "tier-gate"),
@@ -248,12 +247,22 @@ fn registrations(hooks: &Value, host: &str, r: &mut Report) {
                     );
                     continue;
                 }
-                let suffix = cmd.strip_prefix(&prefix);
+                let suffix = cmd.strip_prefix(&prefix).and_then(|s| {
+                    if event == "SessionStart" {
+                        (s == r#""$f" session-start || { rc=$?; [ "$rc" -eq 64 ] || exit "$rc"; "$f" agentsview-daemon; exec "$f" worklog-reminder; }"#)
+                            .then_some("session-start")
+                    } else {
+                        s.strip_prefix(r#"exec "$f" "#)
+                    }
+                });
                 if !required.iter().any(|&(_, name)| suffix == Some(name)) {
                     r.fail(host,format!("{event} command lacks the existence guard or uses an unexpected executable or command"));
                 }
-                pairs.push((tokens.clone(), cmd));
+                pairs.push((tokens.clone(), suffix.unwrap_or_default()));
             }
+        }
+        if event == "SessionStart" && pairs.len() != 1 {
+            r.fail(host, "SessionStart requires exactly one handler");
         }
         for &(matcher, command) in required {
             let name = command.split_whitespace().next().unwrap();
