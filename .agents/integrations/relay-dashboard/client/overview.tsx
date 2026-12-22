@@ -152,7 +152,7 @@ export function OverviewBoard({ onOpenMain, navigation, activeAgentId, colors, c
       {sections.length === 0 && !searching ? <Muted colors={colors}>보여 줄 에픽 없음</Muted> : null}
       {onOpenMain ? (
         <View style={{ alignSelf: "flex-end" }}>
-          <Button testID="main-open" label="main 열기" icon={SIDEBAR_ICON.workspaces} name="main 워크스페이스 열기" onPress={onOpenMain} colors={colors} />
+          <Button primary testID="main-open" label="main 열기" icon={SIDEBAR_ICON.workspaces} name="main 워크스페이스 열기" onPress={onOpenMain} colors={colors} />
         </View>
       ) : null}
       {sections.map((section) => {
@@ -323,7 +323,7 @@ function EpicCard({ navigation, activeAgentId, card, pending, colors, compact, n
       />
       {last ? (
         <View style={{ marginLeft: "auto" }}>
-          <AgentLink navigation={navigation} agentId={last.agentId} colors={colors} />
+          <AgentLink primary navigation={navigation} agentId={last.agentId} colors={colors} />
         </View>
       ) : null}
     </View>

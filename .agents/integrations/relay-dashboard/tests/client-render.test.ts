@@ -2013,6 +2013,13 @@ test("SV-C12: sidebar selection follows the open agent and preserves waiting war
   }
 });
 
+function assertShortcut(button: RNode) {
+  assert.equal(button.style["background-color"], C.accent);
+  assert.equal(texts(button)[0].style.color, C.accentForeground);
+  assert.equal(icons(button)[0].attrs["data-color"], C.accentForeground);
+  assert.equal(button.attrs["aria-selected"], "false");
+}
+
 test("R18: overview card opens only its last session in Paseo", async () => {
   const overview = clone(UI.data.overview);
   const card = overview.cards.find((c) => c.number === 41)!;
@@ -2028,6 +2035,7 @@ test("R18: overview card opens only its last session in Paseo", async () => {
     assert.equal(footer.style["margin-top"], "auto");
     assert.equal(end.style["margin-left"], "auto");
     assert.ok(all(end).includes(tabs(view)[0]));
+    assertShortcut(tabs(view)[0]);
   }
   r.press(tabs(r)[0]);
   assert.deepEqual(r.calls.openAgent, [session.value.agentId]);
@@ -2052,6 +2060,7 @@ test("R166: main opens the harness workspace directly, independent of epics", as
   for (const compact of [true, false]) {
     const board = await render({ screen: "overview", compact, data: { overview: UI.data.overview },
       settings: { values: { harnessRoot: "/harness" } }, workspaces: [main] });
+    assertShortcut(board.byTestID("main-open")[0]);
     const row = parentOf(board.root, board.byTestID("main-open")[0])!;
     assert.equal(row.style["align-self"], "flex-end");
     const siblings = parentOf(board.root, row)!.children;

@@ -16,10 +16,11 @@ export type Colors = PluginHostProps["theme"]["colors"];
  * `icon` draws a table icon before the label; `name` is a longer accessibility name than the label (F-N9);
  * `iconOnly` draws the icon alone, named by `name ?? label` (B5); `source` marks a label that is source text (a model name), outside B2's fixed-phrase budget; `active` with `danger` fills with the danger tone (D188 — the confirm card's 「승인」).
  */
-export function Button({ label, onPress, colors, disabled, active, danger, icon, name, iconOnly, testID, source }: {
-  label: string; onPress(): void; colors: Colors; disabled?: boolean; active?: boolean; danger?: boolean; icon?: IconEntry; name?: string;
+export function Button({ label, onPress, colors, disabled, active, primary, danger, icon, name, iconOnly, testID, source }: {
+  label: string; onPress(): void; colors: Colors; disabled?: boolean; active?: boolean; primary?: boolean; danger?: boolean; icon?: IconEntry; name?: string;
   iconOnly?: boolean; testID?: string; source?: boolean;
 }) {
+  const filled = active || primary;
   return (
     <Pressable
       testID={testID}
@@ -30,16 +31,16 @@ export function Button({ label, onPress, colors, disabled, active, danger, icon,
       onPress={onPress}
       style={({ pressed }) => ({
         minHeight: 44, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, borderWidth: 1, alignSelf: "flex-start", alignItems: "center", justifyContent: "center",
-        borderColor: danger ? colors.statusDanger : active ? colors.accent : colors.border,
-        backgroundColor: active ? (danger ? colors.statusDanger : colors.accent) : colors.surface1,
+        borderColor: danger ? colors.statusDanger : filled ? colors.accent : colors.border,
+        backgroundColor: filled ? (danger ? colors.statusDanger : colors.accent) : colors.surface1,
         opacity: disabled ? 0.4 : pressed ? 0.7 : 1,
         ...(icon ? { flexDirection: "row", gap: 6 } : {}),
         ...(iconOnly ? { minWidth: 44 } : {}),
       })}
     >
-      {icon ? <ToneIcon entry={icon} colors={colors} /> : null}
+      {icon ? <ToneIcon entry={icon} colors={colors} color={primary ? colors.accentForeground : undefined} /> : null}
       {iconOnly ? null : (
-        <Text testID={source ? "data" : undefined} style={{ color: active ? colors.accentForeground : danger ? colors.statusDanger : colors.foreground, fontSize: 13, fontWeight: "600" }}>
+        <Text testID={source ? "data" : undefined} style={{ color: filled ? colors.accentForeground : danger ? colors.statusDanger : colors.foreground, fontSize: 13, fontWeight: "600" }}>
           {label}
         </Text>
       )}
@@ -109,8 +110,8 @@ export function Data({ colors, children, testID = "data", lines, color, bold, si
   );
 }
 
-export function ToneIcon({ entry, colors }: { entry: IconEntry; colors: Colors }) {
-  return <Icon name={entry.icon} size={14} color={toneColor(colors, entry.tone)} />;
+export function ToneIcon({ entry, colors, color }: { entry: IconEntry; colors: Colors; color?: string }) {
+  return <Icon name={entry.icon} size={14} color={color ?? toneColor(colors, entry.tone)} />;
 }
 
 /** Icon + short text in the entry's tone: node badges, end reasons, the planned badge, record kinds. */
