@@ -51,6 +51,7 @@ export interface RenderInput {
   settings?: Record<string, unknown>;
   saveResult?: boolean;
   /** The workspace snapshots the SDK state hooks read (2026-12-16-relay-sidebar-view SV-R8). */
+  agents?: typeof hostState.agents;
   workspaces?: { id: string; ref: unknown; hostId: string }[];
   /** The sidebar view's mode written into the client module's memory before drawing (SV-R10), after the reset `keepLastView` skips. */
   sidebarMode?: "relay" | "workspaces";
@@ -138,6 +139,7 @@ export async function renderScreen(input: RenderInput): Promise<Rendered> {
     b.writeSidebarMode("relay");
   }
   if (input.sidebarMode) b.writeSidebarMode(input.sidebarMode);
+  if (input.agents) b.hostState.agents = input.agents;
   if (input.workspaces) b.hostState.workspaces = input.workspaces;
   if (input.filters) b.writeFilters(input.filters);
   calls.openExternalUrl = b.hostState.externalUrls;

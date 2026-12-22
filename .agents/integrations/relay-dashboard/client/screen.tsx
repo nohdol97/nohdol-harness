@@ -1,4 +1,4 @@
-import type { PluginScreenProps } from "@getpaseo/plugin/client";
+import { useAgents, useWorkspaces, type PluginScreenProps, type WorkspaceRef } from "@getpaseo/plugin/client";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
@@ -26,7 +26,9 @@ export function Screen(props: PluginScreenProps) {
 }
 
 /** The body both the screen and the sidebar view draw (SV-R2). */
-export function RelayScreen({ theme, layout, navigation, activeAgentId }: Pick<PluginScreenProps, "theme" | "layout" | "navigation"> & { activeAgentId?: string }) {
+export function RelayScreen({ theme, layout, navigation, activeAgentId, onEpicWorkspace }: Pick<PluginScreenProps, "theme" | "layout" | "navigation"> & {
+  activeAgentId?: string; onEpicWorkspace?(ref: WorkspaceRef): void;
+}) {
   const colors = theme.colors;
   // LV-R2: the inner tab and epic open from the last view and write it back on every change.
   const [{ tab, selected }, setView] = useState(readLastView);
@@ -44,6 +46,20 @@ export function RelayScreen({ theme, layout, navigation, activeAgentId }: Pick<P
   const refresh = useRefresh(selected);
   const badge = pendingBadge(useApprovals().data);
   const overview = useOverview().data;
+  const groups = useAgents({ groupBy: (agent) => agent.workspace.key });
+  const workspaces = useWorkspaces({ where: (w) => !w.background && !w.archivingAt });
+  // R167: remember the detail before the host can unmount the screen. Only a card press moves the workspace.
+  const openCard = (repo: string, issue: number) => {
+    open(repo, issue);
+    const session = overview?.cards.find((c) => c.repo === repo && c.number === issue)?.session;
+    if (!session || session.state === "unknown" || !session.value) return;
+    const { agentId } = session.value;
+    const group = groups.find((g) => g.items.some((agent) => agent.id === agentId));
+    const workspace = workspaces.find((w) => w.key === group?.key);
+    if (!workspace) return;
+    if (onEpicWorkspace) onEpicWorkspace(workspace);
+    else navigation?.openWorkspace({ workspaceId: workspace.id });
+  };
   const now = Date.now();
   const common = { colors, compact: layout.compact, now, navigation };
   const padding = layout.compact ? 12 : 24;
@@ -73,7 +89,7 @@ export function RelayScreen({ theme, layout, navigation, activeAgentId }: Pick<P
         </Pressable>
       </View>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 12, padding }}>
-        {tab === "overview" ? <Overview {...common} activeAgentId={activeAgentId} ui={overviewUi} onUi={setOverviewUi} onOpen={open} onOpenApprovals={() => setTab("approvals")} /> : null}
+        {tab === "overview" ? <Overview {...common} activeAgentId={activeAgentId} ui={overviewUi} onUi={setOverviewUi} onOpen={openCard} onOpenApprovals={() => setTab("approvals")} /> : null}
         {tab === "epic" && selected ? (
           <EpicDetail {...common} repo={selected.repo} issue={selected.issue} onOpenApprovals={() => setTab("approvals")} onParallel={(task) => setParallel({ ...selected, task })} remainingOnly={remainingOnly} onRemainingOnly={setRemainingOnly}>
             {parallel && parallel.repo === selected.repo && parallel.issue === selected.issue ? (

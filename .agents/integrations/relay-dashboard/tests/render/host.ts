@@ -17,8 +17,8 @@ export const hostState = {
   settings: { status: "ready", values: {}, revision: "7", saving: false, saveError: null } as Props,
   saves: [] as { values: unknown; revision: string }[],
   saveResult: true,
-  /** The refs `useAgents` answers (SV-R4) and the workspace snapshots `useWorkspaces`/`useWorkspace` read (SV-R8); a test fills them. */
-  agents: [] as unknown[],
+  /** The agent snapshots `useAgents` reads (SV-R4) and the workspace snapshots `useWorkspaces`/`useWorkspace` read (SV-R8); a test fills them. */
+  agents: [] as { id: string; hostId: string; ref: unknown; workspace: unknown }[],
   workspaces: [] as { id: string; ref: unknown; hostId: string }[],
   /** The refs `usePaseo().workspaces.ref(ref).archive()` was called with, and what it answers (SV-R12). */
   archived: [] as unknown[],
@@ -136,7 +136,7 @@ export const useSettings = () => ({
   reload: async () => {},
 });
 
-export const useAgents = () => hostState.agents;
+export const useAgents = (query?: object) => createCollectionQuery()(hostState.agents, query);
 export const useWorkspaces = (query?: object) => createCollectionQuery()(hostState.workspaces, query);
 export const useWorkspace = (ref: string | { id: string }, selector?: (w: any) => unknown) => {
   const id = typeof ref === "string" ? ref : ref.id;

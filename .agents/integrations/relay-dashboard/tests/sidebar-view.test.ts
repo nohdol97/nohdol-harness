@@ -273,3 +273,33 @@ test("SV-C10 (SV-R7·R10): the sidebar view opens on 「관제」 with the switc
   const screen = await renderScreen({ screen: "screen", data, now: UI.now, workspaces: SNAPSHOTS as never });
   assert.equal(switchButtons(screen).length, 0, "the screen has no switch header");
 });
+
+test("R167: card opens the last agent's workspace and keeps the sidebar detail selected", async () => {
+  const data = { overview: UI.data.overview, approvals: UI.data.approvals };
+  const session = data.overview.cards.find((c) => c.number === 41)!.session;
+  assert.ok(session.state !== "unknown" && session.value);
+  const id = session.value.agentId;
+  const target = snap("target", WEB);
+  const agents = [{ id, hostId: "h", ref: ref("agent", id), workspace: target.ref }];
+  const input = { data, now: UI.now, agents, workspaces: [snap("other", WEB), target] };
+  const calls: unknown[][] = [];
+  const sidebar = { component: "SidebarView", props: sidebarProps(calls) };
+  const view = await renderScreen({ ...input, screen: sidebar });
+  const card = (r: typeof view) => r.byTestID("card-open").find((b) => b.label?.includes("web #41"))!;
+  view.press(card(view));
+  assert.deepEqual(calls, [["openWorkspace", target.ref]]);
+  const again = await renderScreen({ ...input, screen: sidebar, keepLastView: true });
+  assert.ok(again.byType("Pressable").some((b) => b.label?.startsWith("에픽 상세") && b.attrs["aria-selected"] === "true"));
+  assert.equal(calls.length, 1);
+  const wide = await renderScreen({ ...input, screen: "screen" });
+  const tab = all(parentOf(wide.root, card(wide))!).find((b) => b.label?.startsWith("Paseo 탭 열기"))!;
+  wide.press(tab);
+  assert.deepEqual(wide.calls.openWorkspace, []);
+  assert.deepEqual(wide.calls.openAgent, [id]);
+  wide.press(card(wide));
+  assert.deepEqual(wide.calls.openWorkspace, ["target"]);
+  assert.deepEqual(wide.calls.openAgent, [id]);
+  const missing = await renderScreen({ ...input, screen: "screen", workspaces: [] });
+  missing.press(card(missing));
+  assert.deepEqual(missing.calls.openWorkspace, []);
+});

@@ -24,7 +24,8 @@ export function SidebarView({ theme, layout, active, navigation, dismiss }: Plug
       <View style={{ flex: 1, backgroundColor: theme.colors.surface0 }}>
         <SwitchHeader mode={mode} onMode={pick} colors={theme.colors} />
         {mode === "relay" ? (
-          <RelayScreen activeAgentId={active.agent?.id} theme={theme} layout={{ ...layout, compact: true }} navigation={screenNavigation(agents, workspaces, navigation, dismiss)} />
+          <RelayScreen activeAgentId={active.agent?.id} theme={theme} layout={{ ...layout, compact: true }}
+            navigation={screenNavigation(agents, workspaces, navigation, dismiss)} onEpicWorkspace={(ref) => navigation.openWorkspace(ref)} />
         ) : (
           <WorkspaceList
             active={active.workspace} onOpen={(ref) => openWorkspaceRef(navigation, dismiss, ref)} onArchive={(ref) => archiveWorkspace(paseo, ref)}
