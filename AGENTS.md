@@ -45,6 +45,7 @@ Change history (`docs/harness-changelog.md` for root, bottom table for sub-proje
 5. **k8s/IaC edits**: `infra-specialist` (including continuations); check admission caps first.
 6. **Roles**: collection → `explorer`; root cause → `troubleshooter`; verification → `reviewer` (ADR 062).
 7. **Harness skills beat external skills on the same trigger**; never delegate to auto-merge or main-direct-push tools (§5).
+8. **Batch tool calls** when process startup is costly (e.g. on Windows). Group related, independent file reads and shell queries in one call unless parallel calls are faster. Combine related edits in a supported multi-file patch or one edit per file where possible. Limit `git status` to relevant projects. Keep each failure visible and preserve required surveys, intermediate checks, approvals and hooks.
 
 ## 8. Lessons (recurrence prevention)
 
