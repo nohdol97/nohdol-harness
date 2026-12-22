@@ -280,7 +280,7 @@ function EpicCard({ navigation, activeAgentId, card, pending, colors, compact, n
   const archive = archived ? OVERVIEW_ICON.unarchive : OVERVIEW_ICON.archive;
   // D120: the footer row is the press area's sibling, so its buttons are never inside another button.
   const footer = (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
+    <View style={{ marginTop: "auto", flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
       <View accessibilityLabel={`${ACTION_ICON.activity.label} ${activity}`} style={{ flexDirection: "row", alignItems: "center", gap: 4, ...github }}>
         <ToneIcon entry={ACTION_ICON.activity} colors={colors} />
         <Data colors={colors} testID="value" color={colors.foregroundMuted} size={12}>{activity}</Data>
@@ -288,7 +288,6 @@ function EpicCard({ navigation, activeAgentId, card, pending, colors, compact, n
       {card.parallel ? <Count entry={PARALLEL_ICON.parallel} name="병렬 후보" n={card.parallel} dim={github} colors={colors} /> : null}
       {card.lanesAlive ? <Count entry={PARALLEL_ICON.lane} name="살아 있는 병렬 레인" n={card.lanesAlive} dim={dim(staleAt(session, now))} colors={colors} /> : null}
       <Freshness values={values} now={now} colors={colors} />
-      {last ? <AgentLink navigation={navigation} agentId={last.agentId} colors={colors} /> : null}
       {ended ? (
         <Pressable
           testID="cta"
@@ -307,6 +306,11 @@ function EpicCard({ navigation, activeAgentId, card, pending, colors, compact, n
         label={archive.label} icon={archive} iconOnly name={`${card.repo} #${card.number} ${archive.label}`} disabled={archiveClosed}
         onPress={onArchive} colors={colors}
       />
+      {last ? (
+        <View style={{ marginLeft: "auto" }}>
+          <AgentLink navigation={navigation} agentId={last.agentId} colors={colors} />
+        </View>
+      ) : null}
     </View>
   );
   // The body opens the detail unless the card has its own action (R32 — 승인 검토 / 답하기 / 재개…), which keeps it plain.

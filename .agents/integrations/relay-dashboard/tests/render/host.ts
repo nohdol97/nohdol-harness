@@ -46,7 +46,7 @@ const EXPAND: Record<string, string[]> = {
 /** The style keys client/** uses today; a screen that adds a shape extends this list with its double (D49). */
 const ALLOWED = new Set([
   "alignItems", "alignSelf", "backgroundColor", "borderColor", "borderLeftColor", "borderLeftWidth", "borderRadius", "borderStyle", "borderWidth", "color", "flex", "flexDirection", "flexWrap",
-  "fontSize", "fontWeight", "gap", "justifyContent", "lineHeight", "maxWidth", "minHeight", "minWidth", "opacity", "padding",
+  "fontSize", "fontWeight", "gap", "justifyContent", "lineHeight", "marginLeft", "marginTop", "maxWidth", "minHeight", "minWidth", "opacity", "padding",
   "paddingBottom", "paddingLeft", "paddingRight",
   "bottom", "height", "left", "position", "top", "width",
   ...Object.keys(EXPAND),

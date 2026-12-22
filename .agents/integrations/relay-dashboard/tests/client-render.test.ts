@@ -2018,10 +2018,17 @@ test("R18: overview card opens only its last session in Paseo", async () => {
   const card = overview.cards.find((c) => c.number === 41)!;
   const { session } = card;
   assert.ok(session.state !== "unknown" && session.value);
-  const draw = (navigation = true) => render({ screen: "overview", overviewUi: ALL_STATUS, navigation, data: { overview } });
+  const draw = (navigation = true, compact = false) => render({ compact, screen: "overview", overviewUi: ALL_STATUS, navigation, data: { overview } });
   const tabs = (r: Rendered) => buttons(cardOf(r, 41)!).filter((b) => b.text.includes("탭 열기"));
   const r = await draw();
   assert.equal(tabs(r).length, 1);
+  for (const view of [r, await draw(true, true)]) {
+    const footer = cardOf(view, 41)!.children.at(-1)!;
+    const end = footer.children.at(-1)!;
+    assert.equal(footer.style["margin-top"], "auto");
+    assert.equal(end.style["margin-left"], "auto");
+    assert.ok(all(end).includes(tabs(view)[0]));
+  }
   r.press(tabs(r)[0]);
   assert.deepEqual(r.calls.openAgent, [session.value.agentId]);
   assert.deepEqual(r.calls.openEpic, []);
