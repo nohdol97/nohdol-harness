@@ -150,6 +150,7 @@
 | [2026-12-21-survey-cost](specs/2026-12-21-survey-cost.md) | 구현됨 | 작업 전 자료 수집, 팀 절차 분리와 단독 리뷰 경계 |
 | [2026-12-21-rust-only](specs/2026-12-21-rust-only.md) | 확정 | 하네스 Python 전면 Rust 전환 및 회귀 기준 |
 | [2026-12-22-session-start](specs/2026-12-22-session-start.md) | 구현됨 | Claude와 Codex 세션 시작 훅 통합 |
+| [2026-12-27-english-correction](specs/2026-12-27-english-correction.md) | 구현됨 | 대화 중 영어 교정 범위와 응답 예시 | 016·030 |
 
 ## 운영 절차 — `docs/runbooks/`
 

@@ -1,6 +1,6 @@
 > ⚠️ 이 문서는 `AGENTS.md`를 읽기 쉽게 풀어쓴 한국어 다이제스트다. 직접 편집하지 않는다.
 > 원본이 바뀌면 같은 커밋에서 다시 만든다(ADR 030). 세부 판단은 영어 원본을 따른다.
-> source-hash: `ba1be915fcec`
+> source-hash: `f4f038912716`
 
 # 루트 AGENTS.md 한국어 다이제스트 — 멀티 프로젝트 하네스
 
@@ -106,7 +106,9 @@
 
 ## 15. 언어 정책 (토큰 효율 — ADR 016·030)
 
-**모델이 읽는 문서는 영어, 채팅과 사용자 문서는 한국어.** 채팅은 요청이 없으면 한국어만 쓴다(영문 병기 금지). 외부 PR/이슈는 전체 URL(같은 호스트면 `owner/repo#N`)로 표기하고 맨 `#N` 금지. 읽기 쉬운 설명 가이드·영문/한글 범위 표·가드: `docs/references/always-on-details.md#15-language--readable-explanation-details`. 영문 원본 수정 시 `AGENTS.ko.md`·`README.ko.md`를 함께 재생성한다(`harness integrity-check`가 드리프트 검사).
+**모델이 읽는 문서는 영어, 채팅과 사용자 문서는 한국어.** 사용자가 직접 쓴 영어에 오류가 있거나 표현이 어색할 때만 답변 첫머리에 원뜻을 살린 자연스러운 영어 교정문을 한 번 제시한다. 코드·명령어·로그·인용문은 그대로 둔다. 원래 요청에는 번역을 덧붙이지 않고 한국어로 답한다. 사용자가 언어나 형식을 지정하면 그 요청을 우선한다.
+
+외부 PR/이슈는 전체 URL(같은 호스트면 `owner/repo#N`)로 표기하고 맨 `#N` 금지. 읽기 쉬운 설명 가이드·영문/한글 범위 표·가드: `docs/references/always-on-details.md#15-language--readable-explanation-details`. 영문 원본 수정 시 `AGENTS.ko.md`·`README.ko.md`를 함께 재생성한다(`harness integrity-check`가 드리프트 검사).
 
 ## 16. 코드 최소주의 — 제품 코드 (ADR 017)
 
