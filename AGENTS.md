@@ -102,7 +102,9 @@ Persist multi-session work via `work-tracker` (GitHub Issue or `docs/backlog.md`
 
 ## 15. Language Policy (token efficiency — ADR 016·030)
 
-**Model-read → English. Chat & user-facing docs → Korean.** When the user's own English contains errors or sounds unnatural, start the reply with one natural English correction that preserves their meaning. Leave code, commands, logs and quotations intact. Skip correction for natural English. Answer the actual request in Korean without a parallel translation. Explicit language and format requests take precedence.
+**Model-read → English. Chat & user-facing docs → Korean.** Answer the actual request in Korean without a parallel translation. Explicit language and format requests take precedence.
+
+**English practice.** If the user's own English has errors, sounds awkward or could be noticeably simpler, open with one easy, natural English version. Skip this for simple, natural English. Keep the meaning and technical terms. Leave code, commands, logs and quotations intact. Use short sentences and everyday words. Prefer common phrasal verbs when they sound natural and make the wording easier. Briefly explain any phrasal verb you introduce in Korean.
 
 Cite external PRs/issues by full URL (or `owner/repo#N` on the same host), never bare `#N`. Readable-explanation guide, English/Korean scope tables, and guards: `docs/references/always-on-details.md#15-language--readable-explanation-details`. Regenerate `AGENTS.ko.md` / `README.ko.md` with English source edits (`harness integrity-check` guards drift).
 
