@@ -99,6 +99,7 @@
 | [074](adr/074-retire-knowledge-vault.md) | 2026-12-15 | 활성 | **지식 vault 읽기 계약과 `vault-write` 폐지** — AGENTS.md 7절 8항, `vault-write` 스킬, `harness-install`의 지식 소스 감지·질문·REGISTRY 절, `metaskill`·`tool-eval`·`diagram`의 vault 관련 문장 삭제. ADR 033·034·061 대체 |
 | [075](adr/075-cost-optimized-lazy-core-and-risk-tiered-review.md) | 2026-12-21 | 활성 | **상시 코어 경량화와 위험도 기반 단독 리뷰 기본화** — `AGENTS.md` 상세 절차·체크리스트를 지연 참조 `docs/references/always-on-details.md`로 분리(28.9KB→15.2KB, −47.2%), 고위험·`precision-edit` 기본을 Solo 리뷰어 1명으로 두고 독립 리스크 축 2개 이상 중첩 시에만 팀 승격, 저위험 소규모는 `lean-low-risk` 경로 허용(경량 모델 금지·안전 가드레일·자율 머지 게이트 유지) |
 | [076](adr/076-rust-harness.md) | 2026-12-21 | 활성 | 하네스 도구·테스트 Rust 전환과 프로젝트 Rust 우선 규칙 |
+| [077](adr/077-discovery.md) | 2027-01-01 | 채택 | 대화형 설계 탐색과 구현의 경계 |
 
 **대체 체인**: tdd-gate는 008(Claude Code 한정 PreToolUse) → 014(git 계층 추가, 도구 무관) → 015(git 계층 단일화, PreToolUse 제거)로 진화했고, 예외 경로의 `dev/` 항목은 024로 제거됐다. 008·014의 나머지 결정(차단 지점·fail-open·나머지 예외·commit-msg 선택·전역 hooksPath 등)은 유효하다. Codex 훅은 019(SessionStart 병행) → 029(파리티 기본값) → 031(인라인 설정·trust·실측 계약)로 정렬됐다. 그 밖의 부분 대체: 티어 모델명·REGISTRY.md 추적은 001·004 → 005(탈모델명·미추적), CLAUDE.md 산문 포인터·변경 이력 위치는 001 → 021(`@AGENTS.md` 임포트·changelog 분리), 공용 Markdown agent를 Codex가 직접 읽는 가정은 001 → 027(역할 원본 유지+TOML 어댑터), `project/`·`dev/` 미추적은 002 → 024(`dev/` 제거).
 
@@ -151,6 +152,7 @@
 | [2026-12-21-rust-only](specs/2026-12-21-rust-only.md) | 확정 | 하네스 Python 전면 Rust 전환 및 회귀 기준 |
 | [2026-12-22-session-start](specs/2026-12-22-session-start.md) | 구현됨 | Claude와 Codex 세션 시작 훅 통합 |
 | [2026-12-27-english-correction](specs/2026-12-27-english-correction.md) | 구현됨 | 최종 답변 첫 줄 영어 교정 의무, 쉬운 표현과 구동사 활용 예시 | 016·030 |
+| [2027-01-01-discovery](specs/2027-01-01-discovery.md) | 구현됨 | 주제별 영어 설계 대화, 로컬 재개와 저장소별 구현 연결 | 077 |
 
 ## 운영 절차 — `docs/runbooks/`
 

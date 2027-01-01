@@ -8,6 +8,7 @@
 
 | 날짜 | 변경 내용 | 대상 | 사유 |
 |---|---|---|---|
+| 2027-01-01 | 요청한 설계 탐색에서 쉬운 영어로 대화하고, 결정 근거와 저장소별 차이를 로컬에 남긴다. | AGENTS.md, AGENTS.ko.md, CLAUDE.md, .agents/skills/README.ko.md, .agents/skills/discovery/{SKILL.md, references/notes.md, references/handoff.md}, docs/{README.md, references/always-on-details.md, adr/077-discovery.md, specs/2027-01-01-discovery.md} | 사용자 요청과 [ADR 077](adr/077-discovery.md)의 변경 전 대화 실험에 따라 대화 재개·저장소 연결을 구현 지시와 구분한다. |
 | 2026-12-31 | 어색한 영어는 최종 답변 첫 줄에서 반드시 교정한다. 짧은 후속 요청과 한영 혼용도 확인한다. | AGENTS.md 15절, AGENTS.ko.md, docs/README.md, [영어 교정 스펙](specs/2026-12-27-english-correction.md) | 진행 안내에만 교정문이 나오면 최종 답변에서 놓치기 쉽다. |
 | 2026-12-27 | 문법이 맞아도 더 쉽게 말할 수 있으면 제안한다. 자연스럽고 쉬운 구동사를 우선 쓰고 뜻을 짧게 설명한다. | AGENTS.md 15절, AGENTS.ko.md, docs/README.md, [영어 교정 스펙](specs/2026-12-27-english-correction.md) | 기존 지침에서 놓친 쉬운 표현을 C5·C6으로 확인하고 기술 용어 보존을 C7로 검증했다. |
 | 2026-12-27 | 사용자가 직접 쓴 영어가 틀리거나 어색할 때만 자연스러운 교정문을 먼저 제시하고 원래 요청에 답한다. | AGENTS.md 15절, AGENTS.ko.md, CLAUDE.md, 로컬 REGISTRY.md, docs/README.md, [영어 교정 스펙](specs/2026-12-27-english-correction.md) | 로컬 선호를 공통 지침으로 옮겼다. 스펙의 예문을 모의한 결과 기존 지침에서 빠졌던 C1 교정이 적용됐고 C2~C4도 통과했다. |

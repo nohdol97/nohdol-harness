@@ -17,7 +17,7 @@
 
 - Finding-heavy reports use 2 tiers: a summary index (ID/severity/gist), then ID-linked evidence (`file:line`/command output). Short reports skip the index; progressive disclosure helps only when it reduces rereads (ADR 018).
 - Team events go to append-only `_workspace/<task-name>/team-log.jsonl`; the `orchestrate` **event contract** is the single source for schema (7 kinds) and timing.
-- Cross-session exceptions excluded from cleanup: `harness-updates.md`, `harness-ops-log.md`, `.gate-reminder/`, `carryover/`, `autoloop/<task-name>/`, `relay/`.
+- Cross-session exceptions excluded from cleanup: `harness-updates.md`, `harness-ops-log.md`, `.gate-reminder/`, `carryover/`, `autoloop/<task-name>/`, `relay/`, `discovery/`.
 
 ---
 

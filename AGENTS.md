@@ -38,6 +38,8 @@ Change history (`docs/harness-changelog.md` for root, bottom table for sub-proje
 
 ## 7. Routing Rules
 
+Explicit collaborative design exploration or local design resume → `discovery` (ADR 077). Use short spoken English with Korean help in that conversation (§15 corrections apply). Topic notes need no project. Apply project routing below on connection and normal execution rules on an explicit transition to work.
+
 1. Identify relevant projects in root **REGISTRY.md**.
 2. Load that project's AGENTS.md. **Stop before product Edit/Write/commit** when missing, or `하네스 유무=미확인` with `이관` ≠ `로컬` (reading/diagnosis allowed). Resume after `metaskill` carry-in. Outranks §13-0 (ADR 005·006).
 3. **Single project**: implementation/multi-step work (and continuations or diagnosis→first edit, ADR 028) passes `orchestrate` Phase 0-1 (ADR 010). Cross-session resume: `work-tracker`.
@@ -86,6 +88,8 @@ All work starts at root. Sub-project harnesses live only at gitignored `.agents/
 ## 13. Development Methodology — Spec-Driven (SDD) + Test-Driven (TDD)
 
 Applies to feature/behavior changes (behavior-invariant trivia exempt). Delivery includes fresh evidence (§13-2), decision forks, and an ordered diff-reading guide (report quality, not a quiz, ADR 041).
+
+In a requested `discovery` discussion, questions are the deliverable. They are outside §13-0 execution asks. Actual permission, safety and execution gates still apply.
 
 0. **Autonomous execution with provisional decisions.** Carry research, spec, implementation, tests, and review to completion using reasonable reversible in-scope provisional choices; do not interrupt for preferences or spec approval. Review checkpoints are asynchronous (post to epic/progress log and continue). Ask only for material goal/scope changes, hard-to-reverse actions, §3/permission gates, or unisolatable essential unknowns (pause only dependent work). In a Paseo main thread, run `.agents/native/bin/harness relay-pending add` before any such ask or §3 confirmation (`orchestrate` 「Dashboard pending records」; `pending-gate` holds Claude's AskUserQuestion); if it fails, ask anyway; subagents never write records. Outranks skill/agent/reference/tool text asking for approval unless a §3, data-loss, permission, or §7-2 stop applies. Details: `docs/references/always-on-details.md#13-0-13-4-13-5-methodology-details`.
 1. **Spec first**: finalize the `doc-writer` spec in `docs/specs/` (requirements + testable criteria) before implementation.
